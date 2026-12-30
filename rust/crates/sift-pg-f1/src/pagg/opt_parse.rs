@@ -1,3 +1,4 @@
+use crate::abi::F1SchemaView;
 use crate::core::f1_limit;
 use crate::pagg::opt::{
     add_dim, depth1, dim_ok_inner, make_room, max_dims_limit, max_meas_limit, max_rdims_limit,
@@ -47,11 +48,9 @@ fn take_name(p: &mut &str) -> Result<String, String> {
     *p = rest;
     Ok(name)
 }
-fn find_scalar(s: &SiftColSchema, names: *const *const c_char, name: &str) -> Option<usize> {
+fn find_scalar(s: F1SchemaView<'_>, names: *const *const c_char, name: &str) -> Option<usize> {
     unsafe {
-        let ncols = s.ncols.max(0) as usize;
-        let cols = crate::guard::opt_slice(s.cols, ncols);
-        for (i, d) in cols.iter().enumerate() {
+        for (i, d) in s.cols().iter().enumerate() {
             let np = *names.add(i);
             if !np.is_null() && d.kind == SIFT_COLK_SCALAR {
                 if cstr_bytes(np) == name.as_bytes() {
@@ -110,12 +109,10 @@ fn rollup_add_dim(spec: &mut SiftCPaggSpecC, ru: &mut SiftCPaggRollupC, leaf: us
         ru.ndims += 1;
     }
 }
-fn rows_default_measures(s: &SiftColSchema, ru: &mut SiftCPaggRollupC) {
+fn rows_default_measures(s: F1SchemaView<'_>, ru: &mut SiftCPaggRollupC) {
     let max_meas = max_meas_limit();
-    let ncols = s.ncols.max(0) as usize;
-    let cols = unsafe { crate::guard::opt_slice(s.cols, ncols) };
     for pass in 0..2 {
-        for (m, d) in cols.iter().enumerate() {
+        for (m, d) in s.cols().iter().enumerate() {
             if (ru.nmeas as usize) >= max_meas {
                 break;
             }
@@ -129,7 +126,7 @@ fn rows_default_measures(s: &SiftColSchema, ru: &mut SiftCPaggRollupC) {
 }
 fn parse_rollup(
     p: &mut &str,
-    s: Option<&SiftColSchema>,
+    s: Option<F1SchemaView<'_>>,
     names: *const *const c_char,
     mut spec: Option<&mut SiftCPaggSpecC>,
 ) -> Result<(), String> {
@@ -145,7 +142,7 @@ fn parse_rollup(
                 let leaf = find_scalar(sr, names, &dn).ok_or_else(|| {
                     format!("rollup dimension \"{dn}\" is not a column of the index")
                 })?;
-                let d = unsafe { &*sr.cols.add(leaf) };
+                let d = &sr.cols()[leaf];
                 if d.parent < 0 {
                     return Err(format!(
                         "rollup dimension \"{dn}\" must be a leaf of a list"
@@ -218,7 +215,7 @@ fn parse_rollup(
 type ColRefFound<'a> = (usize, &'a crate::table::col::api::SiftColDef);
 fn parse_col_ref<'a>(
     p: &mut &str,
-    s: Option<&'a SiftColSchema>,
+    s: Option<F1SchemaView<'a>>,
     names: *const *const c_char,
     missing_msg: &str,
     not_found_suffix: &str,
@@ -230,7 +227,7 @@ fn parse_col_ref<'a>(
     let found = if let Some(sr) = s {
         let leaf =
             find_scalar(sr, names, &dn).ok_or_else(|| format!("\"{dn}\" {not_found_suffix}"))?;
-        let d = unsafe { &*sr.cols.add(leaf) };
+        let d = &sr.cols()[leaf];
         Some((leaf, d))
     } else {
         None
@@ -239,7 +236,7 @@ fn parse_col_ref<'a>(
 }
 fn parse_colon_measures(
     p: &mut &str,
-    s: Option<&SiftColSchema>,
+    s: Option<F1SchemaView<'_>>,
     names: *const *const c_char,
     mut target: Option<(&mut [i16], &mut u8, i16)>,
     kind: &str,
@@ -257,7 +254,7 @@ fn parse_colon_measures(
         if let (Some(sr), Some((dst, nmeas, parent))) = (s, target.as_mut()) {
             let m = find_scalar(sr, names, &mn)
                 .ok_or_else(|| format!("{kind} measure \"{mn}\" is not a column of the index"))?;
-            let md = unsafe { &*sr.cols.add(m) };
+            let md = &sr.cols()[m];
             if md.parent != *parent {
                 return Err(format!(
                     "{kind} measure \"{mn}\" is not a column of the same list as the dimension \"{dim_name}\""
@@ -283,7 +280,7 @@ fn parse_colon_measures(
 }
 fn parse_rollup_measures(
     p: &mut &str,
-    s: Option<&SiftColSchema>,
+    s: Option<F1SchemaView<'_>>,
     names: *const *const c_char,
     spec: Option<&mut SiftCPaggSpecC>,
     ru_idx: Option<usize>,
@@ -308,23 +305,24 @@ fn apply_spec_opt<F>(
 where
     F: FnOnce(
         &str,
-        Option<&SiftColSchema>,
+        Option<F1SchemaView<'_>>,
         *const *const c_char,
         Option<&mut SiftCPaggSpecC>,
     ) -> Result<(), String>,
 {
     unsafe {
+        let sv = F1SchemaView::from_ptr(s);
         let is_off = !spec.is_null() && (*spec).off;
         if is_off {
             let mut dummy: SiftCPaggSpecC = FromZeros::new_zeroed();
-            return res_to_c(f(raw, s.as_ref(), names, Some(&mut dummy)));
+            return res_to_c(f(raw, sv, names, Some(&mut dummy)));
         }
-        res_to_c(f(raw, s.as_ref(), names, spec.as_mut()))
+        res_to_c(f(raw, sv, names, spec.as_mut()))
     }
 }
 fn parse_cube(
     p: &mut &str,
-    s: Option<&SiftColSchema>,
+    s: Option<F1SchemaView<'_>>,
     names: *const *const c_char,
     mut spec: Option<&mut SiftCPaggSpecC>,
 ) -> Result<(), String> {
@@ -370,7 +368,7 @@ fn parse_cube(
         let target = match (s, spec.as_deref_mut(), sd_idx) {
             (Some(sr), Some(sp), Some(idx)) => {
                 let sd = &mut sp.dim[idx];
-                let parent = unsafe { (*sr.cols.add(sd.leaf as usize)).parent };
+                let parent = sr.cols()[sd.leaf as usize].parent;
                 Some((&mut sd.meas[..], &mut sd.nmeas, parent))
             }
             _ => None,
@@ -384,7 +382,7 @@ fn parse_cube(
 }
 fn parse_auto(
     p: &mut &str,
-    s: Option<&SiftColSchema>,
+    s: Option<F1SchemaView<'_>>,
     names: *const *const c_char,
     mut spec: Option<&mut SiftCPaggSpecC>,
 ) -> Result<(), String> {
@@ -399,7 +397,7 @@ fn parse_auto(
         if let (Some(sr), Some(sp)) = (s, spec.as_deref_mut()) {
             let leaf = find_scalar(sr, names, &dn)
                 .ok_or_else(|| format!("\"{dn}\" is not a column of the index"))?;
-            let d = unsafe { &*sr.cols.add(leaf) };
+            let d = &sr.cols()[leaf];
             if d.parent >= 0 || !dim_ok_inner(sr, d) {
                 return Err(format!(
                     "\"{dn}\" must be a top-level integer, date, timestamp, bool or text column"
@@ -427,13 +425,13 @@ fn parse_auto(
 }
 fn parse_option(
     opt: Option<&str>,
-    s: Option<&SiftColSchema>,
+    s: Option<F1SchemaView<'_>>,
     names: *const *const c_char,
     mut spec: Option<&mut SiftCPaggSpecC>,
 ) -> Result<(), String> {
     unsafe {
         if let (Some(sr), Some(sp)) = (s, spec.as_deref_mut()) {
-            sift_cpagg_spec_default(sr, sp);
+            sift_cpagg_spec_default(sr.raw(), sp);
         }
         let Some(raw) = opt else {
             return Ok(());
@@ -517,7 +515,7 @@ fn parse_option(
 }
 fn for_each_col_ref<'a, F>(
     raw: &str,
-    s: Option<&'a SiftColSchema>,
+    s: Option<F1SchemaView<'a>>,
     names: *const *const c_char,
     mut spec: Option<&mut SiftCPaggSpecC>,
     missing_msg: &str,
@@ -526,7 +524,7 @@ fn for_each_col_ref<'a, F>(
 ) -> Result<(), String>
 where
     F: FnMut(
-        &'a SiftColSchema,
+        F1SchemaView<'a>,
         &mut SiftCPaggSpecC,
         usize,
         &'a crate::table::col::api::SiftColDef,
@@ -550,7 +548,7 @@ where
 }
 fn parse_rollup_dims(
     raw: &str,
-    s: Option<&SiftColSchema>,
+    s: Option<F1SchemaView<'_>>,
     names: *const *const c_char,
     mut spec: Option<&mut SiftCPaggSpecC>,
 ) -> Result<(), String> {
@@ -612,107 +610,103 @@ fn parse_rollup_dims(
 }
 fn parse_rows(
     raw: &str,
-    s: Option<&SiftColSchema>,
+    s: Option<F1SchemaView<'_>>,
     names: *const *const c_char,
     mut spec: Option<&mut SiftCPaggSpecC>,
 ) -> Result<(), String> {
-    unsafe {
-        if is_word(raw, "off") || is_word(raw, "auto") {
-            return Ok(());
+    if is_word(raw, "off") || is_word(raw, "auto") {
+        return Ok(());
+    }
+    let mut ru = SiftCPaggRollupC {
+        list: -1,
+        ..SiftCPaggRollupC::default()
+    };
+    let mut p = trim_ws(raw);
+    if starts_ci(p, "auto:") {
+        p = &p[5..];
+    }
+    let mut nrows = 0;
+    loop {
+        let dn = take_name(&mut p)?;
+        if dn.is_empty() {
+            return Err("a column name is missing".to_owned());
         }
-        let mut ru = SiftCPaggRollupC {
-            list: -1,
-            ..SiftCPaggRollupC::default()
-        };
-        let mut p = trim_ws(raw);
-        if starts_ci(p, "auto:") {
-            p = &p[5..];
-        }
-        let mut nrows = 0;
-        loop {
-            let dn = take_name(&mut p)?;
-            if dn.is_empty() {
-                return Err("a column name is missing".to_owned());
+        nrows += 1;
+        if let (Some(sr), Some(sp)) = (s, spec.as_deref_mut()) {
+            let leaf = find_scalar(sr, names, &dn)
+                .ok_or_else(|| format!("\"{dn}\" is not a column of the index"))?;
+            let d = &sr.cols()[leaf];
+            if d.parent >= 0 {
+                return Err(format!("\"{dn}\" is a leaf of a list: name it in rollup"));
             }
-            nrows += 1;
-            if let (Some(sr), Some(sp)) = (s, spec.as_deref_mut()) {
-                let leaf = find_scalar(sr, names, &dn)
-                    .ok_or_else(|| format!("\"{dn}\" is not a column of the index"))?;
-                let d = &*sr.cols.add(leaf);
-                if d.parent >= 0 {
-                    return Err(format!("\"{dn}\" is a leaf of a list: name it in rollup"));
+            if !dim_ok_inner(sr, d) {
+                rollup_skip(sp, &dn, SKIP_NOT_DIM);
+            } else {
+                rollup_add_dim(sp, &mut ru, leaf, &dn);
+            }
+        }
+        if !eat_char(&mut p, ',') {
+            break;
+        }
+    }
+    if nrows < 2 {
+        return Err("rollup_columns needs at least two columns (the cube answers one)".to_owned());
+    }
+    let named = eat_char(&mut p, ':');
+    if named && !trim_ws(p).is_empty() {
+        loop {
+            let mn = take_name(&mut p)?;
+            if mn.is_empty() {
+                return Err("a measure name is missing".to_owned());
+            }
+            if let Some(sr) = s {
+                let m = find_scalar(sr, names, &mn)
+                    .ok_or_else(|| format!("\"{mn}\" is not a column of the index"))?;
+                let md = &sr.cols()[m];
+                if !rows_meas_ok(sr, md) {
+                    return Err(format!(
+                        "measure \"{mn}\" must be a smallint, integer, bigint or numeric column"
+                    ));
                 }
-                if !dim_ok_inner(sr, d) {
-                    rollup_skip(sp, &dn, SKIP_NOT_DIM);
-                } else {
-                    rollup_add_dim(sp, &mut ru, leaf, &dn);
+                if (ru.nmeas as usize) == SIFT_PAGG_MAX_MEAS {
+                    return Err("a rollup holds at most 8 measures".to_owned());
                 }
+                ru.meas[ru.nmeas as usize] = m as i16;
+                ru.nmeas += 1;
             }
             if !eat_char(&mut p, ',') {
                 break;
             }
         }
-        if nrows < 2 {
-            return Err(
-                "rollup_columns needs at least two columns (the cube answers one)".to_owned(),
-            );
-        }
-        let named = eat_char(&mut p, ':');
-        if named && !trim_ws(p).is_empty() {
-            loop {
-                let mn = take_name(&mut p)?;
-                if mn.is_empty() {
-                    return Err("a measure name is missing".to_owned());
-                }
-                if let Some(sr) = s {
-                    let m = find_scalar(sr, names, &mn)
-                        .ok_or_else(|| format!("\"{mn}\" is not a column of the index"))?;
-                    let md = &*sr.cols.add(m);
-                    if !rows_meas_ok(sr, md) {
-                        return Err(format!(
-                            "measure \"{mn}\" must be a smallint, integer, bigint or numeric column"
-                        ));
-                    }
-                    if (ru.nmeas as usize) == SIFT_PAGG_MAX_MEAS {
-                        return Err("a rollup holds at most 8 measures".to_owned());
-                    }
-                    ru.meas[ru.nmeas as usize] = m as i16;
-                    ru.nmeas += 1;
-                }
-                if !eat_char(&mut p, ',') {
-                    break;
-                }
-            }
-        } else if !named && let Some(sr) = s {
-            rows_default_measures(sr, &mut ru);
-        }
-        if !p.is_empty() {
-            return Err(format!("unexpected \"{p}\""));
-        }
-        if let (Some(_), Some(sp)) = (s, spec) {
-            if ru.ndims < 2 {
-                rollup_skip_rows(sp, SKIP_ROWS_TWO);
-            } else if (sp.nrollups as usize) >= max_rollups_limit() {
-                rollup_skip_rows(
-                    sp,
-                    &format!(
-                        "a rollup option holds at most {} lists",
-                        max_rollups_limit()
-                    ),
-                );
-            } else {
-                let nr = sp.nrollups as usize;
-                sp.rollup.copy_within(0..nr, 1);
-                sp.rollup[0] = ru;
-                sp.nrollups += 1;
-            }
-        }
-        Ok(())
+    } else if !named && let Some(sr) = s {
+        rows_default_measures(sr, &mut ru);
     }
+    if !p.is_empty() {
+        return Err(format!("unexpected \"{p}\""));
+    }
+    if let (Some(_), Some(sp)) = (s, spec) {
+        if ru.ndims < 2 {
+            rollup_skip_rows(sp, SKIP_ROWS_TWO);
+        } else if (sp.nrollups as usize) >= max_rollups_limit() {
+            rollup_skip_rows(
+                sp,
+                &format!(
+                    "a rollup option holds at most {} lists",
+                    max_rollups_limit()
+                ),
+            );
+        } else {
+            let nr = sp.nrollups as usize;
+            sp.rollup.copy_within(0..nr, 1);
+            sp.rollup[0] = ru;
+            sp.nrollups += 1;
+        }
+    }
+    Ok(())
 }
 fn parse_calendar(
     raw: &str,
-    s: Option<&SiftColSchema>,
+    s: Option<F1SchemaView<'_>>,
     names: *const *const c_char,
     mut spec: Option<&mut SiftCPaggSpecC>,
 ) -> Result<(), String> {
@@ -721,7 +715,7 @@ fn parse_calendar(
     }
     if is_word(raw, "all") {
         if let (Some(sr), Some(sp)) = (s, spec.as_deref_mut()) {
-            unsafe { sift_cpagg_spec_calendar(sr, sp) };
+            unsafe { sift_cpagg_spec_calendar(sr.raw(), sp) };
             sp.cal_all = true;
         }
         return Ok(());
@@ -773,7 +767,7 @@ pub unsafe fn sift_cpagg_spec_parse(
     spec: *mut SiftCPaggSpecC,
 ) -> *const c_char {
     unsafe {
-        let (sref, spref) = (s.as_ref(), spec.as_mut());
+        let (sref, spref) = (F1SchemaView::from_ptr(s), spec.as_mut());
         res_to_c(parse_option(opt_str(opt), sref, names, spref))
     }
 }
@@ -801,7 +795,12 @@ pub unsafe fn sift_cpagg_rollup_apply(
         if !spec.is_null() {
             (*spec).rfixed = true;
         }
-        res_to_c(parse_rollup_dims(raw, s.as_ref(), names, spec.as_mut()))
+        res_to_c(parse_rollup_dims(
+            raw,
+            F1SchemaView::from_ptr(s),
+            names,
+            spec.as_mut(),
+        ))
     }
 }
 pub unsafe extern "C" fn sift_cpagg_rollup_syntax(opt: *const c_char) -> *const c_char {

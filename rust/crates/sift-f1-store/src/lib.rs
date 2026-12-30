@@ -18,6 +18,7 @@ pub mod enc;
 pub mod f1_preagg;
 pub mod gorder;
 pub mod seg_blocks;
+pub mod super_leaf;
 pub mod tomb;
 mod tomb_dv;
 mod unit;

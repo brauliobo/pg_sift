@@ -1,3 +1,4 @@
+use crate::abi::F1SchemaView;
 use crate::core::{bit_test, f1_limit};
 use crate::pagg::build::{group_rows, measure_int_groups};
 use crate::pagg::types::{
@@ -5,7 +6,6 @@ use crate::pagg::types::{
     SIFT_PAGG_ROLLUP_TUPLES, SIFT_PAGG_ROWS_CELLS, SIFT_PAGG_ROWS_RATIO, SiftCPaggRollupC,
     col_usable, has_ovf, put_zz, put_zz128,
 };
-use crate::table::col::api::SiftColSchema;
 use crate::table::col::runs::SiftCPaggColC;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 use sift_abi::hash::SIFT_FIB64;
@@ -51,7 +51,7 @@ fn ru_distinct(c: &SiftCPaggColC, n: usize, limit: u32) -> u32 {
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_rollup_vec(
-    s: &SiftColSchema,
+    s: F1SchemaView<'_>,
     ru: &SiftCPaggRollupC,
     cols: &[SiftCPaggColC],
     nrows: u32,
@@ -102,7 +102,7 @@ pub(crate) fn build_rollup_vec(
             let c = &cols[ml as usize];
             if c.ready && !has_ovf(c) && c.n == n {
                 mleaf.push(ml);
-                let store = (*s.cols.add(ml as usize)).store;
+                let store = s.col(ml as usize).map_or(0, |d| d.store);
                 mfl.push(store == SIFT_COLS_F4 || store == SIFT_COLS_F8);
             }
         }

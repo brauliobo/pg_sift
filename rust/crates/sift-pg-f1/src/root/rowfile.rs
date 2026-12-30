@@ -174,11 +174,6 @@ pub struct SiftRowFileRs {
     drop_slot: *mut c_void,
     driver: RowFileDriver<ContextBuf>,
 }
-unsafe extern "C" fn rf_mcxt_drop(ptr: *mut c_void) {
-    if !ptr.is_null() {
-        drop(unsafe { Box::from_raw(ptr.cast::<SiftRowFileRs>()) });
-    }
-}
 pub(crate) unsafe fn sift_rs_rowfile_create(
     sc: *const SiftColSchema,
     scratch: *mut StringInfoDataC,
@@ -200,15 +195,17 @@ pub(crate) unsafe fn sift_rs_rowfile_create(
             versions,
             ContextBuf::new(cx),
         );
-        let raw = Box::into_raw(Box::new(SiftRowFileRs {
-            sc,
-            file: file.cast(),
-            scratch,
-            drop_slot: ptr::null_mut(),
-            driver,
-        }));
-        let slot = crate::col::pg_prim::register_box_drop(cx, raw, rf_mcxt_drop)?;
-        (*raw).drop_slot = slot;
+        let (raw, slot) = crate::pg::mcxt::pg_own_box(
+            cx,
+            SiftRowFileRs {
+                sc,
+                file: file.cast(),
+                scratch,
+                drop_slot: ptr::null_mut(),
+                driver,
+            },
+        )?;
+        (*raw).drop_slot = slot.cast();
         *out = raw.cast();
         Ok(())
     }

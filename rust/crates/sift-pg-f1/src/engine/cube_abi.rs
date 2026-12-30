@@ -1,7 +1,6 @@
 use crate::abi::src::SiftVecC;
 use crate::abi::ws::SiftF1RelC;
 use crate::abi::ws::SiftSrcUnitC;
-use crate::col::pg_prim::sift_cpg_mcxt_register_drop;
 use crate::engine::preagg_orch::{
     CubeAggFlatC, SiftF1PredC, SiftSrcHistC, SiftSrcRollupC, SiftSrcUnitAggC,
 };
@@ -75,25 +74,9 @@ pub(super) use crate::engine::pg::cube::{
     sift_cpg_f1rd_unit_hll, sift_cpg_f1rd_unit_keeps_except, sift_cpg_f1rd_unit_presence,
     sift_cpg_f1rd_unit_rollup, sift_cpg_f1rd_unit_rows, sift_cpg_f1rd_unit_seg,
 };
-unsafe extern "C" fn drop_boxed<T>(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<T>()) });
-    }
-}
 pub(super) fn register_box<T>(cx: *mut HostMemCtx, val: T) -> Result<*mut T, SiftError> {
-    unsafe {
-        let raw = Box::into_raw(Box::new(val));
-        if let Err(e) = sift_pg_base::host_result!(sift_cpg_mcxt_register_drop(
-            cx,
-            raw.cast(),
-            drop_boxed::<T>,
-            ptr::null_mut()
-        )) {
-            drop(Box::from_raw(raw));
-            return Err(e);
-        }
-        Ok(raw)
-    }
+    // SAFETY: Caller passes a valid Postgres `HostMemCtx` (or null for current context).
+    unsafe { crate::pg::mcxt::pg_own_box(cx, val).map(|(p, _)| p) }
 }
 pub(super) fn copy_slice<T: Copy>(ptr: *const T, n: usize) -> Vec<T> {
     if n > 0 && !ptr.is_null() {

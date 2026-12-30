@@ -10,13 +10,13 @@ pub unsafe fn sift_rs_col_gorder_str(
     err: &mut SiftErrBuf,
 ) -> Result<(u32, *const c_char), SiftStatus> {
     unsafe {
+        let sv = crate::abi::F1SourceView::from_ref(&*src);
         let (j, v) = gorder_src(src, i);
-        if j < (*src).nseg {
-            let seg = (*(*src).seg.add(j as usize)).seg;
+        if let Some(cur) = sv.seg(j as usize) {
             let (mut len, mut out) = (0u32, ptr::null());
             check_status(status_of(
                 cseg_gorder_str_try(
-                    seg,
+                    cur.seg,
                     gorder_slot(src, j, col),
                     key as u32,
                     &mut len,
@@ -41,12 +41,12 @@ pub unsafe fn sift_rs_col_gorder_strrank(
     err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     unsafe {
+        let sv = crate::abi::F1SourceView::from_ref(&*src);
         let (j, v) = gorder_src(src, i);
-        if j < (*src).nseg {
-            let seg = (*(*src).seg.add(j as usize)).seg;
+        if let Some(cur) = sv.seg(j as usize) {
             let mut out = 0u32;
             check_status(status_of(
-                cseg_gorder_strrank_try(seg, gorder_slot(src, j, col), s, len, after, &mut out),
+                cseg_gorder_strrank_try(cur.seg, gorder_slot(src, j, col), s, len, after, &mut out),
                 err,
             ))?;
             return Ok(out);
@@ -112,11 +112,11 @@ pub unsafe fn sift_col_gorder_cuts(
     cuts: &mut SiftCGOrdCutsC,
 ) -> bool {
     unsafe {
+        let sv = crate::abi::F1SourceView::from_ref(&*src);
         let (j, _) = gorder_src(src, i);
-        if j >= (*src).nseg {
+        let Some(c) = sv.seg(j as usize) else {
             return false;
-        }
-        let c = &*(*src).seg.add(j as usize);
+        };
         if !c.gends {
             return false;
         }
@@ -130,9 +130,10 @@ pub unsafe fn sift_col_gorder_compact(
     col: c_int,
 ) -> bool {
     unsafe {
+        let sv = crate::abi::F1SourceView::from_ref(&*src);
         let (j, _) = gorder_src(src, i);
-        j < (*src).nseg
-            && cseg_gorder_compact((*(*src).seg.add(j as usize)).seg, gorder_slot(src, j, col))
+        sv.seg(j as usize)
+            .is_some_and(|c| cseg_gorder_compact(c.seg, gorder_slot(src, j, col)))
     }
 }
 pub unsafe fn sift_rs_col_gorder_info(
@@ -145,9 +146,9 @@ pub unsafe fn sift_rs_col_gorder_info(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
+        let sv = crate::abi::F1SourceView::from_ref(&*src);
         let (j, v) = gorder_src(src, i);
-        if j < (*src).nseg {
-            let c = &*(*src).seg.add(j as usize);
+        if let Some(c) = sv.seg(j as usize) {
             if c.gfree {
                 *entries = 0;
                 *values = 0;
@@ -183,9 +184,9 @@ pub unsafe fn sift_rs_col_gorder_range(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
+        let sv = crate::abi::F1SourceView::from_ref(&*src);
         let (j, v) = gorder_src(src, i);
-        if j < (*src).nseg {
-            let c = &*(*src).seg.add(j as usize);
+        if let Some(c) = sv.seg(j as usize) {
             if c.gends {
                 *vs = c.gwin[0];
                 *ve = c.gwin[1];

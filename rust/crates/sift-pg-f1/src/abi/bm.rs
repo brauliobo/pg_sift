@@ -211,8 +211,8 @@ pub use crate::col::pg_prim::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 pub(crate) use crate::leaf::segment_callbacks::{
     sift_r3_fill_scope_journals, sift_r3_fill_scope_stamp, sift_r3_fill_stamp,
     sift_r3_first_unit_cb, sift_r3_live_write, sift_r3_mcxt_create, sift_r3_mem_init_sub,
-    sift_r3_mem_pressure, sift_r3_mem_rebase, sift_r3_own, sift_r3_si_init, sift_r3_sw_begin,
-    sift_r3_sw_finish, sift_r3_sw_write, sift_r3_sw_write_file, sift_r3_wt_write_seghdr,
+    sift_r3_mem_pressure, sift_r3_mem_rebase, sift_r3_si_init, sift_r3_sw_begin, sift_r3_sw_finish,
+    sift_r3_sw_write, sift_r3_sw_write_file, sift_r3_wt_write_seghdr,
 };
 pub use crate::pg::externs::sift_host_pg_mcxt_delete as sift_r3_mcxt_delete;
 pub use crate::pg::externs::sift_host_pg_mcxt_reset as sift_r3_mcxt_reset;

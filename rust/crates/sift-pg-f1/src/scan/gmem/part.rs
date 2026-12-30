@@ -299,31 +299,34 @@ unsafe fn gpart_build(
             (*p).mask = slots - 1;
             (*p).gval = crate::common::alloc_in_typed::<i64>(cx, slots as usize, err)?;
             (*p).gid = crate::common::alloc_zero_in_typed::<u32>(cx, slots as usize, err)?;
-            let nmem: c_int = (*src).nmem;
-            let mem: *const ColMemC = (*src).mem;
+            let sv = crate::abi::F1SourceView::from_ref(&*src);
             let (mut ng, mut at) = (0u32, 0usize);
-            for i in 0..nmem as usize {
-                let b = &*(*mem.add(i)).b;
-                let v = b.col.add(leaf as usize);
-                let gv = b.col.add(gleaf as usize);
-                for r in 0..b.nrows {
+            for cm in sv.mems() {
+                let bv = crate::abi::F1BatchView::from_ref(&*cm.b);
+                let b = bv.raw();
+                let bcols = bv.cols();
+                let v = &bcols[leaf as usize];
+                let gv = &bcols[gleaf as usize];
+                let tids = bv.tids();
+                for (r_idx, &kr) in tids.iter().enumerate() {
+                    let r = r_idx as u32;
                     if cbatch_dead(b, r) {
                         *row.add(at) = u32::MAX;
                         at += 1;
                         continue;
                     }
-                    if bit_test((*v).ovf, r)
-                        || (*b.keys.add(r as usize) & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF
-                        || bit_test((*gv).ovf, r)
+                    if bit_test(v.ovf, r)
+                        || (kr & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF
+                        || bit_test(gv.ovf, r)
                     {
                         return Ok(ptr::null_mut());
                     }
-                    if gpart_isnull(&*(gv), r) {
+                    if gpart_isnull(gv, r) {
                         *row.add(at) = u32::MAX;
                         at += 1;
                         continue;
                     }
-                    let gkey = *(*gv).key.add(r as usize);
+                    let gkey = *gv.key.add(r_idx);
                     let s = gpart_slot(p, gkey);
                     if *(*p).gid.add(s) == 0 {
                         *(*p).gval.add(s) = gkey;
@@ -332,7 +335,7 @@ unsafe fn gpart_build(
                     }
                     let gid = *(*p).gid.add(s) - 1;
                     *row.add(at) = gid;
-                    if gpart_isnull(&*(v), r) {
+                    if gpart_isnull(v, r) {
                         *cn.add(gid as usize) += 1;
                     } else {
                         *cv.add(gid as usize) += 1;
@@ -356,17 +359,17 @@ unsafe fn gpart_build(
             (*p).pv = crate::common::alloc_in_typed::<GOrdPairC>(cx, fv as usize + 1, err)?;
             (*p).pn = crate::common::alloc_in_typed::<GOrdPairC>(cx, fn_ as usize + 1, err)?;
             at = 0;
-            for i in 0..nmem as usize {
-                let b = &*(*mem.add(i)).b;
-                let v = b.col.add(leaf as usize);
-                for r in 0..b.nrows {
+            for cm in sv.mems() {
+                let bv = crate::abi::F1BatchView::from_ref(&*cm.b);
+                let v = &bv.cols()[leaf as usize];
+                for (r_idx, &kr) in bv.tids().iter().enumerate() {
+                    let r = r_idx as u32;
                     let gid = *row.add(at);
                     at += 1;
                     if gid == u32::MAX {
                         continue;
                     }
-                    let kr = *b.keys.add(r as usize);
-                    if gpart_isnull(&*(v), r) {
+                    if gpart_isnull(v, r) {
                         let dst = *cn.add(gid as usize) as usize;
                         *cn.add(gid as usize) += 1;
                         *(*p).pn.add(dst) = GOrdPairC { key: 0, tid: kr };
@@ -374,7 +377,7 @@ unsafe fn gpart_build(
                         let dst = *cv.add(gid as usize) as usize;
                         *cv.add(gid as usize) += 1;
                         *(*p).pv.add(dst) = GOrdPairC {
-                            key: *(*v).key.add(r as usize),
+                            key: *v.key.add(r_idx),
                             tid: kr,
                         };
                     }

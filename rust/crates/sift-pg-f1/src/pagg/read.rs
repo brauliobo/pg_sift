@@ -1,3 +1,4 @@
+use crate::abi::F1SchemaView;
 use crate::core::wide::SiftW128C;
 use crate::pagg::types::{
     PAGG_MAX_TUPLES, PAGG_MEASLEN, PAGG_MINMAX, PAGG_NULLGROUP, Rd, SIFT_CAL_YEAR, SIFT_PAGG_CAL,
@@ -34,16 +35,16 @@ pub(crate) fn need_meas_idx(need: Option<&SiftCRollupNeedC>, leaf: i16) -> Optio
     (0..(n.nmeas as usize)).find(|&i| n.meas[i].leaf == leaf)
 }
 #[inline]
-fn is_cal_dim(s: &SiftColSchema, l: u64) -> bool {
+fn is_cal_dim(s: F1SchemaView<'_>, l: u64) -> bool {
     let cal = SIFT_PAGG_CAL as u64;
     l >= cal
         && (l / cal) <= (SIFT_CAL_YEAR as u64)
-        && (l % cal) < (s.ncols as u64)
+        && (l % cal) < (s.ncols() as u64)
         && cal_type_inner(s, (l % cal) as usize)
 }
 pub(crate) type DirEntries<'a> = (Vec<(i32, usize)>, &'a [u8]);
 pub(crate) fn read_dir<'a>(
-    s: &SiftColSchema,
+    s: F1SchemaView<'_>,
     blob: &'a [u8],
     max: usize,
     cube: bool,
@@ -58,12 +59,16 @@ pub(crate) fn read_dir<'a>(
     for _ in 0..nd {
         let l = r.get_u();
         let n = r.get_u();
-        let max_l = (s.ncols as u64) + u64::from(!cube);
+        let max_l = (s.ncols() as u64) + u64::from(!cube);
         if r.bad || n == 0 || n > (blob.len() as u64) || (l >= max_l && !(cube && is_cal_dim(s, l)))
         {
             return None;
         }
-        let lf = if l == (s.ncols as u64) { -1 } else { l as i32 };
+        let lf = if l == (s.ncols() as u64) {
+            -1
+        } else {
+            l as i32
+        };
         entries.push((lf, n as usize));
         total += n;
     }
@@ -73,7 +78,7 @@ pub(crate) fn read_dir<'a>(
     Some((entries, &blob[r.pos..]))
 }
 fn decode_dim_into(
-    s: &SiftColSchema,
+    s: F1SchemaView<'_>,
     body: &[u8],
     leaf: i32,
     mcxt: *mut HostMemCtx,
@@ -106,7 +111,7 @@ fn decode_dim_into(
         let mut stored = [0i16; SIFT_PAGG_MAX_MEAS];
         for slot in stored.iter_mut().take(nm) {
             let ml = r.get_u();
-            if r.bad || ml >= (s.ncols as u64) {
+            if r.bad || ml >= (s.ncols() as u64) {
                 return false;
             }
             *slot = ml as i16;
@@ -131,7 +136,10 @@ fn decode_dim_into(
             };
         }
         if leaf >= SIFT_PAGG_CAL {
-            let ct = i32::from((*s.cols.add((leaf % SIFT_PAGG_CAL) as usize)).col_type);
+            let ct = i32::from(
+                s.col((leaf % SIFT_PAGG_CAL) as usize)
+                    .map_or(0, |c| c.col_type),
+            );
             let gr = leaf / SIFT_PAGG_CAL;
             for i in 0..nk {
                 if !sift_cpagg_cal_key_ok(ct, gr, keys[i]) || (i > 0 && keys[i] <= keys[i - 1]) {
@@ -143,7 +151,7 @@ fn decode_dim_into(
             *slot = r.get_u() as u32;
         }
         for &ml in stored.iter().take(nm) {
-            let store = (*s.cols.add(ml as usize)).store;
+            let store = s.col(ml as usize).map_or(0, |c| c.store);
             let fl_m = store == SIFT_COLS_F4 || store == SIFT_COLS_F8;
             let k = need_meas_idx(need, ml);
             let want = need.is_none() || k.is_some();
@@ -240,128 +248,126 @@ fn decode_dim_into(
         !r.bad && r.pos == body.len()
     }
 }
-pub(crate) fn decode_cube_owned(s: &SiftColSchema, blob: &[u8]) -> Option<Vec<OwnedHistDim>> {
-    unsafe {
-        let (entries, mut p) = read_dir(s, blob, SIFT_PAGG_MAX_DIMS, true)?;
-        let mut dims = Vec::with_capacity(entries.len());
-        for (leaf, blen) in entries {
-            let body = &p[..blen];
-            p = &p[blen..];
-            let mut r = Rd::new(body);
-            if r.rem() < 2 {
+pub(crate) fn decode_cube_owned(s: F1SchemaView<'_>, blob: &[u8]) -> Option<Vec<OwnedHistDim>> {
+    let (entries, mut p) = read_dir(s, blob, SIFT_PAGG_MAX_DIMS, true)?;
+    let mut dims = Vec::with_capacity(entries.len());
+    for (leaf, blen) in entries {
+        let body = &p[..blen];
+        p = &p[blen..];
+        let mut r = Rd::new(body);
+        if r.rem() < 2 {
+            return None;
+        }
+        let nm = usize::from(r.get_byte()?);
+        let ng = r.get_u() as usize;
+        let fl = r.get_byte()?;
+        if nm > SIFT_PAGG_MAX_MEAS
+            || ng == 0
+            || ng > (SIFT_PAGG_CUBE_GROUPS as usize)
+            || (fl & !(PAGG_NULLGROUP | PAGG_MINMAX)) != 0
+        {
+            return None;
+        }
+        let has_null = (fl & PAGG_NULLGROUP) != 0;
+        let minmax = (fl & PAGG_MINMAX) != 0;
+        let mut mleaves = Vec::with_capacity(nm);
+        for _ in 0..nm {
+            let ml = r.get_u();
+            if r.bad || ml >= (s.ncols() as u64) {
                 return None;
             }
-            let nm = usize::from(r.get_byte()?);
-            let ng = r.get_u() as usize;
-            let fl = r.get_byte()?;
-            if nm > SIFT_PAGG_MAX_MEAS
-                || ng == 0
-                || ng > (SIFT_PAGG_CUBE_GROUPS as usize)
-                || (fl & !(PAGG_NULLGROUP | PAGG_MINMAX)) != 0
-            {
-                return None;
-            }
-            let has_null = (fl & PAGG_NULLGROUP) != 0;
-            let minmax = (fl & PAGG_MINMAX) != 0;
-            let mut mleaves = Vec::with_capacity(nm);
-            for _ in 0..nm {
-                let ml = r.get_u();
-                if r.bad || ml >= (s.ncols as u64) {
+            mleaves.push(ml as i16);
+        }
+        let mut key = vec![0i64; ng];
+        let nk = ng - usize::from(has_null);
+        for i in 0..nk {
+            key[i] = if i == 0 {
+                r.get_zz()
+            } else {
+                (key[i - 1] as u64).wrapping_add(r.get_u()) as i64
+            };
+        }
+        if leaf >= SIFT_PAGG_CAL {
+            let ct = i32::from(s.col((leaf % SIFT_PAGG_CAL) as usize)?.col_type);
+            let gr = leaf / SIFT_PAGG_CAL;
+            for i in 0..nk {
+                if !sift_cpagg_cal_key_ok(ct, gr, key[i]) || (i > 0 && key[i] <= key[i - 1]) {
                     return None;
                 }
-                mleaves.push(ml as i16);
             }
-            let mut key = vec![0i64; ng];
-            let nk = ng - usize::from(has_null);
-            for i in 0..nk {
-                key[i] = if i == 0 {
-                    r.get_zz()
-                } else {
-                    (key[i - 1] as u64).wrapping_add(r.get_u()) as i64
-                };
-            }
-            if leaf >= SIFT_PAGG_CAL {
-                let ct = i32::from((*s.cols.add((leaf % SIFT_PAGG_CAL) as usize)).col_type);
-                let gr = leaf / SIFT_PAGG_CAL;
-                for i in 0..nk {
-                    if !sift_cpagg_cal_key_ok(ct, gr, key[i]) || (i > 0 && key[i] <= key[i - 1]) {
-                        return None;
-                    }
-                }
-            }
-            let mut count = Vec::with_capacity(ng);
-            for _ in 0..ng {
-                count.push(r.get_u() as u32);
-            }
-            let mut meas = Vec::with_capacity(nm);
-            for ml in mleaves {
-                let store = (*s.cols.add(ml as usize)).store;
-                let is_float = store == SIFT_COLS_F4 || store == SIFT_COLS_F8;
-                let mut nn = Vec::with_capacity(ng);
-                for _ in 0..ng {
-                    nn.push(r.get_u() as u32);
-                }
-                if is_float {
-                    if !r.skip_f8(ng) {
-                        return None;
-                    }
-                    meas.push(OwnedMeas {
-                        leaf: ml,
-                        is_float: true,
-                        nn,
-                        sum_i: Vec::new(),
-                        min_i: Vec::new(),
-                        max_i: Vec::new(),
-                    });
-                } else {
-                    let mut sum_i = Vec::with_capacity(ng);
-                    for _ in 0..ng {
-                        sum_i.push(r.get_zz128());
-                    }
-                    let (mut min_i, mut max_i) = (Vec::new(), Vec::new());
-                    if minmax {
-                        min_i.resize(ng, 0);
-                        max_i.resize(ng, 0);
-                        for i in 0..ng {
-                            if nn[i] > 0 {
-                                min_i[i] = r.get_zz();
-                            }
-                        }
-                        for i in 0..ng {
-                            if nn[i] > 0 {
-                                max_i[i] = r.get_zz();
-                            }
-                        }
-                        for i in 0..ng {
-                            if min_i[i] > max_i[i] {
-                                return None;
-                            }
-                        }
-                    }
-                    meas.push(OwnedMeas {
-                        leaf: ml,
-                        is_float: false,
-                        nn,
-                        sum_i,
-                        min_i,
-                        max_i,
-                    });
-                }
-            }
-            if r.bad || r.pos != body.len() {
-                return None;
-            }
-            dims.push(OwnedHistDim {
-                leaf,
-                has_null,
-                minmax,
-                key,
-                count,
-                meas,
-            });
         }
-        Some(dims)
+        let mut count = Vec::with_capacity(ng);
+        for _ in 0..ng {
+            count.push(r.get_u() as u32);
+        }
+        let mut meas = Vec::with_capacity(nm);
+        for ml in mleaves {
+            let store = s.col(ml as usize)?.store;
+            let is_float = store == SIFT_COLS_F4 || store == SIFT_COLS_F8;
+            let mut nn = Vec::with_capacity(ng);
+            for _ in 0..ng {
+                nn.push(r.get_u() as u32);
+            }
+            if is_float {
+                if !r.skip_f8(ng) {
+                    return None;
+                }
+                meas.push(OwnedMeas {
+                    leaf: ml,
+                    is_float: true,
+                    nn,
+                    sum_i: Vec::new(),
+                    min_i: Vec::new(),
+                    max_i: Vec::new(),
+                });
+            } else {
+                let mut sum_i = Vec::with_capacity(ng);
+                for _ in 0..ng {
+                    sum_i.push(r.get_zz128());
+                }
+                let (mut min_i, mut max_i) = (Vec::new(), Vec::new());
+                if minmax {
+                    min_i.resize(ng, 0);
+                    max_i.resize(ng, 0);
+                    for i in 0..ng {
+                        if nn[i] > 0 {
+                            min_i[i] = r.get_zz();
+                        }
+                    }
+                    for i in 0..ng {
+                        if nn[i] > 0 {
+                            max_i[i] = r.get_zz();
+                        }
+                    }
+                    for i in 0..ng {
+                        if min_i[i] > max_i[i] {
+                            return None;
+                        }
+                    }
+                }
+                meas.push(OwnedMeas {
+                    leaf: ml,
+                    is_float: false,
+                    nn,
+                    sum_i,
+                    min_i,
+                    max_i,
+                });
+            }
+        }
+        if r.bad || r.pos != body.len() {
+            return None;
+        }
+        dims.push(OwnedHistDim {
+            leaf,
+            has_null,
+            minmax,
+            key,
+            count,
+            meas,
+        });
     }
+    Some(dims)
 }
 pub unsafe fn sift_cpagg_decode(
     s: *const SiftColSchema,
@@ -371,14 +377,17 @@ pub unsafe fn sift_cpagg_decode(
     h: *mut SiftCHistC,
 ) -> bool {
     unsafe {
-        if s.is_null() || h.is_null() {
+        let Some(sr) = F1SchemaView::from_ptr(s) else {
+            return false;
+        };
+        if h.is_null() {
             return false;
         }
         sift_pg_base::zero::zero_slice(h, 1);
         if blob.is_empty() || len == 0 {
             return false;
         }
-        let (sr, raw) = (&*s, blob);
+        let raw = blob;
         let Some((entries, mut p)) = read_dir(sr, raw, SIFT_PAGG_MAX_DIMS, true) else {
             return false;
         };
@@ -403,10 +412,13 @@ pub unsafe fn sift_cpagg_decode_dim(
     out: *mut SiftCHistDimC,
 ) -> c_int {
     unsafe {
-        if s.is_null() || blob.is_empty() || len == 0 || out.is_null() {
+        let Some(sr) = F1SchemaView::from_ptr(s) else {
+            return -1;
+        };
+        if blob.is_empty() || len == 0 || out.is_null() {
             return -1;
         }
-        let (sr, raw) = (&*s, blob);
+        let raw = blob;
         let Some((entries, mut p)) = read_dir(sr, raw, SIFT_PAGG_MAX_DIMS, true) else {
             return -1;
         };
@@ -437,11 +449,15 @@ pub unsafe fn sift_cpagg_elem_cube(
 ) -> *const u8 {
     unsafe {
         *len_out = 0;
-        if s.is_null() || eblob.is_empty() || elen == 0 {
+        let Some(sr) = F1SchemaView::from_ptr(s) else {
+            *len_out = u32::MAX;
+            return ptr::null();
+        };
+        if eblob.is_empty() || elen == 0 {
             *len_out = u32::MAX;
             return ptr::null();
         }
-        let (sr, raw) = (&*s, eblob);
+        let raw = eblob;
         let Some((entries, mut p)) = read_dir(sr, raw, SIFT_PAGG_SPEC_DIMS, false) else {
             *len_out = u32::MAX;
             return ptr::null();
@@ -456,7 +472,7 @@ pub unsafe fn sift_cpagg_elem_cube(
         ptr::null()
     }
 }
-fn peek_dim(s: &SiftColSchema, p: &[u8]) -> Option<(u8, Vec<i16>)> {
+fn peek_dim(s: F1SchemaView<'_>, p: &[u8]) -> Option<(u8, Vec<i16>)> {
     if p.len() < 3 {
         return None;
     }
@@ -470,14 +486,14 @@ fn peek_dim(s: &SiftColSchema, p: &[u8]) -> Option<(u8, Vec<i16>)> {
     let mut meas = Vec::with_capacity(nmeas);
     for _ in 0..nmeas {
         let l = r.get_u();
-        if r.bad || l >= (s.ncols as u64) {
+        if r.bad || l >= (s.ncols() as u64) {
             return None;
         }
         meas.push(l as i16);
     }
     Some((fl, meas))
 }
-fn peek_rollup(s: &SiftColSchema, p: &[u8]) -> Option<(Vec<i16>, Vec<i16>)> {
+fn peek_rollup(s: F1SchemaView<'_>, p: &[u8]) -> Option<(Vec<i16>, Vec<i16>)> {
     if p.len() < 3 {
         return None;
     }
@@ -497,7 +513,7 @@ fn peek_rollup(s: &SiftColSchema, p: &[u8]) -> Option<(Vec<i16>, Vec<i16>)> {
     let mut meas = Vec::with_capacity(nm);
     for j in 0..(nd + nm) {
         let l = r.get_u();
-        if r.bad || l >= (s.ncols as u64) {
+        if r.bad || l >= (s.ncols() as u64) {
             return None;
         }
         if j < nd {
@@ -509,7 +525,7 @@ fn peek_rollup(s: &SiftColSchema, p: &[u8]) -> Option<(Vec<i16>, Vec<i16>)> {
     Some((dims, meas))
 }
 pub(crate) fn mirror_inner(
-    s: &SiftColSchema,
+    s: F1SchemaView<'_>,
     spec: &SiftCPaggSpecC,
     blob: &[u8],
     eblob: &[u8],
@@ -598,10 +614,13 @@ pub unsafe fn sift_cpagg_census(
     c: *mut SiftCPaggCensusC,
 ) {
     unsafe {
-        if s.is_null() || spec.is_null() || c.is_null() {
+        let Some(sr) = F1SchemaView::from_ptr(s) else {
+            return;
+        };
+        if spec.is_null() || c.is_null() {
             return;
         }
-        let (sr, sp, cr) = (&*s, &*spec, &mut *c);
+        let (sp, cr) = (&*spec, &mut *c);
         let mut odd = false;
         cr.units += 1;
         if len > 0 && !blob.is_null() {

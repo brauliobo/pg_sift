@@ -1,3 +1,4 @@
+use crate::abi::F1SchemaView;
 use crate::core::wide::SiftW128C;
 use crate::core::{bit_test, f1_limit};
 use crate::guard::opt_slice;
@@ -206,7 +207,7 @@ struct DimBuild {
     ngroups: u32,
 }
 fn build_dim_vec(
-    s: &SiftColSchema,
+    s: F1SchemaView<'_>,
     sd: &SiftCPaggDimC,
     dc: &SiftCPaggColC,
     cols: &[SiftCPaggColC],
@@ -321,7 +322,7 @@ fn build_dim_vec(
         let mut mx = vec![0i64; ng];
         for &ml in &mm {
             let mc = &cols[ml as usize];
-            let store = (*s.cols.add(ml as usize)).store;
+            let store = s.col(ml as usize).map_or(0, |d| d.store);
             let fl = store == SIFT_COLS_F4 || store == SIFT_COLS_F8;
             nn.fill(0);
             if fl {
@@ -369,7 +370,7 @@ fn build_dim_vec(
     }
 }
 pub(crate) fn build_cube_vecs(
-    s: &SiftColSchema,
+    s: F1SchemaView<'_>,
     spec: &SiftCPaggSpecC,
     cols: &[SiftCPaggColC],
     nrows: u32,
@@ -415,8 +416,9 @@ pub(crate) fn build_cube_vecs(
                 if col_usable(dc, nrows) {
                     let mut days = vec![0i64; nrows as usize];
                     let mut cells = vec![0i64; nrows as usize];
-                    let is_date =
-                        unsafe { (*s.cols.add(sd.leaf as usize)).col_type } == SIFT_COLT_DATE;
+                    let is_date = s
+                        .col(sd.leaf as usize)
+                        .is_some_and(|d| d.col_type == SIFT_COLT_DATE);
                     if cal_days_inner(dc, is_date, nrows, &mut days) {
                         let g0 = if sd.grain != 0 {
                             i32::from(sd.grain)
@@ -550,7 +552,7 @@ pub(crate) fn build_cube_vecs(
         if !lists.is_empty() {
             elem_out.push(lists.len() as u8);
             for (&lf, b) in lists.iter().zip(bodies.iter()) {
-                let code = if lf < 0 { s.ncols as u64 } else { lf as u64 };
+                let code = if lf < 0 { s.ncols() as u64 } else { lf as u64 };
                 put_varint(&mut elem_out, code);
                 put_varint(&mut elem_out, b.len() as u64);
             }
@@ -571,12 +573,14 @@ pub unsafe fn sift_cpagg_cube(
     eout: *mut sift_abi::handles::StringInfoData,
 ) {
     unsafe {
-        if s.is_null() || spec.is_null() || cols.is_null() || out.is_null() {
+        let Some(sr) = F1SchemaView::from_ptr(s) else {
+            return;
+        };
+        if spec.is_null() || cols.is_null() || out.is_null() {
             return;
         }
-        let (sr, sp) = (&*s, &*spec);
-        let ncols = sr.ncols.max(0) as usize;
-        let cslice = crate::guard::opt_slice(cols, ncols);
+        let sp = &*spec;
+        let cslice = crate::guard::opt_slice(cols, sr.ncols());
         let (cube, elem) = build_cube_vecs(sr, sp, cslice, nrows, unit_bytes, !eout.is_null());
         if !cube.is_empty() {
             let _ = si_append(out.cast(), &cube);
@@ -588,7 +592,7 @@ pub unsafe fn sift_cpagg_cube(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_excepts_vecs(
-    s: &SiftColSchema,
+    s: F1SchemaView<'_>,
     spec: &SiftCPaggSpecC,
     cols: &[SiftCPaggColC],
     eoff: *const *const u32,
@@ -598,7 +602,7 @@ pub(crate) fn build_excepts_vecs(
     ecube: &[u8],
 ) -> Option<(Vec<u8>, Vec<u8>)> {
     unsafe {
-        let ncols = s.ncols.max(0) as usize;
+        let ncols = s.ncols();
         let mut need = vec![false; ncols];
         if (cube.len() + ecube.len()) == 0 || !leaves_inner(s, cube, ecube, &mut need) {
             return None;
@@ -606,7 +610,7 @@ pub(crate) fn build_excepts_vecs(
         let limit = (nrows / SIFT_PAGG_EXC_DIV).max(1);
         let mut xleaf: Option<usize> = None;
         let mut best = u32::MAX;
-        let cdefs = crate::guard::opt_slice(s.cols, ncols);
+        let cdefs = s.cols();
         for c in 0..ncols {
             if cdefs[c].store != SIFT_COLS_INT
                 || cdefs[c].parent >= 0
@@ -748,11 +752,10 @@ pub unsafe fn sift_cpagg_excepts(
         if cols.is_null() || xcube.is_null() || xecube.is_null() {
             return false;
         }
-        let (Some(sr), Some(sp)) = (s.as_ref(), spec.as_ref()) else {
+        let (Some(sr), Some(sp)) = (F1SchemaView::from_ptr(s), spec.as_ref()) else {
             return false;
         };
-        let ncols = sr.ncols.max(0) as usize;
-        let cslice = crate::guard::opt_slice(cols, ncols);
+        let cslice = crate::guard::opt_slice(cols, sr.ncols());
         let (cbytes, ebytes) = (
             crate::guard::opt_slice(cube, clen as usize),
             crate::guard::opt_slice(ecube, elen as usize),

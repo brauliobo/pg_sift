@@ -104,13 +104,16 @@ pub unsafe fn sift_colk_bound_unpack(ctx: &OrderCtxC, b: *const SiftBoundC, bk: 
         *bk = out;
     }
 }
-fn row_order(ctx: &OrderCtxC, b: &SiftColBatchC, x: u32, y: u32) -> Ordering {
+fn row_order(ctx: &OrderCtxC, b: crate::abi::F1BatchView<'_>, x: u32, y: u32) -> Ordering {
     unsafe {
         let nb = (ctx.nleaf.max(0) as usize).min(SIFT_BOUND_COMPS);
-        let cols = (*ctx.schema).cols;
+        let Some(sv) = crate::abi::F1SchemaView::from_ptr(ctx.schema) else {
+            return Ordering::Equal;
+        };
+        let cols = b.cols();
         for t in 0..nb {
             let leaf = (*ctx.leaf.add(t)) as usize;
-            let cv = &*b.col.add(leaf);
+            let cv = &cols[leaf];
             let nx = bit_test(cv.nulls, x);
             let ny = bit_test(cv.nulls, y);
             if nx || ny {
@@ -123,7 +126,7 @@ fn row_order(ctx: &OrderCtxC, b: &SiftColBatchC, x: u32, y: u32) -> Ordering {
                 }
                 continue;
             }
-            let def = &*cols.add(leaf);
+            let def = &sv.cols()[leaf];
             let kx = crun_key(def, *cv.key.add(x as usize));
             let ky = crun_key(def, *cv.key.add(y as usize));
             if kx != ky {
@@ -133,8 +136,8 @@ fn row_order(ctx: &OrderCtxC, b: &SiftColBatchC, x: u32, y: u32) -> Ordering {
         if (ctx.nleaf as usize) > SIFT_BOUND_COMPS {
             Ordering::Equal
         } else {
-            let (tx, ty) = (*b.keys.add(x as usize), *b.keys.add(y as usize));
-            tx.cmp(&ty)
+            let tids = b.tids();
+            tids[x as usize].cmp(&tids[y as usize])
         }
     }
 }
@@ -145,16 +148,16 @@ pub unsafe fn sift_colk_batch_bound(
     out: *mut SiftBoundC,
 ) -> bool {
     unsafe {
-        if b.is_null() || out.is_null() {
+        let Some(bv) = crate::abi::F1BatchView::from_ptr(b) else {
+            return false;
+        };
+        if out.is_null() || bv.rows() == 0 || ctx.nleaf <= 0 {
             return false;
         }
-        let (cr, br) = (&*ctx, &*b);
-        if br.nrows == 0 || cr.nleaf <= 0 {
-            return false;
-        }
+        let cr = ctx;
         let mut best = 0u32;
-        for r in 1..br.nrows {
-            let ord = row_order(cr, br, r, best);
+        for r in 1..(bv.rows() as u32) {
+            let ord = row_order(cr, bv, r, best);
             if if last {
                 ord != Ordering::Less
             } else {
@@ -165,19 +168,22 @@ pub unsafe fn sift_colk_batch_bound(
         }
         let mut sb = SiftBound::empty();
         let nb = (cr.nleaf as usize).min(SIFT_BOUND_COMPS);
-        let cols = (*cr.schema).cols;
+        let Some(sv) = crate::abi::F1SchemaView::from_ptr(cr.schema) else {
+            return false;
+        };
+        let bcols = bv.cols();
         for t in 0..nb {
             let leaf = (*cr.leaf.add(t)) as usize;
-            let cv = &*br.col.add(leaf);
+            let cv = &bcols[leaf];
             if bit_test(cv.nulls, best) {
                 let _ = sb.push_null();
             } else {
-                let k = crun_key(&*cols.add(leaf), *cv.key.add(best as usize));
+                let k = crun_key(&sv.cols()[leaf], *cv.key.add(best as usize));
                 let _ = sb.push_i64(k);
             }
         }
         if (cr.nleaf as usize) <= SIFT_BOUND_COMPS {
-            let _ = sb.push_tid(*br.keys.add(best as usize));
+            let _ = sb.push_tid(bv.tids()[best as usize]);
         }
         *out = bound_to_c(sb);
         true

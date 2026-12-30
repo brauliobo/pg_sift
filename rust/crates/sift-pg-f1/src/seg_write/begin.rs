@@ -1,10 +1,10 @@
 use crate::abi::bm::{
     SIFT_COL_CUT_MAX, SiftColSBRefC, SiftMemTrackerC, VersUnitC, sift_r3_mcxt_create,
-    sift_r3_mcxt_switch, sift_r3_mem_init_sub, sift_r3_mem_rebase, sift_r3_own, sift_r3_sw_begin,
+    sift_r3_mcxt_switch, sift_r3_mem_init_sub, sift_r3_mem_rebase, sift_r3_sw_begin,
 };
 use crate::c::sift_host_pin_heap;
 use crate::common::host_out;
-use crate::common::{err_from_buf, invalid_err, zero_si};
+use crate::common::{invalid_err, zero_si};
 use crate::core::batch_dead::sift_cfound_create;
 use crate::core::{SIFT_PAGEMASK_WORDS, SiftCZoneC};
 use crate::pagg::types::{SiftCLeafAggC, SiftCPaggSpecC};
@@ -16,15 +16,10 @@ use crate::table::host_helpers::host_alloc;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
-unsafe extern "C" fn colw_drop_cb(ptr: *mut c_void) {
-    if !ptr.is_null() {
-        drop(unsafe { Box::from_raw(ptr.cast::<ColSegWriter>()) });
-    }
-}
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_colw_begin(
     wt: *mut c_void,
@@ -40,7 +35,6 @@ pub unsafe fn sift_rs_colw_begin(
         if schema.is_null() || out.is_null() {
             return Err(invalid_err("sift_colw_begin: null argument"));
         }
-        let mut eb = SiftErrBuf::default();
         let mcxt = host_out(ptr::null_mut(), |output, err| {
             sift_r3_mcxt_create(
                 parent,
@@ -223,12 +217,7 @@ pub unsafe fn sift_rs_colw_begin(
                 vmin: 0,
                 vmax: 0,
             });
-            let raw = Box::into_raw(writer);
-            let st = sift_r3_own(mcxt, raw.cast(), colw_drop_cb, &mut eb);
-            if st != SiftStatus::Ok {
-                drop(Box::from_raw(raw));
-                return Err(err_from_buf(st, &eb));
-            }
+            let (raw, _) = crate::pg::mcxt::pg_own_box(mcxt, *writer)?;
             Ok(raw)
         })();
         sift_r3_mcxt_switch(old);

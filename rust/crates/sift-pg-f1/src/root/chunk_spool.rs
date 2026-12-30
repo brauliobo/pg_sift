@@ -3,9 +3,9 @@ use crate::col::compress::sift_colz_available;
 use crate::col::pg_prim::{
     sift_cpg_buffile_close, sift_cpg_buffile_create, sift_cpg_buffile_read_exact,
     sift_cpg_buffile_seek, sift_cpg_buffile_tell, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
-    sift_cpg_mcxt_disarm_drop, sift_cpg_mcxt_mem_alloc, sift_cpg_mcxt_register_drop,
-    sift_cpg_mcxt_switch, sift_cpg_pfree, sift_cpg_strinfo_enlarge, sift_cpg_strinfo_init,
-    sift_host_buffile_write, sift_host_pg_mcxt_reset,
+    sift_cpg_mcxt_disarm_drop, sift_cpg_mcxt_mem_alloc, sift_cpg_mcxt_switch, sift_cpg_pfree,
+    sift_cpg_strinfo_enlarge, sift_cpg_strinfo_init, sift_host_buffile_write,
+    sift_host_pg_mcxt_reset,
 };
 use crate::common::host_out;
 use crate::core::batch::{
@@ -70,16 +70,6 @@ pub struct SiftChunkSpoolRs {
     cur_ref: *const SiftColRowRefC,
     cur_dst: *mut SiftColBatchC,
 }
-unsafe extern "C" fn drop_plan_cb(ptr: *mut c_void) {
-    if !ptr.is_null() {
-        drop(unsafe { Box::from_raw(ptr.cast::<SiftChunkPlanRs>()) });
-    }
-}
-unsafe extern "C" fn drop_spool_cb(ptr: *mut c_void) {
-    if !ptr.is_null() {
-        drop(unsafe { Box::from_raw(ptr.cast::<SiftChunkSpoolRs>()) });
-    }
-}
 fn reset_strinfo(s: &mut StringInfoDataC) {
     if !s.data.is_null() {
         unsafe { *s.data = 0 };
@@ -127,23 +117,25 @@ fn create_spool_inner(
             res?;
         }
         let (chunk_rows, mem_cap) = ((*plan).chunk_rows, (*plan).mem_cap);
-        let raw = Box::into_raw(Box::new(SiftChunkSpoolRs {
-            plan,
+        let (raw, slot) = crate::pg::mcxt::pg_own_box(
             cxt,
-            data,
-            tmp: ptr::null_mut(),
-            file: file.cast(),
-            dict_fileno: 0,
-            dict_off: 0,
-            batch: ptr::null_mut(),
-            rd: Vec::new(),
-            state: ChunkSpoolState::new(chunk_rows, mem_cap),
-            drop_slot: ptr::null_mut(),
-            cur_ref: ptr::null(),
-            cur_dst: ptr::null_mut(),
-        }));
-        let slot = crate::col::pg_prim::register_box_drop(cxt, raw, drop_spool_cb)?;
-        (*raw).drop_slot = slot;
+            SiftChunkSpoolRs {
+                plan,
+                cxt,
+                data,
+                tmp: ptr::null_mut(),
+                file: file.cast(),
+                dict_fileno: 0,
+                dict_off: 0,
+                batch: ptr::null_mut(),
+                rd: Vec::new(),
+                state: ChunkSpoolState::new(chunk_rows, mem_cap),
+                drop_slot: ptr::null_mut(),
+                cur_ref: ptr::null(),
+                cur_dst: ptr::null_mut(),
+            },
+        )?;
+        (*raw).drop_slot = slot.cast();
         Ok(raw)
     }
 }
@@ -646,19 +638,10 @@ pub unsafe fn sift_rs_chunkplan_make(
                     gucs::SIFT_TEST_COL_SPOOL_USED_ROWS
                         .store((*plan_box).chunk_rows as i32, Ordering::Relaxed);
                 }
-                let mut slot = ptr::null_mut();
-                let reg = sift_pg_base::host_result!(sift_cpg_mcxt_register_drop(
-                    caller,
-                    plan_box.cast(),
-                    drop_plan_cb,
-                    &mut slot
-                ));
-                if let Err(e) = reg {
-                    drop(Box::from_raw(plan_box));
-                    return Err(e);
-                }
-                (*plan_box).drop_slot = slot;
-                *out = plan_box.cast();
+                let (owned_plan, slot) =
+                    crate::pg::mcxt::pg_own_box(caller, *Box::from_raw(plan_box))?;
+                (*owned_plan).drop_slot = slot.cast();
+                *out = owned_plan.cast();
             }
             None => {
                 #[cfg(feature = "testing")]

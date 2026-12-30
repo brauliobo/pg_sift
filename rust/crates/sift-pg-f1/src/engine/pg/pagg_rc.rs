@@ -245,11 +245,6 @@ pub struct RangeCount {
     range: SiftColRangeC,
     segs: Vec<SegCount>,
 }
-unsafe extern "C" fn drop_range_count(p: *mut c_void) {
-    if !p.is_null() {
-        unsafe { drop(Box::from_raw(p.cast::<RangeCount>())) };
-    }
-}
 pub(crate) unsafe fn rc_offer_impl(
     arg: *mut RangeCount,
     rd: *const c_void,
@@ -539,18 +534,8 @@ pub(crate) unsafe fn sift_r3_eng_range_count_begin(
     if bind_res? {
         let rt = unsafe { pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()? };
         let cb_tbl = rt.p0.cast::<*mut c_void>();
-        let raw = Box::into_raw(rc);
         unsafe {
-            let mut eb2 = SiftErrBuf::zero();
-            let mut slot = ptr::null_mut();
-            let st = crate::col::pg_prim::sift_cpg_mcxt_register_drop(
-                cx,
-                raw.cast(),
-                drop_range_count,
-                &mut slot,
-                &mut eb2,
-            );
-            crate::common::check_host_st(st, &eb2)?;
+            let (raw, _) = crate::pg::mcxt::pg_own_box(cx, *rc)?;
             let _ = cb_tbl;
             (*raw).sink = SiftF1UnitSinkC {
                 offer: Some(rc_offer_c_tramp),

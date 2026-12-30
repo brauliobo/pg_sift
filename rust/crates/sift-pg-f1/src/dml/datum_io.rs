@@ -197,6 +197,7 @@ pub(crate) fn row_in_rs(
             val: val_arr,
             elem: elem_arr,
         };
+        let sv = crate::abi::F1SchemaView::from_ref(schema);
         let mut exc: Vec<u8> = Vec::new();
         for a in 1..=lr.natts {
             let leaf_i = *lr.leaf.add(a as usize);
@@ -208,7 +209,7 @@ pub(crate) fn row_in_rs(
                 v.isnull = true;
                 continue;
             }
-            let def = &*schema.cols.add(leaf_i as usize);
+            let def = &sv.cols()[leaf_i as usize];
             let ai = crate::table::f2::leaf_fast::tuple_attr(i64::from(a), desc)?;
             let attlen = ai.length as i16;
             let attbyval = ai.byval != 0;

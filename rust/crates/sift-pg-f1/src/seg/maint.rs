@@ -156,28 +156,32 @@ pub(super) unsafe fn vals_have_ovf(ovf: *const u64, n: u32) -> bool {
     false
 }
 pub(super) fn batch_row_ovf(b: &SiftColBatchC, r: u32) -> bool {
-    unsafe {
-        let ncols = (*b.schema).ncols as usize;
-        for c in 0..ncols {
-            let v = &*b.col.add(c);
-            if v.ovf.is_null() {
-                continue;
-            }
-            let parent = (*(*b.schema).cols.add(c)).parent;
-            let (lo, hi) = if parent < 0 {
-                (r, r + 1)
-            } else {
-                let pcol = &*b.col.add(parent as usize);
-                (*pcol.eoff.add(r as usize), *pcol.eoff.add(r as usize + 1))
-            };
-            for i in lo..hi {
-                if bit_test(v.ovf, i) {
-                    return true;
-                }
+    // SAFETY: Caller passes a valid initialized batch with valid schema and column arrays.
+    let bv = unsafe { crate::abi::F1BatchView::from_ref(b) };
+    let Some(sv) = bv.schema() else {
+        return false;
+    };
+    let cols = bv.cols();
+    for (c, v) in cols.iter().enumerate() {
+        if v.ovf.is_null() {
+            continue;
+        }
+        let parent = sv.col(c).map_or(-1, |d| d.parent);
+        let (lo, hi) = if parent < 0 {
+            (r, r + 1)
+        } else {
+            let pcol = &cols[parent as usize];
+            // SAFETY: `pcol.eoff` has `nrows + 1` elements for a valid group column.
+            unsafe { (*pcol.eoff.add(r as usize), *pcol.eoff.add(r as usize + 1)) }
+        };
+        for i in lo..hi {
+            // SAFETY: `v.ovf` is non-null and valid for all row/element indices in the batch.
+            if unsafe { bit_test(v.ovf, i) } {
+                return true;
             }
         }
-        false
     }
+    false
 }
 pub(super) fn keys_from_block(keys: &[u64], blk: u64) -> usize {
     let target = blk << 16;

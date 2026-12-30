@@ -35,7 +35,8 @@ pub(crate) const SIFT_PAGG_MIN_BUDGET: usize = 2048;
 pub(crate) const SIFT_PAGG_CUBE_MIN_BUDGET: usize = 8192;
 pub(crate) const SIFT_PAGG_CAL_PERMILLE: usize = 100;
 pub(crate) use crate::consts::SIFT_CAGG_SUMSQ_OVF;
-pub(crate) const SIFT_SUPER_LEAF_OK: u32 = 0x2;
+#[cfg(feature = "host-pg")]
+pub(crate) const SIFT_SUPER_LEAF_OK: u32 = sift_f1_store::super_leaf::SUPER_LEAF_OK;
 pub(crate) const PAGG_NULLGROUP: u8 = 0x01;
 pub(crate) const PAGG_MINMAX: u8 = 0x02;
 pub(crate) const PAGG_MEASLEN: u8 = 0x80;
@@ -323,11 +324,10 @@ pub fn sift_cpagg_cal_key_ok(col_type: c_int, grain: c_int, key: i64) -> bool {
         && key <= lim
         && cal_cell(grain, key) == key
 }
-pub(crate) fn cal_type_inner(s: &SiftColSchema, c: usize) -> bool {
-    if c >= (s.ncols.max(0) as usize) || s.cols.is_null() {
+pub(crate) fn cal_type_inner(s: crate::abi::F1SchemaView<'_>, c: usize) -> bool {
+    let Some(d) = s.col(c) else {
         return false;
-    }
-    let d = unsafe { &*s.cols.add(c) };
+    };
     (d.col_type == SIFT_COLT_DATE
         || d.col_type == SIFT_COLT_TIMESTAMP
         || d.col_type == SIFT_COLT_TIMESTAMPTZ)
@@ -393,8 +393,12 @@ pub unsafe fn sift_cpagg_cal_rows(
         if s.is_null() || c.is_null() || cells.is_null() || leaf < 0 {
             return false;
         }
-        let (sr, cr) = (&*s, &*c);
-        let date = (*sr.cols.add(leaf as usize)).col_type == SIFT_COLT_DATE;
+        let (Some(sv), cr) = (crate::abi::F1SchemaView::from_ptr(s), &*c) else {
+            return false;
+        };
+        let date = sv
+            .col(leaf as usize)
+            .is_some_and(|d| d.col_type == SIFT_COLT_DATE);
         let n = cr.n as usize;
         let mut days = vec![0i64; n.max(1)];
         if !cal_days_inner(cr, date, cr.n, &mut days) {
@@ -416,19 +420,20 @@ pub unsafe fn sift_cdsets_ordinal(s: *const SiftColSchema, leaf: c_int) -> c_int
         if s.is_null() || leaf < 0 {
             return -1;
         }
-        let sr = &*s;
-        let ncols = sr.ncols.max(0) as usize;
-        if (leaf as usize) >= ncols || sr.cols.is_null() {
+        let Some(sv) = crate::abi::F1SchemaView::from_ptr(s) else {
             return -1;
-        }
-        let cols = crate::guard::opt_slice(sr.cols, ncols);
+        };
+        let cols = sv.cols();
+        let Some(leaf_def) = sv.col(leaf as usize) else {
+            return -1;
+        };
         let mut n: c_int = 0;
         for col in cols.iter().take(leaf as usize) {
             if dsets_type_ok(col) {
                 n += 1;
             }
         }
-        if dsets_type_ok(&cols[leaf as usize]) && n < SIFT_CDSETS_LEAVES {
+        if dsets_type_ok(leaf_def) && n < SIFT_CDSETS_LEAVES {
             n
         } else {
             -1

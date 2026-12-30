@@ -12,13 +12,12 @@ use crate::scan::try_res;
 use crate::scan::unit::col_nwords;
 use crate::scan::view_mem::sift_rs_scan_load_wbuf;
 use crate::scan::{
-    CSEG_OFF_ENTRY, CSEG_OFF_SCHEMA, ColCursorC, ColMemC, GFreeTokC, GOrdPairC,
-    SIFT_CPOINT_TID_MAXOFF, SIFT_GORD_PIN_MAX, alloc_in_try, bit_test, cbatch_dead,
-    cchunk_decode_try, cgord_free_cap, cgord_mem_cap, check_status, collate_is_c,
-    cseg_decode_unit_leaves_try, cseg_gorder_group, cseg_gorder_group_at_try, cseg_gorder_has,
-    cseg_gorder_info_try, cseg_gorder_ngroups, cseg_gorder_slot, cseg_live_rows_try, cseg_live_try,
-    cseg_unit_fill_try, cseg_unit_view_try, cunit_keys_try, gkept_stat_bump, palloc_try, pfree_try,
-    repalloc_try,
+    CSEG_OFF_ENTRY, CSEG_OFF_SCHEMA, ColCursorC, GFreeTokC, GOrdPairC, SIFT_CPOINT_TID_MAXOFF,
+    SIFT_GORD_PIN_MAX, alloc_in_try, bit_test, cbatch_dead, cchunk_decode_try, cgord_free_cap,
+    cgord_mem_cap, check_status, collate_is_c, cseg_decode_unit_leaves_try, cseg_gorder_group,
+    cseg_gorder_group_at_try, cseg_gorder_has, cseg_gorder_info_try, cseg_gorder_ngroups,
+    cseg_gorder_slot, cseg_live_rows_try, cseg_live_try, cseg_unit_fill_try, cseg_unit_view_try,
+    cunit_keys_try, gkept_stat_bump, palloc_try, pfree_try, repalloc_try,
 };
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::{SiftSegEntryC, cbatch_create_try};
@@ -637,17 +636,17 @@ pub unsafe fn sift_rs_col_gorder_groups_open(
                 check_status(crate::guard::run_ffi(err, || sift_rs_scan_load_wbuf(src)))?;
             }
             let mut memrows = freerows;
-            let nmem: c_int = (*src).nmem;
-            let mem: *const ColMemC = (*src).mem;
-            for i in 0..nmem as usize {
-                let b = &*(*mem.add(i)).b;
-                let gv = &*b.col.add(gcol as usize);
-                for r in 0..b.nrows {
+            let sv = crate::abi::F1SourceView::from_ref(&*src);
+            for cm in sv.mems() {
+                let bv = crate::abi::F1BatchView::from_ref(&*cm.b);
+                let b = bv.raw();
+                let gv = &bv.cols()[gcol as usize];
+                for r in 0..(bv.rows() as u32) {
                     if !cbatch_dead(b, r) && (bit_test(gv.ovf, r) || bit_test(gv.nulls, r)) {
                         return Ok(ptr::null_mut());
                     }
                 }
-                memrows += b.nrows as u64;
+                memrows += bv.rows() as u64;
             }
             let c = crate::common::alloc_zero_in_typed::<SiftColGroupsC>(cxt, 1, err)?;
             (*c).src = src;
@@ -686,18 +685,19 @@ pub unsafe fn sift_rs_col_gorder_groups_open(
                 let mb = mp as *mut i64;
                 (*c).mem = mb;
                 let mut m = 0u64;
-                for i in 0..nmem as usize {
-                    let b = &*(*mem.add(i)).b;
-                    let gv = &*b.col.add(gcol as usize);
-                    for r in 0..b.nrows {
+                for cm in sv.mems() {
+                    let bv = crate::abi::F1BatchView::from_ref(&*cm.b);
+                    let b = bv.raw();
+                    let gv = &bv.cols()[gcol as usize];
+                    for r in 0..(bv.rows() as u32) {
                         if !cbatch_dead(b, r) {
                             *mb.add(m as usize) = *gv.key.add(r as usize);
                             m += 1;
                         }
                     }
                 }
-                for j in 0..nseg as usize {
-                    let seg = (*segs.add(j)).seg;
+                for cur in sv.segs() {
+                    let seg = cur.seg;
                     if !cseg_gorder_has(seg, kcol)
                         && !gord_free_group_values_impl(seg, gcol, mb, &mut m, err)?
                     {

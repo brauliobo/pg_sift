@@ -34,8 +34,8 @@ pub(super) use crate::table::lock::row::TUPLE_LOCK_FLAG_FIND_LAST_VERSION;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
+use sift_abi::HostRel;
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::tomb::SIFT_TOMB_HOT;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
@@ -286,13 +286,11 @@ pub struct F1TblVersRs {
     xm: Vec<u32>,
     cm: Vec<u32>,
 }
-unsafe extern "C" fn f1_vers_drop_cb(arg: *mut c_void) {
-    if !arg.is_null() {
-        let v = unsafe { Box::from_raw(arg.cast::<F1TblVersRs>()) };
-        if !v.seg.is_null() {
-            let _ = crate::dml::stor_direct::cseg_close(v.seg);
+impl Drop for F1TblVersRs {
+    fn drop(&mut self) {
+        if !self.seg.is_null() {
+            let _ = crate::dml::stor_direct::cseg_close(self.seg);
         }
-        drop(v);
     }
 }
 pub unsafe fn sift_tbl_vers_build(
@@ -355,32 +353,23 @@ pub unsafe fn sift_tbl_vers_build(
             if !live_ptr.is_null() {
                 crate::c::sift_host_free(live_ptr);
             }
-            let boxed = Box::into_raw(Box::new(F1TblVersRs {
-                rel,
+            let (boxed, _) = crate::pg::mcxt::pg_own_box(
                 cxt,
-                seg_indices,
-                seg_entries_buf: entries_buf,
-                groups,
-                seg_g: -1,
-                seg: ptr::null_mut(),
-                cu_g: -1,
-                cu_u: 0,
-                xm: Vec::new(),
-                cm: Vec::new(),
-            }))
-            .cast();
-            let mut eb = SiftErrBuf::default();
-            let reg_st = crate::execution_kernels::sift_host_mcxt_register_cb(
-                cxt,
-                f1_vers_drop_cb,
-                boxed,
-                &mut eb,
-            );
-            if reg_st != SiftStatus::Ok {
-                drop(Box::from_raw(boxed.cast::<F1TblVersRs>()));
-                return Err(crate::table::common::err_from_buf(reg_st, &eb));
-            }
-            Ok(boxed)
+                F1TblVersRs {
+                    rel,
+                    cxt,
+                    seg_indices,
+                    seg_entries_buf: entries_buf,
+                    groups,
+                    seg_g: -1,
+                    seg: ptr::null_mut(),
+                    cu_g: -1,
+                    cu_u: 0,
+                    xm: Vec::new(),
+                    cm: Vec::new(),
+                },
+            )?;
+            Ok(boxed.cast())
         })
     }
 }

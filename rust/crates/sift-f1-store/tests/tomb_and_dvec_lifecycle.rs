@@ -1,8 +1,7 @@
 #![forbid(unsafe_code)]
 
 use sift_f1_store::tomb::{
-    SIFT_DV_BITMAP,
-    dv_count_slots, dv_decode, dv_encode, dv_rekey_slots, dv_slots_of, sift_dv_key,
+    SIFT_DV_BITMAP, dv_count_slots, dv_decode, dv_encode, dv_rekey_slots, dv_slots_of, sift_dv_key,
 };
 
 #[test]

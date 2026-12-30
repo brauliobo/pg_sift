@@ -273,13 +273,16 @@ pub(crate) unsafe fn gord_mem_text_impl(
         let (mut nv, mut nn) = (0u32, 0u32);
         let total = (*src).nmem + (*src).ngb;
         for i in 0..total {
-            let b = &*gord_mem_batch(src, i);
-            let col_v = &*b.col.add(leaf as usize);
-            for r in 0..b.nrows {
+            let bv = crate::abi::F1BatchView::from_ref(&*gord_mem_batch(src, i));
+            let b = bv.raw();
+            let col_v = &bv.cols()[leaf as usize];
+            let tids = bv.tids();
+            let dict_leaf = bv.dict(leaf as usize);
+            for (r_idx, &kr) in tids.iter().enumerate() {
+                let r = r_idx as u32;
                 if cbatch_dead(b, r) {
                     continue;
                 }
-                let kr = *b.keys.add(r as usize);
                 if bit_test(col_v.ovf, r) || (kr & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF {
                     let _ = pfree_try(pvp, err);
                     let _ = pfree_try(pnp, err);
@@ -291,8 +294,8 @@ pub(crate) unsafe fn gord_mem_text_impl(
                 } else {
                     let mut slen = 0u32;
                     let s = crate::table::col::dict_order::sift_cdict_str(
-                        *b.dict.add(leaf as usize),
-                        *col_v.key.add(r as usize) as u32,
+                        dict_leaf,
+                        *col_v.key.add(r_idx) as u32,
                         &mut slen,
                     );
                     if slen > SIFT_COL_DICT_MAX_ENTRY {
@@ -631,16 +634,16 @@ unsafe fn gorder_by_group(
     err: &mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
     unsafe {
-        let ncols = (*(*src).schema).ncols;
-        let nseg: c_int = (*src).nseg;
-        let segs: *mut ColCursorC = (*src).seg;
+        let sv = crate::abi::F1SourceView::from_ref(&*src);
+        let ncols = sv.schema().map_or(0, |s| s.ncols()) as c_int;
+        let segs = sv.segs();
         for a in 0..ncols {
             if a == col {
                 continue;
             }
             let mut all = false;
-            for i in 0..nseg as usize {
-                let seg = (*segs.add(i)).seg;
+            for cur in segs {
+                let seg = cur.seg;
                 if !cseg_gorder_has(seg, a) {
                     continue;
                 }

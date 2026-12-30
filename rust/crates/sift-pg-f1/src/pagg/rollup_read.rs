@@ -1,3 +1,4 @@
+use crate::abi::F1SchemaView;
 use crate::core::wide::SiftW128C;
 use crate::pagg::build::{build_cube_vecs, build_excepts_vecs};
 use crate::pagg::read::{decode_cube_owned, need_meas_idx, read_dir};
@@ -32,69 +33,67 @@ fn need_dim(need: Option<&SiftCRollupNeedC>, leaf: i16) -> bool {
         Some(n) => n.dim[..n.ndims as usize].contains(&leaf),
     }
 }
-fn read_rollup_head(s: &SiftColSchema, rd: &mut Rd<'_>) -> Option<OwnedRollupHead> {
-    unsafe {
-        if rd.rem() < 3 {
-            return None;
-        }
-        let ndims = usize::from(rd.get_byte()?);
-        let raw_nm = rd.get_byte()?;
-        let measlen = (raw_nm & PAGG_MEASLEN) != 0;
-        rd.measlen = measlen;
-        let nmeas = usize::from(raw_nm & !PAGG_MEASLEN);
-        let nt = rd.get_u() as u32;
-        if ndims == 0
-            || ndims > SIFT_PAGG_MAX_RDIMS
-            || nmeas > SIFT_PAGG_MAX_MEAS
-            || nt == 0
-            || nt > PAGG_MAX_TUPLES
-        {
-            return None;
-        }
-        let mut dims = Vec::with_capacity(ndims);
-        let mut list = -1i32;
-        for j in 0..ndims {
-            let l = rd.get_u();
-            if rd.bad || l >= (s.ncols as u64) {
-                return None;
-            }
-            let parent = i32::from((*s.cols.add(l as usize)).parent);
-            if j > 0 && list != parent {
-                return None;
-            }
-            list = parent;
-            dims.push(l as i16);
-        }
-        let max_nt = if list < 0 {
-            SIFT_PAGG_ROWS_CELLS
-        } else {
-            SIFT_PAGG_ROLLUP_TUPLES
-        };
-        if nt > max_nt {
-            return None;
-        }
-        let mut meas = Vec::with_capacity(nmeas);
-        for _ in 0..nmeas {
-            let l = rd.get_u();
-            if rd.bad || l >= (s.ncols as u64) {
-                return None;
-            }
-            let parent = i32::from((*s.cols.add(l as usize)).parent);
-            if parent != list {
-                return None;
-            }
-            meas.push(l as i16);
-        }
-        Some(OwnedRollupHead {
-            list,
-            nt,
-            measlen,
-            dims,
-            meas,
-        })
+fn read_rollup_head(s: F1SchemaView<'_>, rd: &mut Rd<'_>) -> Option<OwnedRollupHead> {
+    if rd.rem() < 3 {
+        return None;
     }
+    let ndims = usize::from(rd.get_byte()?);
+    let raw_nm = rd.get_byte()?;
+    let measlen = (raw_nm & PAGG_MEASLEN) != 0;
+    rd.measlen = measlen;
+    let nmeas = usize::from(raw_nm & !PAGG_MEASLEN);
+    let nt = rd.get_u() as u32;
+    if ndims == 0
+        || ndims > SIFT_PAGG_MAX_RDIMS
+        || nmeas > SIFT_PAGG_MAX_MEAS
+        || nt == 0
+        || nt > PAGG_MAX_TUPLES
+    {
+        return None;
+    }
+    let mut dims = Vec::with_capacity(ndims);
+    let mut list = -1i32;
+    for j in 0..ndims {
+        let l = rd.get_u();
+        if rd.bad || l >= (s.ncols() as u64) {
+            return None;
+        }
+        let parent = i32::from(s.col(l as usize)?.parent);
+        if j > 0 && list != parent {
+            return None;
+        }
+        list = parent;
+        dims.push(l as i16);
+    }
+    let max_nt = if list < 0 {
+        SIFT_PAGG_ROWS_CELLS
+    } else {
+        SIFT_PAGG_ROLLUP_TUPLES
+    };
+    if nt > max_nt {
+        return None;
+    }
+    let mut meas = Vec::with_capacity(nmeas);
+    for _ in 0..nmeas {
+        let l = rd.get_u();
+        if rd.bad || l >= (s.ncols() as u64) {
+            return None;
+        }
+        let parent = i32::from(s.col(l as usize)?.parent);
+        if parent != list {
+            return None;
+        }
+        meas.push(l as i16);
+    }
+    Some(OwnedRollupHead {
+        list,
+        nt,
+        measlen,
+        dims,
+        meas,
+    })
 }
-fn validate_rollup_owned(s: &SiftColSchema, blob: &[u8]) -> Option<OwnedRollupHead> {
+fn validate_rollup_owned(s: F1SchemaView<'_>, blob: &[u8]) -> Option<OwnedRollupHead> {
     let mut rd = Rd::new(blob);
     let head = read_rollup_head(s, &mut rd)?;
     let (nt_u32, dims, meas) = (head.nt, &head.dims, &head.meas);
@@ -128,7 +127,7 @@ fn validate_rollup_owned(s: &SiftColSchema, blob: &[u8]) -> Option<OwnedRollupHe
         counts.push(c);
     }
     for &ml in meas {
-        let store = unsafe { (*s.cols.add(ml as usize)).store };
+        let store = s.col(ml as usize)?.store;
         let fl = store == SIFT_COLS_F4 || store == SIFT_COLS_F8;
         let mend = if rd.measlen {
             let mlen = rd.get_u() as usize;
@@ -212,7 +211,10 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
     r: *mut SiftCRollupC,
 ) -> bool {
     unsafe {
-        if s.is_null() || r.is_null() {
+        let Some(sv) = F1SchemaView::from_ptr(s) else {
+            return false;
+        };
+        if r.is_null() {
             return false;
         }
         sift_pg_base::zero::zero_slice(r, 1);
@@ -221,9 +223,9 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
         if blob.is_empty() || len == 0 {
             return false;
         }
-        let (sr, raw, need_ref) = (&*s, blob, need.as_ref());
+        let (raw, need_ref) = (blob, need.as_ref());
         let mut rd = Rd::new(raw);
-        let Some(head) = read_rollup_head(sr, &mut rd) else {
+        let Some(head) = read_rollup_head(sv, &mut rd) else {
             return false;
         };
         let (list, nt_u32, measlen, dims, meas) =
@@ -303,7 +305,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
             *slot = rd.get_u() as u32;
         }
         for (m, &ml) in meas.iter().enumerate() {
-            let store = (*sr.cols.add(ml as usize)).store;
+            let store = sv.col(ml as usize).map_or(0, |c| c.store);
             let fl = store == SIFT_COLS_F4 || store == SIFT_COLS_F8;
             let k = need_meas_idx(need_ref, ml);
             let want = need_ref.is_none() || k.is_some();
@@ -543,7 +545,7 @@ pub unsafe fn sift_cpagg_rollup_dim(
     }
 }
 pub(crate) fn leaves_inner(
-    s: &SiftColSchema,
+    s: F1SchemaView<'_>,
     blob: &[u8],
     eblob: &[u8],
     need: &mut [bool],
@@ -596,15 +598,16 @@ pub unsafe fn sift_cpagg_leaves(
         if s.is_null() || need.is_null() {
             return false;
         }
-        let sr = &*s;
-        let ncols = sr.ncols.max(0) as usize;
-        let ns = crate::guard::opt_slice_mut(need, ncols);
+        let Some(sv) = F1SchemaView::from_ptr(s) else {
+            return false;
+        };
+        let ns = crate::guard::opt_slice_mut(need, sv.ncols());
         let (cb, eb) = (blob, eblob);
-        leaves_inner(sr, cb, eb, ns)
+        leaves_inner(sv, cb, eb, ns)
     }
 }
 fn spec_of_blobs(
-    s: &SiftColSchema,
+    s: F1SchemaView<'_>,
     blob: &[u8],
     eblob: &[u8],
     format: i32,
@@ -701,7 +704,7 @@ where
     }
 }
 type CheckCtx<'a> = (
-    &'a SiftColSchema,
+    F1SchemaView<'a>,
     &'a [SiftCPaggColC],
     &'a [u8],
     &'a [u8],
@@ -717,18 +720,17 @@ unsafe fn open_check_ctx<'a>(
     format: c_int,
 ) -> Option<CheckCtx<'a>> {
     unsafe {
-        if s.is_null() || cols.is_null() {
+        let sv = F1SchemaView::from_ptr(s)?;
+        if cols.is_null() {
             return None;
         }
-        let sr = &*s;
-        let ncols = sr.ncols.max(0) as usize;
-        let cslice = crate::guard::opt_slice(cols, ncols);
+        let cslice = crate::guard::opt_slice(cols, sv.ncols());
         let (cb, eb) = (
             crate::guard::opt_slice(blob, len as usize),
             crate::guard::opt_slice(eblob, elen as usize),
         );
-        let spec = spec_of_blobs(sr, cb, eb, format)?;
-        Some((sr, cslice, cb, eb, spec))
+        let spec = spec_of_blobs(sv, cb, eb, format)?;
+        Some((sv, cslice, cb, eb, spec))
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -818,7 +820,7 @@ pub unsafe fn sift_cpagg_check_excepts(
         );
         let mut rd = Rd::new(xb);
         let leaf = rd.get_u();
-        if rd.bad || leaf >= (sr.ncols as u64) {
+        if rd.bad || leaf >= (sr.ncols() as u64) {
             return false;
         }
         match build_excepts_vecs(sr, &spec, cslice, eoff, nrows, leaf as i32, cb, eb) {

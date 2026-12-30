@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod core_gscan_engine;
+pub mod cost;
 pub mod gcache_engine;
 pub mod mvcc;
 pub mod options;

@@ -81,17 +81,8 @@ pub(crate) fn mcxt_reg_cb(
     unsafe { host_result!(sift_host_mcxt_register_cb(cx, func, arg)) }
 }
 pub(crate) fn box_in_mcxt<T>(cx: *mut HostMemCtx, val: T) -> Result<*mut T, SiftError> {
-    unsafe extern "C" fn drop_boxed<T>(p: *mut c_void) {
-        if !p.is_null() {
-            unsafe { drop(Box::from_raw(p.cast::<T>())) };
-        }
-    }
-    let raw = Box::into_raw(Box::new(val));
-    if let Err(e) = mcxt_reg_cb(cx, drop_boxed::<T>, raw.cast()) {
-        unsafe { drop(Box::from_raw(raw)) };
-        return Err(e);
-    }
-    Ok(raw)
+    // SAFETY: Caller passes a valid Postgres `HostMemCtx` (or null for current context).
+    unsafe { crate::pg::mcxt::pg_own_box(cx, val).map(|(p, _)| p) }
 }
 #[inline]
 pub fn emit_pg_msg(

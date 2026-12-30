@@ -239,14 +239,6 @@ pub(crate) unsafe fn sift_r3_mcxt_create(
         cpg_out(call, out, |c| c as usize as *mut HostMemCtx)
     }
 }
-pub(crate) unsafe fn sift_r3_own(
-    cx: *mut HostMemCtx,
-    ptr_v: *mut c_void,
-    drop_fn: unsafe extern "C" fn(*mut c_void),
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pg::raw::rs_own(cx.cast(), ptr_v, (drop_fn as *mut u8).cast(), err) }.0
-}
 pub(crate) unsafe fn sift_r3_si_init(
     cx: *mut HostMemCtx,
     si: *mut StringInfoDataC,

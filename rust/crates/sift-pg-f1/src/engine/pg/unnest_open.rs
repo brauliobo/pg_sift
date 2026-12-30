@@ -49,16 +49,11 @@ struct PlanStateHeadC {
     _plan: *mut c_void,
     state: *mut c_void,
 }
-unsafe extern "C" fn drop_vec<T>(p: *mut c_void) {
-    if !p.is_null() {
-        unsafe { drop(Box::from_raw(p.cast::<Vec<T>>())) };
-    }
-}
-fn register_vec<T>(mut values: Vec<T>) -> Result<*mut T, SiftError> {
-    let data = values.as_mut_ptr();
-    let raw = Box::into_raw(Box::new(values));
-    unsafe { crate::col::pg_prim::register_box_drop(cur_mcxt(), raw, drop_vec::<T>)? };
-    Ok(data)
+fn register_vec<T>(values: Vec<T>) -> Result<*mut T, SiftError> {
+    // SAFETY: Registers `values` in the current Postgres memory context.
+    let (raw, _) = unsafe { crate::pg::mcxt::pg_own_box(ptr::null_mut(), values)? };
+    // SAFETY: `raw` is non-null and owned by the current memory context.
+    Ok(unsafe { (*raw).as_mut_ptr() })
 }
 pub(crate) fn allocate_runs(n: usize) -> Result<*mut UnRun, SiftError> {
     let runs = (0..n.max(1)).map(|_| new_unrun_zeroed()).collect();

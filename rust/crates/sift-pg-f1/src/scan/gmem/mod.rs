@@ -137,23 +137,26 @@ unsafe fn gord_collect(
         *nn = 0;
         let total = (*src).nmem + (*src).ngb;
         for i in 0..total {
-            let b = &*gord_mem_batch(src, i);
-            let v = &*b.col.add(leaf as usize);
+            let bv = crate::abi::F1BatchView::from_ref(&*gord_mem_batch(src, i));
+            let b = bv.raw();
+            let bcols = bv.cols();
+            let v = &bcols[leaf as usize];
+            let tids = bv.tids();
             let start = if !cov.is_null() {
                 *cov.add(i as usize)
             } else {
                 0
             };
-            for r in start..b.nrows {
+            for r in start..(bv.rows() as u32) {
                 if cbatch_dead(b, r) {
                     continue;
                 }
-                let kr = *b.keys.add(r as usize);
+                let kr = tids[r as usize];
                 if bit_test(v.ovf, r) || (kr & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF {
                     return false;
                 }
                 if gleaf >= 0 {
-                    let gv = &*b.col.add(gleaf as usize);
+                    let gv = &bcols[gleaf as usize];
                     if bit_test(gv.ovf, r) {
                         return false;
                     }

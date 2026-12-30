@@ -14,7 +14,7 @@ use sift_abi::handles::{
     SiftColSample, SiftColSchema, SiftColSegment, SiftColSel, SiftColSource, SiftColUnit,
     SiftColValue, SiftColVisibility, SiftColWTest, SiftConnPred, SiftConnSpecs, SiftDirSnapshot,
     SiftF1ReaderOps, SiftF1Scan, SiftF1Src, SiftF1UnitSink, SiftIxScan, SiftKeyMap, SiftKeyRange,
-    SiftMergePolicy, SiftMetaPageData, SiftOrdMerge, SiftRsOwned, SiftScopeFillHead, SiftScopeSpec,
+    SiftMergePolicy, SiftMetaPageData, SiftOrdMerge, SiftScopeFillHead, SiftScopeSpec,
     SiftScopeSpecs, SiftSegEntry, SiftSegHeaderData, SiftSrcBound, SiftSrcDict, SiftSrcUnit,
     SiftStarPush, SiftStoreQuals, SiftStreamWriter, SiftTombChan, SortKeys, SortPgBundle,
     TableScanDescData, TrackTriggerC, Tuplesortstate, WbufKey,
@@ -183,7 +183,6 @@ leaves! {
     status sort_drop = sift_pg_f1_sort_drop(pg_ts: *mut SortPgBundle) -> ();
     result spill_gate = sift_pg_f1_spill_gate(value: u64, nranges: i64) -> ();
     status mem_allocset_create = sift_pg_f1_mem_allocset_create(parent: *mut HostMemCtx, name: *mut c_char) -> (out_result: *mut HostMemCtx);
-    status rs_own = sift_pg_f1_rs_own(cx: *mut HostMemCtx, ptr_v: *mut c_void, drop_fn: *mut c_void) -> (out_result: *mut SiftRsOwned);
     result memory_context_switch_to = sift_pg_f1_memory_context_switch_to(cx: *mut HostMemCtx, si: *mut CStringInfoData) -> ();
     status mem_init_sub = sift_pg_f1_mem_init_sub(ptr: *mut HostMemTracker, name: *mut c_char, cx: *mut HostMemCtx, budget: u64) -> ();
     result mem_rebase = sift_pg_f1_mem_rebase(ptr: *mut HostMemTracker) -> ();

@@ -7,7 +7,7 @@ pub use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_SEG_IMMUTABLE};
 pub use sift_abi::pg::{BLCKSZ, BLCKSZ as SIFT_BLCKSZ};
 pub use sift_f1_store::wire::SIFT_MAX_EXTENTS;
 pub const SIFT_PAGE_SPECIAL_SIZE: usize = 16;
-pub const MAX_HEAP_TUPLES_PER_PAGE: u32 = 291;
+pub use sift_table_f1::cost::MAX_HEAP_TUPLES_PER_PAGE;
 pub const SIFT_COL_UNIT_MAX_ROWS: u32 = (SIFT_SB_PAGES as u32) * MAX_HEAP_TUPLES_PER_PAGE;
 pub use crate::abi::consts_shared::SIFT_VEC_PAD as SIFT_COL_PAD;
 pub use sift_pg_col::host::types::{

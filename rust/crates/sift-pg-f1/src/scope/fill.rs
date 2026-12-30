@@ -56,17 +56,12 @@ use crate::conn::pg::dispatch::{
     sift_r3_scope_carry_info, sift_r3_scope_close_rel, sift_r3_scope_cut_info,
     sift_r3_scope_fill_init_hook, sift_r3_scope_fill_member_pg, sift_r3_scope_keymap_batch_codes,
     sift_r3_scope_maint_work_mem_kb, sift_r3_scope_open_all, sift_r3_scope_parent_rows,
-    sift_r3_scope_probe_begin, sift_r3_scope_probe_key, sift_r3_scope_register_drop,
-    sift_r3_scope_scan_pairs, sift_r3_scope_snap_begin, sift_r3_scope_snap_end,
+    sift_r3_scope_probe_begin, sift_r3_scope_probe_key, sift_r3_scope_scan_pairs,
+    sift_r3_scope_snap_begin, sift_r3_scope_snap_end,
 };
 pub(super) use crate::conn::pg::dispatch::{
     sift_r3_scope_probe_close_run, sift_r3_scope_probe_open_run, sift_r3_scope_refuse_entries,
 };
-unsafe extern "C" fn drop_scope_fill_state(ptr: *mut c_void) {
-    if !ptr.is_null() {
-        unsafe { drop(Box::from_raw(ptr.cast::<ScopeFillState>())) };
-    }
-}
 pub(super) fn pairs_distinct(v: &mut Vec<SiftScopePairC>) {
     sift_host::sort::sort_unstable(v);
     v.dedup();
@@ -264,11 +259,7 @@ unsafe fn alloc_fill(
     unsafe {
         let head: *mut SiftScopeFillHeadC =
             (host_alloc(mcxt, size_of::<SiftScopeFillHeadC>(), 8, true)).cast();
-        let st_ptr = Box::into_raw(Box::new(state));
-        if let Err(e) = sift_r3_scope_register_drop(mcxt, st_ptr.cast(), drop_scope_fill_state) {
-            drop(Box::from_raw(st_ptr));
-            return Err(e);
-        }
+        let (st_ptr, _) = crate::pg::mcxt::pg_own_box(mcxt, state)?;
         sift_r3_scope_fill_init_hook(head);
         (*head).state = st_ptr.cast();
         Ok(head)

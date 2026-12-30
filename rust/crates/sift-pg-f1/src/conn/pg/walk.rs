@@ -17,7 +17,6 @@ use crate::conn::{
     sift_rs_conn_tags, sift_rs_conn_take, sift_rs_conn_vouches,
 };
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
-use crate::execution_kernels::sift_host_mcxt_register_cb;
 use crate::host::{
     sift_errctx_pop, sift_errctx_push, sift_keymap_hold, sift_keymap_member_hash,
     sift_keymap_release,
@@ -316,14 +315,6 @@ pub(crate) unsafe fn sift_r3_conn_stamp_inserted_since(
     }
     *inserted_out = r.u64s_0;
     r.b0
-}
-pub(crate) unsafe fn sift_r3_conn_register_drop(
-    mcxt: *mut HostMemCtx,
-    state: *mut c_void,
-    drop_fn: unsafe extern "C" fn(*mut c_void),
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_host_mcxt_register_cb(mcxt, drop_fn, state, err) }
 }
 pub(crate) unsafe fn sift_r3_conn_scan_keys(
     parent: *mut c_void,

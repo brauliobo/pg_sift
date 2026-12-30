@@ -86,15 +86,6 @@ pub(crate) unsafe fn sift_r3_scope_cut_info(
 pub(crate) unsafe fn sift_r3_scope_fill_init_hook(head: *mut SiftScopeFillHeadC) {
     unsafe { pg::hook(head.cast()) };
 }
-pub(crate) unsafe fn sift_r3_scope_register_drop(
-    mcxt: *mut HostMemCtx,
-    state: *mut c_void,
-    drop_fn: unsafe extern "C" fn(*mut c_void),
-) -> Result<(), SiftError> {
-    crate::common::host_out((), |_, err| unsafe {
-        crate::execution_kernels::sift_host_mcxt_register_cb(mcxt, drop_fn, state, err)
-    })
-}
 pub(crate) unsafe fn sift_r3_scope_snap_begin() -> Result<(*mut HostSnap, bool), SiftError> {
     let c = pg::run(|err| unsafe { pg::raw::latest_snapshot(err) })?;
     Ok((c.0 as usize as *mut HostSnap, c.1))

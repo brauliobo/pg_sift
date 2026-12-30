@@ -1,4 +1,5 @@
 use crate::amscan::scan_init_pg;
+use crate::consts::{BT_EQUAL, BT_GREATER, BT_LESS};
 use crate::core::store_card::SiftColZonesC;
 use crate::scan::{
     SIFT_CORDER_MAX_KEYS, SIFT_CORDER_MAX_ROWS, SIFT_CPOINT_MAX_KEYS, SIFT_CPOINT_MIN_KEYS,
@@ -7,24 +8,12 @@ use crate::seg::SiftColLeafStatsC;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostPlannerInfo;
-pub const COL_SCAN_FIXED: f64 = 24.0;
-pub const COL_SCAN_FIXED_TID: f64 = 12.0;
-pub const COL_SCAN_WALK: f64 = 0.03;
-pub const COL_SCAN_WORD: f64 = 0.002;
-pub const COL_SCAN_PROBE: f64 = 4.0;
-pub const COL_SCAN_UNIT: f64 = 22.0;
-pub const COL_SCAN_UNIT_RESCAN: f64 = 5.0;
-pub const COL_SCAN_UNIT_PAGES: f64 = 3.0;
-pub const COL_SCAN_KEY: f64 = 20.0;
-pub const COL_SCAN_KEY_UNITS: f64 = 8.0;
-pub const COL_SCAN_FETCH: f64 = 0.5;
-pub const COL_SCAN_FETCH_ROW: f64 = 0.1;
-pub const COL_SCAN_IOS_PROBE: f64 = 15.0;
-pub const COL_SCAN_EMIT: f64 = 0.01;
-pub const COL_SCAN_EMIT_IOS: f64 = 0.055;
-pub const COL_SCAN_EMIT_IOS_COL: f64 = 0.001;
-pub const COL_SCAN_EMIT_IOS_VAR: f64 = 0.06;
-use crate::consts::{BT_EQUAL, BT_GREATER, BT_LESS};
+pub use sift_f1_col::scan_cost::{
+    COL_SCAN_EMIT, COL_SCAN_EMIT_IOS, COL_SCAN_EMIT_IOS_COL, COL_SCAN_EMIT_IOS_VAR, COL_SCAN_FETCH,
+    COL_SCAN_FETCH_ROW, COL_SCAN_FIXED, COL_SCAN_FIXED_TID, COL_SCAN_IOS_PROBE, COL_SCAN_KEY,
+    COL_SCAN_KEY_UNITS, COL_SCAN_PROBE, COL_SCAN_UNIT, COL_SCAN_UNIT_PAGES, COL_SCAN_UNIT_RESCAN,
+    COL_SCAN_WALK, COL_SCAN_WORD,
+};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CostQualC {
@@ -104,67 +93,31 @@ pub fn sift_rs_col_cost_combine(
     startup_out: &mut f64,
     total_out: &mut f64,
 ) {
-    let kept_units = kept * units;
-    let repeat = loop_count.max(1.0);
-    let startup_core = COL_SCAN_FIXED
-        - (if nprobes > 0 { tid } else { 0.0 }) * (COL_SCAN_FIXED - COL_SCAN_FIXED_TID)
-        + if nprobes > 0 {
-            nprobes as f64 * COL_SCAN_PROBE + kept_units * COL_SCAN_WORD
-        } else {
-            units * COL_SCAN_WALK
-        };
-    let startup = scale * (startup_core / repeat + extra);
-    let unit_read_scale = if nprobes > 0 { 1.0 - tid } else { 1.0 };
-    let unit_cpu = if repeat > 1.0 {
-        kept_units.min(1.0) * COL_SCAN_UNIT_RESCAN + (kept_units - 1.0).max(0.0) * COL_SCAN_UNIT
-    } else {
-        kept_units * COL_SCAN_UNIT
-    };
-    let unit_io =
-        kept_units * COL_SCAN_UNIT_PAGES.min((index_pages / units).max(1.0)) * seq_page_cost;
-    let filter_rows = if nprobes > 0 {
-        idx_rows * (1.0 - tid)
-    } else {
-        kept * rel_tuples
-    };
-    let sa_term = if nprobes == 0 || extra > 0.0 {
-        (num_sa_scans / redundant - 1.0).max(0.0)
-            * COL_SCAN_KEY
-            * (kept_units / COL_SCAN_KEY_UNITS).min(1.0)
-            * scale
-    } else {
-        0.0
-    };
-    let fetch_term = if is_index_scan {
-        idx_rows
-            * (if repeat > 1.0 {
-                COL_SCAN_FETCH
-            } else {
-                COL_SCAN_FETCH_ROW
-            })
-            * scale
-    } else if repeat > 1.0 {
-        COL_SCAN_IOS_PROBE * scale
-    } else {
-        0.0
-    };
-    let emit_per_row = if is_index_only {
-        COL_SCAN_EMIT_IOS
-            + COL_SCAN_EMIT_IOS_COL * nkeycolumns as f64
-            + COL_SCAN_EMIT_IOS_VAR * ios_var_cols as f64
-    } else {
-        COL_SCAN_EMIT
-    };
-    let total = startup
-        + unit_read_scale * (scale * unit_cpu + unit_io)
-        + filter_rows * row_cost * scale
-        + sa_term
-        + index_pages * cpu_tuple_cost / repeat
-        + fetch_term
-        + idx_rows * (scale * emit_per_row + cpu_index_tuple_cost);
-
+    let (startup, total) = sift_f1_col::scan_cost::combine_scan_cost(
+        units,
+        kept,
+        nprobes,
+        tid,
+        extra,
+        idx_rows,
+        rel_tuples,
+        index_pages,
+        num_sa_scans,
+        redundant,
+        loop_count,
+        row_cost,
+        scale,
+        seq_page_cost,
+        cpu_tuple_cost,
+        cpu_index_tuple_cost,
+        is_index_scan,
+        is_index_only,
+        nkeycolumns,
+        ios_var_cols,
+        rescan,
+    );
     *startup_out = startup;
-    *total_out = total.max(rescan);
+    *total_out = total;
 }
 pub unsafe fn sift_rs_range_meets_i64(
     lo: i64,
@@ -174,18 +127,15 @@ pub unsafe fn sift_rs_range_meets_i64(
     zlo: i64,
     zhi: i64,
 ) -> bool {
-    if zlo > zhi || zhi < lo || zlo > hi {
-        return false;
-    }
-    if set.is_null() {
-        return true;
-    }
-    if nset <= 0 {
-        return false;
-    }
-    let s = unsafe { crate::guard::opt_slice(set, nset as usize) };
-    let idx = s.partition_point(|&v| v < zlo);
-    idx < s.len() && s[idx] <= zhi
+    let set_slice = if set.is_null() {
+        None
+    } else if nset <= 0 {
+        Some(&[][..])
+    } else {
+        // SAFETY: Caller passes a valid sorted array of `nset` elements.
+        Some(unsafe { crate::guard::opt_slice(set, nset as usize) })
+    };
+    sift_f1_col::scan_cost::range_meets_i64(lo, hi, set_slice, zlo, zhi)
 }
 fn param_zones_kept(z: &SiftColZonesC, leaf: usize) -> f64 {
     unsafe {

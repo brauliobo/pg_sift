@@ -1,15 +1,14 @@
-use crate::core::{SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW};
 use crate::pagg::read::decode_cube_owned;
 use crate::pagg::types::{
-    PAGG_MINMAX, PAGG_NULLGROUP, SIFT_CAGG_SUMSQ_OVF, SIFT_PAGG_CAL, SIFT_PAGG_CUBE_GROUPS,
-    SIFT_PAGG_MAX_MEAS, SIFT_SUPER_LEAF_OK, SiftCAggC, SiftCSuperLeafC, put_zz, put_zz128,
+    PAGG_MINMAX, PAGG_NULLGROUP, SIFT_PAGG_CAL, SIFT_PAGG_CUBE_GROUPS, SIFT_PAGG_MAX_MEAS,
+    SiftCAggC, SiftCSuperLeafC, put_zz, put_zz128,
 };
 use crate::table::col::api::SiftColSchema;
 use crate::table::host_helpers::si_append;
 use sift_abi::varint::put_varint;
+use sift_f1_store::super_leaf::{UnitAggSample, rollup_super_leaf};
 pub unsafe fn sift_cpagg_super_leaf(
     u: &[SiftCAggC],
-
     sums: bool,
     out: *mut SiftCSuperLeafC,
 ) -> bool {
@@ -18,57 +17,34 @@ pub unsafe fn sift_cpagg_super_leaf(
             return false;
         }
         sift_pg_base::zero::zero_slice(out, 1);
-        let units = u;
-        let (mut sum, mut sumsq, mut nvals, mut nnull) = (0i128, 0i128, 0u64, 0u64);
-        let (mut mn, mut mx, mut any, mut cst) = (0i64, 0i64, false, true);
-        let mut sq_ovf = false;
-        for a in units {
-            if (sums && !a.has_sums) || (a.zflags & (SIFT_COLZ_OVERFLOW | SIFT_COLZ_INLINE)) != 0 {
-                return false;
-            }
-            nvals += u64::from(a.nvals);
-            nnull += u64::from(a.nnull);
-            if sums {
-                sum = sum.wrapping_add(a.sum.to_i128());
-                if (a.flags & SIFT_CAGG_SUMSQ_OVF) != 0 {
-                    sq_ovf = true;
-                } else {
-                    match sumsq.checked_add(a.sumsq.to_i128()) {
-                        Some(v) => sumsq = v,
-                        None => sq_ovf = true,
-                    }
-                }
-            }
-            if a.nnull == a.nvals {
-                continue;
-            }
-            if !any {
-                mn = a.min;
-                mx = a.max;
-                cst = (a.zflags & SIFT_COLZ_CONST) != 0;
-                any = true;
-            } else {
-                cst = cst && (a.zflags & SIFT_COLZ_CONST) != 0 && a.min == mn && a.max == mx;
-                mn = mn.min(a.min);
-                mx = mx.max(a.max);
-            }
-        }
-        if nvals > u64::from(u32::MAX) {
+        let samples: Vec<UnitAggSample> = u
+            .iter()
+            .map(|a| UnitAggSample {
+                min: a.min,
+                max: a.max,
+                nvals: a.nvals,
+                nnull: a.nnull,
+                sum: a.sum.to_i128(),
+                sumsq: a.sumsq.to_i128(),
+                flags: a.flags,
+                zflags: a.zflags,
+                has_sums: a.has_sums,
+            })
+            .collect();
+        let Some(res) = rollup_super_leaf(&samples, sums) else {
             return false;
-        }
+        };
         let o = &mut *out;
-        o.min = mn;
-        o.max = mx;
-        o.nvals = nvals as u32;
-        o.nnull = nnull as u32;
-        o.sum_lo = sum as u64;
-        o.sum_hi = (sum >> 64) as u64;
-        if !sq_ovf {
-            o.sumsq_lo = sumsq as u64;
-            o.sumsq_hi = (sumsq >> 64) as u64;
-        }
-        o.flags = SIFT_SUPER_LEAF_OK | if sq_ovf { SIFT_CAGG_SUMSQ_OVF } else { 0 };
-        o.zflags = if any && cst { SIFT_COLZ_CONST } else { 0 };
+        o.min = res.min;
+        o.max = res.max;
+        o.nvals = res.nvals;
+        o.nnull = res.nnull;
+        o.sum_lo = res.sum_lo;
+        o.sum_hi = res.sum_hi;
+        o.sumsq_lo = res.sumsq_lo;
+        o.sumsq_hi = res.sumsq_hi;
+        o.flags = res.flags;
+        o.zflags = res.zflags;
         true
     }
 }
@@ -80,17 +56,20 @@ pub unsafe fn sift_cpagg_super_cube(
     out: *mut sift_abi::handles::StringInfoData,
 ) -> bool {
     unsafe {
-        if s.is_null() || blob.is_empty() || len.is_empty() || out.is_null() || n == 0 {
+        let Some(sv) = crate::abi::F1SchemaView::from_ptr(s) else {
+            return false;
+        };
+        if blob.is_empty() || len.is_empty() || out.is_null() || n == 0 {
             return false;
         }
-        let (sr, blobs, lens) = (&*s, blob, len);
+        let (blobs, lens) = (blob, len);
         let mut units = Vec::with_capacity(n as usize);
         for i in 0..(n as usize) {
             if lens[i] == 0 {
                 return true;
             }
             let bytes = crate::guard::opt_slice(blobs[i], lens[i] as usize);
-            let Some(h) = decode_cube_owned(sr, bytes) else {
+            let Some(h) = decode_cube_owned(sv, bytes) else {
                 return false;
             };
             units.push(h);

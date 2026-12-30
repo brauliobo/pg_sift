@@ -280,15 +280,9 @@ pub(crate) unsafe fn net_agg_impl(
     }
 }
 pub(crate) fn net_schema_ok(seg: &SiftColSegmentC) -> bool {
-    unsafe {
-        let sc = &*seg.schema;
-        for c in 0..(sc.ncols as usize) {
-            if (*sc.cols.add(c)).parent >= 0 {
-                return false;
-            }
-        }
-        true
-    }
+    // SAFETY: `seg.schema` points to a valid `SiftColSchema` for the segment lifetime.
+    unsafe { crate::abi::F1SchemaView::from_ptr(seg.schema) }
+        .is_some_and(|sv| sv.cols().iter().all(|c| c.parent < 0))
 }
 pub(crate) unsafe fn net_unit(
     seg: *mut SiftColSegmentC,
@@ -370,7 +364,8 @@ pub(crate) unsafe fn net_unit(
         let mut val_vecs: Vec<Vec<i64>> = Vec::with_capacity(ncols);
         let mut null_vecs: Vec<Vec<u64>> = Vec::with_capacity(ncols);
         let allnull = vec![u64::MAX; col_nwords(r.nrows) + 1];
-        for (c, def) in opt_slice(sc.cols, ncols).iter().enumerate() {
+        let sv = crate::abi::F1SchemaView::from_ref(sc);
+        for (c, def) in sv.cols().iter().enumerate() {
             let mut ch = SiftCChunkC::default();
             let ok_ch = host_out(false, |output, err| {
                 sift_r3_cunit_chunk(&v, c as i32, &mut ch, output, err)

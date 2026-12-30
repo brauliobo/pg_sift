@@ -231,9 +231,8 @@ fn find_leaf_rs(
 ) -> Result<c_int, SiftError> {
     unsafe {
         let want = sift_pg_base::cstr::cstr_bytes(name_p);
-        let ncols = sc.ncols.max(0) as usize;
-        for c in 0..ncols {
-            let def = &*sc.cols.add(c);
+        let sv = crate::abi::F1SchemaView::from_ref(sc);
+        for (c, def) in sv.cols().iter().enumerate() {
             if scalar && def.kind != SIFT_COLK_SCALAR {
                 continue;
             }

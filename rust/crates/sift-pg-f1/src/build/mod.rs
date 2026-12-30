@@ -16,12 +16,9 @@ use core::sync::atomic::AtomicI32;
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64};
 pub const SIFT_BUILD_SOURCE_AUTO: c_int = 0;
 pub const SIFT_BUILD_SOURCE_HEAP: c_int = 1;
-pub const COLB_HEAP: c_int = 0;
-pub const COLB_BTREE: c_int = 1;
-pub const COLB_OLD: c_int = 2;
-pub const COLB_HEAP_ROW_US: f64 = 8.4;
-pub const COLB_BTREE_ROW_US: f64 = 4.8;
-pub const COLB_OLD_ROW_US: f64 = 2.3;
+pub use sift_f1_col::build_choose::{
+    COLB_BTREE, COLB_BTREE_ROW_US, COLB_HEAP, COLB_HEAP_ROW_US, COLB_OLD, COLB_OLD_ROW_US,
+};
 pub const SIFT_COL_PHASE_SCAN: i64 = 2;
 pub const SIFT_COL_PHASE_WRITE: i64 = 3;
 pub const PROGRESS_CREATEIDX_SUBPHASE_INITIALIZE: i64 = 1;
