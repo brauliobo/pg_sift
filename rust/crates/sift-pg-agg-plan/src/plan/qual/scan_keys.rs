@@ -1,7 +1,6 @@
 use crate::c::sift_host_free;
 use crate::hooks::{sift_datebin_init, sift_datebin_one};
 use crate::plan::bridge::pg::planner;
-use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::support::{
     const_fields, list_len, list_nth, node_kind, param_fields, pg_str_eq_ci, sift_agg_param_value,
     sift_f4_datum_wide, strip_relabel_node,
@@ -74,18 +73,18 @@ pub fn tb_eval_const(
     None
 }
 pub fn tb_date_to_tz_exact(d: i32) -> Result<Option<i64>, SiftError> {
-    let a = sift_pg_base::req!(planner::DateToTs; number0: i64::from(d), value0: 3).run()?;
-    Ok((a.value0 != 0).then_some(a.number1))
+    let (ts, _, ok) = planner::date_to_ts(i64::from(d), 3)?;
+    Ok((ok != 0).then_some(ts))
 }
 pub fn tb_year_to_bound(typ: u32, year: i64, tz_dep: &mut bool) -> Result<Option<i64>, SiftError> {
-    let a = sift_pg_base::req!(planner::DateToTs; number0: year, value0: 0).run()?;
-    let day = a.number1 as i32;
+    let (day_i, _, _) = planner::date_to_ts(year, 0)?;
+    let day = day_i as i32;
     if typ == DATEOID {
         return Ok(Some(i64::from(day)));
     }
     if typ == TIMESTAMPOID {
-        let b = sift_pg_base::req!(planner::DateToTs; number0: i64::from(day), value0: 1).run()?;
-        return Ok((b.number2 == 0).then_some(b.number1));
+        let (ts, ovf, _) = planner::date_to_ts(i64::from(day), 1)?;
+        return Ok((ovf == 0).then_some(ts));
     }
     if typ == TIMESTAMPTZOID {
         if let Some(tz) = tb_date_to_tz_exact(day)? {
@@ -116,8 +115,9 @@ pub fn tb_parse_year_const(typid: u32, val: usize) -> Result<Option<(i64, bool)>
             return Ok(sift_rs_tb_parse_year_f64(d, &mut y, &mut frac).then_some((y, frac)));
         }
         if typid == NUMERICOID {
-            let a = sift_pg_base::req!(planner::DatumGetCstring; value0: val as u64).run()?;
-            let s = a.value0 as usize as *mut c_char;
+            let mut v = val as u64;
+            planner::call_host(|e| planner::sift_pg_plan_datum_get_cstring(&raw mut v, e))?;
+            let s = v as usize as *mut c_char;
             let (mut y, mut frac) = (0i64, false);
             let ok = sift_rs_tb_parse_year_numeric(s, &mut y, &mut frac);
             sift_host_free(s);
@@ -133,8 +133,8 @@ pub fn tb_text_const_cstring(
     else {
         return Ok(None);
     };
-    let a = sift_pg_base::req!(planner::TextDatumGetCstring; value0: datum).run()?;
-    Ok(Some((datum as usize, a.value0 as usize as *mut c_char)))
+    let s = planner::text_datum_get_cstring(datum)?;
+    Ok(Some((datum as usize, s)))
 }
 pub fn tb_extract_year_init(
     funcid: u32,
@@ -213,8 +213,10 @@ pub fn tb_extract_year_init(
     Ok(Some((inner, ti)))
 }
 pub fn tb_call_trunc(funcid: u32, unit_d: usize, tz_d: usize, v: i64) -> Result<i64, SiftError> {
-    let a = sift_pg_base::req!(planner::DatumGetTimestamp; number0: v, value0: u64::from(funcid), value1: unit_d as u64, value2: tz_d as u64, value3: 0).run()?;
-    Ok(a.number1)
+    Ok(
+        planner::datum_get_timestamp(v, 0, 0, 0, u64::from(funcid), unit_d as u64, tz_d as u64, 0)?
+            .1,
+    )
 }
 pub fn tb_trunc_bucket(
     funcid: u32,
@@ -235,8 +237,16 @@ pub fn tb_trunc_bucket(
     {
         return Ok(None);
     }
-    let a = sift_pg_base::req!(planner::DatumGetTimestamp; number0: fl, value0: u64::from(funcid), value1: tz_d as u64, value3: 1, number1: i64::from(step.0), number2: i64::from(step.1), number3: step.2).run()?;
-    let nxt = a.number0;
+    let (nxt, _) = planner::datum_get_timestamp(
+        fl,
+        i64::from(step.0),
+        i64::from(step.1),
+        step.2,
+        u64::from(funcid),
+        tz_d as u64,
+        0,
+        1,
+    )?;
     if tb_not_finite(TIMESTAMPOID, nxt) || nxt <= fl || nxt > END_TIMESTAMP - 1 - USECS_PER_DAY {
         return Ok(None);
     }
@@ -364,15 +374,10 @@ pub fn tb_peel_datebin(
     if st_t != INTERVALOID || or_t != ti.typ {
         return Ok(None);
     }
-    let a = sift_pg_base::req!(planner::DatumGetIntervalP; value0: st_v as u64).run()?;
-    if a.value1 == 0 {
+    let Some((month, day, time)) = planner::datum_get_interval(st_v as u64)? else {
         return Ok(None);
-    }
-    let siv = CSiftInterval16 {
-        time: a.number3,
-        day: a.number2 as i32,
-        month: a.number1 as i32,
     };
+    let siv = CSiftInterval16 { time, day, month };
     let mut db = CSiftDateBin::default();
     sift_datebin_init(&mut db, &siv, or_v as i64);
     if db.stride_status != SDB_OK {
@@ -408,22 +413,13 @@ fn date_bounds(
     upper: i64,
     mode: u64,
 ) -> Result<bool, SiftError> {
-    let convert = |day| {
-        let mut result = planner::DateToTs {
-            number0: day,
-            value0: mode,
-            ..Default::default()
-        };
-        result.execute()?;
-        Ok::<_, SiftError>(result)
-    };
-    let lo = convert(lower)?;
-    let hi = convert(upper)?;
-    if lo.number2 != 0 || hi.number2 != 0 {
+    let lo = planner::date_to_ts(lower, mode)?;
+    let hi = planner::date_to_ts(upper, mode)?;
+    if lo.1 != 0 || hi.1 != 0 {
         return Ok(false);
     }
-    ti.safe_lo = lo.number1;
-    ti.safe_hi = hi.number1 - 1;
+    ti.safe_lo = lo.0;
+    ti.safe_hi = hi.0 - 1;
     Ok(true)
 }
 pub fn tb_peel_cast(
@@ -447,18 +443,18 @@ pub fn tb_peel_cast(
         }
         if !ti.empty {
             if ti.has_lo {
-                let a = sift_pg_base::req!(planner::DateToTs; number0: ti.lo, value0: 1).run()?;
-                if a.number2 != 0 {
+                let (ts, ovf, _) = planner::date_to_ts(ti.lo, 1)?;
+                if ovf != 0 {
                     return Ok(None);
                 }
-                ti.lo = a.number1;
+                ti.lo = ts;
             }
             if ti.has_hi {
-                let a = sift_pg_base::req!(planner::DateToTs; number0: ti.hi, value0: 1).run()?;
-                if a.number2 != 0 {
+                let (ts, ovf, _) = planner::date_to_ts(ti.hi, 1)?;
+                if ovf != 0 {
                     return Ok(None);
                 }
-                ti.hi = a.number1;
+                ti.hi = ts;
             }
         }
         ti.typ = TIMESTAMPOID;

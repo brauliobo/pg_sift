@@ -60,26 +60,14 @@ fn target_att(
 ) -> Result<i16, SiftError> {
     let n = pg_list_len(exprs)?;
     for i in 0..n {
-        let a = ca::Sortref {
-            oid0: 3,
-            index0: i as i32,
-            arg0: pathtarget,
-            ..Default::default()
-        }
-        .run()?;
-        if a.oid1 == sref {
+        if ca::sortref(i as i32, pathtarget, ptr::null_mut(), ptr::null_mut())?.oid1 == sref {
             return Ok((i + 1) as i16);
         }
     }
     Ok(0)
 }
 pub fn sgc_meta(sgc: *mut sift_abi::PgNode) -> Result<(u32, u32, u32, bool), SiftError> {
-    let a = ca::Sortref {
-        oid0: 3,
-        arg1: sgc,
-        ..Default::default()
-    }
-    .run()?;
+    let a = ca::sortref(0, ptr::null_mut(), sgc, ptr::null_mut())?;
     Ok((a.oid2, a.oid3, a.oid4, a.flag0))
 }
 fn first_col(
@@ -116,7 +104,7 @@ fn first_keys(
             return Ok(None);
         };
         let (_, eqop, sortop, nf) = sgc_meta(sgc)?;
-        let ha = sift_pg_base::req!(ca::Column; oid0: 1, oid1: eqop).run()?;
+        let ha = ca::column_op(1, eqop, 0, 0, 0, 0)?;
         if !ha.flag1 || sortop == 0 {
             return Ok(None);
         }
@@ -234,13 +222,7 @@ pub(crate) fn distinct_on_res(p: *const sift_abi::PgNode) -> Result<Option<Disti
 }
 fn reads_owned_table(root: *mut sift_abi::HostPlannerInfo, nrels: i32) -> Result<bool, SiftError> {
     for i in 1..nrels {
-        let a = ca::Ownership {
-            index0: i,
-            arg0: root.cast(),
-            ..Default::default()
-        }
-        .run()?;
-        if a.flag1 {
+        if ca::ownership(root.cast(), i)? {
             return Ok(true);
         }
     }
@@ -261,7 +243,12 @@ fn worker_bound(
     if !is_select || sort.is_null() || has_srfs || has_rowmarks || has_setops || is_with_ties {
         return Ok(0);
     }
-    let a = sift_pg_base::req!(ca::PathTarget; arg3: lim_cnt, arg4: lim_off).run()?;
+    let a = ca::PathTarget {
+        arg3: lim_cnt,
+        arg4: lim_off,
+        ..Default::default()
+    }
+    .run()?;
     let bound = a.number0;
     if bound > 0 && bound <= i64::from(i32::MAX / 2) {
         Ok(bound as i32)
@@ -339,8 +326,18 @@ fn make_first_path(
         groups
     };
     let packed = keys_pack(&keys)?;
-    let ma = sift_pg_base::req!(ca::FirstPath; arg0: root.cast(), arg1: rel, arg2: child, arg4: packed, index1: bound, cost0: total, cost1: rows, flag0: partial, flag1: add).run()?;
-    Ok(Some((ma.arg3, rows, ca.index1)))
+    let ma = ca::first_path(
+        partial,
+        add,
+        total,
+        rows,
+        root.cast(),
+        rel,
+        child,
+        packed,
+        bound,
+    )?;
+    Ok(Some((ma, rows, ca.index1)))
 }
 pub unsafe extern "C" fn sift_agg_first_upper_paths(
     root: *mut sift_abi::HostPlannerInfo,
@@ -357,7 +354,12 @@ pub unsafe extern "C" fn sift_agg_first_upper_paths(
         if !gucs.flag0 {
             return Ok(());
         }
-        let a = sift_pg_base::req!(ca::Paths; arg0: root.cast(), arg4: input_rel.cast()).run()?;
+        let a = ca::Paths {
+            arg0: root.cast(),
+            arg4: input_rel.cast(),
+            ..Default::default()
+        }
+        .run()?;
         let q = a.arg1;
         let fl = native_ast::query_flags(q as *const _);
         if ((fl >> 6) & 1) == 0 || !reads_owned_table(root, a.index0)? {
@@ -380,20 +382,13 @@ pub unsafe extern "C" fn sift_agg_first_upper_paths(
                         make_first_path(root, input_rel.cast(), q, partial, bound, true, false)?
                     {
                         let rows = lrows * f64::from(pworkers + i32::from(gucs.flag2));
-                        let ga = sift_pg_base::req!(ca::Gather; arg0: root.cast(), arg1: input_rel.cast(), arg2: local, cost0: rows, flag0: true).run()?;
-                        let _ = make_first_path(
-                            root,
-                            output_rel.cast(),
-                            q,
-                            ga.arg3,
-                            bound,
-                            false,
-                            true,
-                        )?;
+                        let ga = ca::gather(true, rows, root.cast(), input_rel.cast(), local)?;
+                        let _ =
+                            make_first_path(root, output_rel.cast(), q, ga, bound, false, true)?;
                     }
                 }
-                let ga = sift_pg_base::req!(ca::Gather; arg0: root.cast(), arg1: input_rel.cast(), arg2: partial).run()?;
-                let _ = make_first_path(root, output_rel.cast(), q, ga.arg3, bound, false, true)?;
+                let ga = ca::gather(false, 0.0, root.cast(), input_rel.cast(), partial)?;
+                let _ = make_first_path(root, output_rel.cast(), q, ga, bound, false, true)?;
             }
         }
         if !a.arg5.is_null() {

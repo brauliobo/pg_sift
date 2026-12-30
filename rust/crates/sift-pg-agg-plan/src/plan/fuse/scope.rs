@@ -2,7 +2,6 @@ pub use crate::abi::consts::COL_STRAT_NE;
 use crate::c::{sift_host_free, sift_host_realloc};
 use crate::hooks::pg_alloc_in;
 use crate::plan::bridge::pg::planner;
-use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::support::{
     arm_has_marker, bms_member, estate_query_context, fuse_cohort_arms_offset, has_many_members,
     list_len, list_nth, sift_agg_scope_route_same, sift_agg_spec_part_info, two_input_states,
@@ -189,8 +188,11 @@ pub fn fuse_reg_get_or_create(
     if let Some(reg) = fuse_find_reg(estate) {
         return Ok(reg);
     }
-    let a = sift_pg_base::req!(planner::MemoryContextAllocZero; arg0: estate.cast()).run()?;
-    let reg = a.arg1.cast::<CSiftAggFuseReg>();
+    let mut reg_p = ptr::null_mut();
+    planner::call_host(|e| unsafe {
+        planner::sift_pg_plan_memory_context_alloc_zero(estate.cast(), &raw mut reg_p, e)
+    })?;
+    let reg = reg_p.cast::<CSiftAggFuseReg>();
     FUSE_REGS.with(|r| r.borrow_mut().push((estate.cast(), reg)));
     Ok(reg)
 }
@@ -210,7 +212,14 @@ pub unsafe extern "C" fn sift_agg_fuse_arm_add(
 ) {
     crate::plan::bridge::support::pg_call(|| {
         let r = fuse_reg_get_or_create(estate)?;
-        sift_pg_base::req!(planner::MemoryContextSwitchTo241; arg0: estate.cast(), arg1: r.cast(), arg2: arm.cast()).execute()?;
+        planner::call_host(|e| unsafe {
+            planner::sift_pg_plan_memory_context_switch_to_24_1(
+                estate.cast(),
+                r.cast(),
+                arm.cast(),
+                e,
+            )
+        })?;
         unsafe {
             (*arm).started = false;
             (*arm).detached = false;
@@ -299,14 +308,14 @@ pub unsafe extern "C" fn sift_rs_plan_fuse_visit_deps_node(
             }
             (*walk).scope = saved_scope;
             (*walk).nested = child_nested;
-            let mut a = planner::CheckStackDepth::default();
-            a.arg0 = ps.cast();
-            a.arg1 = ctx.cast();
-            let r = a.execute();
+            let mut out = 0;
+            let r = planner::call_host(|e| {
+                planner::sift_pg_plan_check_stack_depth(ps.cast(), ctx.cast(), &raw mut out, e)
+            });
             (*walk).scope = saved_scope;
             (*walk).nested = saved_nested;
             r?;
-            ret = a.value0 != 0;
+            ret = out != 0;
         }
         Ok(())
     });
@@ -408,10 +417,11 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                     if shared_keys_only {
                         continue;
                     }
-                    let mu =
-                        sift_pg_base::req!(planner::MayUnion; arg0: arm.cast(), arg1: b_ptr.cast())
-                            .run()?;
-                    if mu.value0 == 0 {
+                    let mut ok = 0;
+                    planner::call_host(|e| {
+                        planner::sift_pg_plan_may_union(arm.cast(), b_ptr.cast(), &raw mut ok, e)
+                    })?;
+                    if ok == 0 {
                         continue;
                     }
                     let (ck, ct) = (&(*c).union_keys, &(*c).union_time);
@@ -596,12 +606,32 @@ pub unsafe extern "C" fn sift_agg_fuse_dispatch(
         };
         let mut mask = [0u64; SIFT_VEC_WORDS];
         for i in 0..narms {
-            let ma = sift_pg_base::req!(planner::ArmMask; number1: i64::from(i), arg0: ops.cast_mut().cast(), arg1: ctx.cast(), arg2: live.cast_mut().cast(), arg3: mask.as_mut_ptr().cast()).run()?;
-            let n = ma.value0 as u16;
+            let mut n_u64 = 0;
+            planner::call_host(|e| unsafe {
+                planner::sift_pg_plan_arm_mask(
+                    ops.cast_mut().cast(),
+                    ctx.cast(),
+                    live.cast_mut().cast(),
+                    mask.as_mut_ptr().cast(),
+                    i64::from(i),
+                    &raw mut n_u64,
+                    e,
+                )
+            })?;
+            let n = n_u64 as u16;
             if n == 0 {
                 continue;
             }
-            sift_pg_base::req!(planner::Consume; number1: i64::from(i), arg0: ops.cast_mut().cast(), arg1: ctx.cast(), arg2: mask.as_mut_ptr().cast(), value0: u64::from(n)).execute()?;
+            planner::call_host(|e| unsafe {
+                planner::sift_pg_plan_consume(
+                    ops.cast_mut().cast(),
+                    ctx.cast(),
+                    mask.as_mut_ptr().cast(),
+                    i64::from(i),
+                    u64::from(n),
+                    e,
+                )
+            })?;
             consumed += 1;
         }
         Ok(())

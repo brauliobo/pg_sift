@@ -10,7 +10,7 @@ use crate::plan::dim::registry::{
     dimcache_inval_inner, dimcache_oldest_inner, dimcache_pin_inner, dimcache_unpin_inner,
     expr_epoch, type_epoch,
 };
-use crate::plan::node::ca::{self, Request};
+use crate::plan::node::ca;
 use crate::plan::node::snapshot;
 use crate::plan::node::{
     FIRST_NORMAL_OBJECT_ID, OwnedSlot, RECORDARRAYOID, RECORDOID, pg_alloc_cx, pg_list_free,
@@ -145,17 +145,10 @@ pub fn rel_meta(
     loc_out: *mut CRelFileLocator,
     desc_copy_out: *mut *mut sift_abi::PgNode,
 ) -> Result<(u32, u32, u32, *mut sift_abi::PgNode, bool), SiftError> {
-    let a = sift_pg_base::req!(ca::Relation; oid0: 2, arg0: heap.cast(), arg1: loc_out.cast(), arg2: desc_copy_out.cast()).run()?;
-    Ok((a.oid1, a.oid2, a.oid3, a.arg3, a.flag0))
+    ca::relation_info(2, heap.cast(), loc_out.cast(), desc_copy_out.cast())
 }
 fn equal_tupdescs(d1: *mut sift_abi::PgNode, d2: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    let a = ca::DescEqual {
-        arg0: d1,
-        arg1: d2,
-        ..Default::default()
-    }
-    .run()?;
-    Ok(a.flag0)
+    ca::desc_equal(d1, d2)
 }
 pub fn dimcache_same_storage(e: &DimEnt, t: &SiftDimTry) -> Result<bool, SiftError> {
     if !t.stamps.is_empty() || !e.stamps.is_empty() {
@@ -252,12 +245,8 @@ fn syscache_ids() -> Result<[i32; 5], SiftError> {
         if !p.is_null() {
             return Ok(*p);
         }
-        let a = ca::Catalogs {
-            oid0: 8,
-            ..Default::default()
-        }
-        .run()?;
-        let ids = [a.index0, a.index1, a.index2, a.index3, a.oid4 as i32];
+        let ([i0, i1, i2, i3], _, o4) = ca::catalogs(8)?;
+        let ids = [i0, i1, i2, i3, o4 as i32];
         let boxed = Box::into_raw(Box::new(ids));
         if SYSCACHE_IDS_CACHE
             .compare_exchange(ptr::null_mut(), boxed, Ordering::AcqRel, Ordering::Acquire)
@@ -300,12 +289,7 @@ pub fn dimcache_unstable(filters: *const sift_abi::PgNode) -> Result<bool, SiftE
     if has_unstable_node(filters)? {
         return Ok(true);
     }
-    let a = ca::Session {
-        arg0: filters.cast_mut(),
-        ..Default::default()
-    }
-    .run()?;
-    Ok(a.flag0)
+    Ok(ca::session_flags(0, filters.cast_mut())?.0)
 }
 pub fn dimcache_type_sensitive(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if node.is_null() {
@@ -350,16 +334,10 @@ pub fn dimcache_type_sensitive(node: *const sift_abi::PgNode) -> Result<bool, Si
     Ok(false)
 }
 pub fn journal_index(heap: *mut HostRel) -> Result<u32, SiftError> {
-    let a = ca::Indexes {
-        arg0: heap.cast(),
-        ..Default::default()
-    }
-    .run()?;
-    let oids = a.arg1;
+    let oids = ca::indexes(heap.cast())?;
     let mut found = 0u32;
     for ioid in unsafe { sift_pg_base::pg::ast::list_iter_oid(oids.cast()) } {
-        let c = sift_pg_base::req!(ca::Covers; oid1: ioid, arg0: heap.cast()).run()?;
-        if c.flag0 {
+        if ca::covers(heap.cast(), ioid)? {
             found = ioid;
             break;
         }
@@ -369,9 +347,14 @@ pub fn journal_index(heap: *mut HostRel) -> Result<u32, SiftError> {
 }
 pub fn index_loc_and_hash(ioid: u32) -> Result<(CRelFileLocator, u32), SiftError> {
     let mut loc = CRelFileLocator::default();
-    let a =
-        sift_pg_base::req!(ca::Locator; oid0: 3, oid1: ioid, arg0: (&raw mut loc).cast()).run()?;
-    Ok((loc, a.oid2))
+    let (_, hash) = ca::locator(
+        3,
+        ioid,
+        (&raw mut loc).cast(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+    )?;
+    Ok((loc, hash))
 }
 pub(crate) fn dim_locator(
     op: u32,
@@ -380,16 +363,7 @@ pub(crate) fn dim_locator(
     stamp: *const CSiftConnStamp,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<bool, SiftError> {
-    Ok(ca::Locator {
-        oid0: op,
-        oid1: index,
-        arg0: heap.cast(),
-        arg1: stamp.cast_mut().cast(),
-        arg2: snap.cast(),
-        ..Default::default()
-    }
-    .run()?
-    .flag0)
+    Ok(ca::locator(op, index, heap.cast(), stamp.cast_mut().cast(), snap.cast())?.0)
 }
 pub fn dimcache_readable(t: &SiftDimTry, stamp: &CSiftConnStamp) -> Result<bool, SiftError> {
     dim_locator(4, t.index, t.heap, stamp, t.snap)
@@ -479,19 +453,25 @@ pub fn node_to_string(
     n: *mut sift_abi::PgNode,
     renumber_scanrelid: Option<u32>,
 ) -> Result<String, SiftError> {
-    let mut a = ca::Rewrite::default();
-    a.arg0 = n;
-    a.flag3 = true;
-    if let Some(relid) = renumber_scanrelid {
-        a.flag1 = true;
-        a.oid1 = 0;
-        a.oid2 = relid;
-    }
-    a.execute()?;
-    if a.arg3.is_null() {
+    let (f1, o2) = match renumber_scanrelid {
+        Some(relid) => (true, relid),
+        None => (false, 0),
+    };
+    let out = ca::rewrite(
+        false,
+        f1,
+        false,
+        true,
+        n,
+        ptr::null_mut(),
+        ptr::null_mut(),
+        0,
+        o2,
+    )?;
+    if out.is_null() {
         return Ok(String::new());
     }
-    Ok(unsafe { CStr::from_ptr(a.arg3.cast::<c_char>()) }
+    Ok(unsafe { CStr::from_ptr(out.cast::<c_char>()) }
         .to_string_lossy()
         .into_owned())
 }

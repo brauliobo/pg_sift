@@ -2,7 +2,6 @@ use crate::c::sift_host_free;
 use crate::ile::keys_src::sift_agg_rel_scannable;
 use crate::plan::abi::ir::{SiftRsCatalog, SiftRsPathCost, SiftRsQueryIr};
 use crate::plan::bridge::pg::planner;
-use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::support::{
     aggref_fields, bool_expr_fields, const_fields, cte_fields, func_expr_fields, node_kind,
     null_test_fields, op_expr_fields, param_fields, path_fields, planner_fields, query_fields,
@@ -170,8 +169,7 @@ pub fn extract_expr_ir(
                     ));
                 }
                 if typ == TEXTOID {
-                    let a = sift_pg_base::req!(planner::TextDatumGetCstring; value0: c[2]).run()?;
-                    let sp = a.value0 as usize as *mut c_char;
+                    let sp = planner::text_datum_get_cstring(c[2])?;
                     let len = sift_pg_base::cstr::cstr_bytes(sp).len();
                     let id = sift_rs_query_ir_add_const_expr(
                         crate::plan::ir::builder::SiftRsQueryIrAddConstExprArgs {

@@ -4,7 +4,6 @@ use crate::plan::abi::star::{
     CSiftStarRow, SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY, SSC_F64, SSC_STR, star_period,
 };
 use crate::plan::bridge::pg::planner;
-use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::shells::CSiftGraceJoin;
 use crate::plan::bridge::support::{
     err_sqlstate, in_parallel_worker, join_dsm_add_stats, join_dsm_add_worker, join_dsm_bytes,
@@ -160,8 +159,7 @@ pub unsafe fn sift_jpar_guard_push(
     if need_hook {
         unsafe {
             pg_global::result(|| {
-                let mut a = planner::ShmRegisterBeforeExit::default();
-                a.execute()
+                planner::call_host(|e| planner::sift_pg_plan_shm_register_before_exit(e))
             });
         }
         JPAR_GUARDS.with(|g| g.borrow_mut().hooked = true);

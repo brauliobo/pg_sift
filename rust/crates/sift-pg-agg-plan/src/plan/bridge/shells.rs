@@ -5,7 +5,6 @@ use crate::plan::abi::star::{
     CSiftStarProbe, CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SSP_NONE,
 };
 use crate::plan::bridge::pg::planner;
-use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::support::err_internal;
 use crate::plan::join::asof::{
     CSiftAsofHit, CSiftAsofSpec, CSiftAsofStream, SIFT_ASOF_ACT_DONE, SIFT_ASOF_ACT_ERR_DIM_ORDER,
@@ -63,14 +62,16 @@ pub unsafe fn spill_put(
     bytes: *const u8,
     len: u32,
 ) -> Result<(), SiftError> {
-    planner::SpillPut {
-        arg0: s,
-        arg1: bytes.cast_mut().cast(),
-        value0: u64::from(part),
-        value1: tag,
-        value2: u64::from(len),
-    }
-    .execute()
+    planner::call_host(|e| unsafe {
+        planner::sift_pg_plan_spill_put(
+            s,
+            bytes.cast_mut().cast(),
+            u64::from(part),
+            tag,
+            u64::from(len),
+            e,
+        )
+    })
 }
 pub unsafe fn spill_rewind(s: *mut sift_abi::PgNode, part: u32) -> Result<(), SiftError> {
     unsafe {
@@ -87,16 +88,19 @@ pub unsafe fn spill_get(
     cap: *mut u32,
     len: *mut u32,
 ) -> Result<bool, SiftError> {
-    let mut a = planner::SpillGet {
-        arg0: s,
-        arg1: tag.cast(),
-        arg2: buf.cast(),
-        arg3: cap.cast(),
-        arg4: len.cast(),
-        value0: u64::from(part),
-    };
-    a.execute()?;
-    Ok(a.value0 != 0)
+    let mut v = u64::from(part);
+    planner::call_host(|e| unsafe {
+        planner::sift_pg_plan_spill_get(
+            s,
+            tag.cast(),
+            buf.cast(),
+            cap.cast(),
+            len.cast(),
+            &raw mut v,
+            e,
+        )
+    })?;
+    Ok(v != 0)
 }
 pub unsafe fn spill_drop(s: *mut sift_abi::PgNode, part: u32) {
     let _ = unsafe {
@@ -140,16 +144,24 @@ pub unsafe fn probe_numeric_wire(
     len_out: *mut u32,
     wire_out: *mut *mut sift_abi::PgNode,
 ) -> bool {
-    let mut a = planner::AggNumericNan::default();
+    let (mut a1, mut a2, mut v2) = (ptr::null_mut(), ptr::null_mut(), 0);
     let mut eb = SiftErrBuf::default();
-    a.arg0 = v.cast_mut();
-    a.value0 = u64::from(r);
-    a.value1 = u64::from(is_nan);
-    let ok = unsafe { a.call(&mut eb) }.is_ok();
+    let ok = unsafe {
+        planner::sift_pg_plan_agg_numeric_nan(
+            v.cast_mut(),
+            &raw mut a1,
+            &raw mut a2,
+            u64::from(r),
+            u64::from(is_nan),
+            &raw mut v2,
+            &mut eb,
+        )
+    }
+    .is_ok();
     unsafe {
-        *wire_out = if ok { a.arg1 } else { ptr::null_mut() };
-        *p_out = if ok { a.arg2.cast() } else { ptr::null() };
-        *len_out = if ok { a.value2 as u32 } else { 0 };
+        *wire_out = if ok { a1 } else { ptr::null_mut() };
+        *p_out = if ok { a2.cast() } else { ptr::null() };
+        *len_out = if ok { v2 as u32 } else { 0 };
     }
     ok
 }
@@ -413,19 +425,32 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
                 let dm = inp.dim.add(di);
                 let mut out_p = item.push;
                 if fit {
-                    let mut a = planner::FitPush::default();
-                    a.variant = if item.used { 4 } else { 5 };
-                    a.number1 = item.key_idx as i64;
-                    a.arg0 = (xd as *const CSiftAggXDim).cast_mut().cast();
-                    a.arg1 = dm.cast_mut().cast();
-                    if item.used {
-                        a.arg2 = (&raw const item.push).cast_mut().cast();
-                        a.arg3 = (&raw mut out_p).cast();
-                    } else {
-                        a.arg2 = (&raw mut out_p).cast();
-                    }
-                    a.execute()?;
-                    if a.value0 == 0 {
+                    let mut ok_v = 0;
+                    planner::call_host(|e| {
+                        let a0 = (xd as *const CSiftAggXDim).cast_mut().cast();
+                        let a1 = dm.cast_mut().cast();
+                        if item.used {
+                            planner::sift_pg_plan_agg_star_fit_raw_push(
+                                a0,
+                                a1,
+                                (&raw const item.push).cast_mut().cast(),
+                                (&raw mut out_p).cast(),
+                                item.key_idx as i64,
+                                &raw mut ok_v,
+                                e,
+                            )
+                        } else {
+                            planner::sift_pg_plan_agg_star_fit_push(
+                                a0,
+                                a1,
+                                (&raw mut out_p).cast(),
+                                item.key_idx as i64,
+                                &raw mut ok_v,
+                                e,
+                            )
+                        }
+                    })?;
+                    if ok_v == 0 {
                         continue;
                     }
                 } else if out_p.kind == SSP_NONE {

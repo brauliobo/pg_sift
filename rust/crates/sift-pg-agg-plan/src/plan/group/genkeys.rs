@@ -2,7 +2,6 @@ use crate::plan::group::generic_keys::{
     sift_genkey_bytes, sift_genkey_code_hash, sift_genkey_datum, sift_genkey_presize,
 };
 use crate::plan::node::ca;
-use crate::plan::node::ca::Request;
 use crate::plan::node::datum::{
     CSiftBatchIter, datum_numeric_nan_res, native_datum_res, toast_raw_size, vec_cell_size,
     vec_nan_at,
@@ -288,11 +287,7 @@ pub fn genkeys_new_res(
             gk.typid[i] = b;
             gk.scale[i] = i32::from(col.scale);
             gk.agen[i] = genkey_new_res(cx, b, col.collid)?;
-            let tc = ca::Type {
-                oid0: b,
-                ..Default::default()
-            }
-            .run()?;
+            let tc = ca::type_info(b, ptr::null_mut(), ptr::null_mut())?;
             gk.typlen[i] = tc.index0 as i16;
             gk.typbyval[i] = tc.flag2;
             gk.codes[i] = crate::plan::node::direct::alloc_aligned(
@@ -611,13 +606,14 @@ pub unsafe fn sift_agg_genkeys_put(
         rs_void(|| {
             let (g, ki) = (&*g_ptr, k as usize);
             let d = sift_genkey_datum(g.agen[ki], code as u32);
-            let mut a = ca::Serialize::default();
-            a.oid0 = 0;
-            a.arg0 = out.cast();
-            a.value0 = d as u64;
-            a.flag0 = g.typbyval[ki];
-            a.index0 = i32::from(g.typlen[ki]);
-            a.execute()
+            ca::serialize(
+                g.typbyval[ki],
+                out.cast(),
+                i32::from(g.typlen[ki]),
+                d as u64,
+                0,
+            )?;
+            Ok(())
         });
     }
 }
@@ -631,14 +627,9 @@ pub unsafe fn sift_agg_genkeys_get(
             let g = &mut *g_ptr;
             let res = (|| {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.scratch);
-                let a = ca::Serialize {
-                    oid0: 1,
-                    arg0: (*p).cast_mut().cast(),
-                    ..Default::default()
-                }
-                .run()?;
-                let code = genkey_intern_res((g.agen[k as usize]).cast(), a.value0 as usize)?;
-                *p = a.arg0.cast::<c_char>();
+                let (next_p, val, _) = ca::serialize(false, (*p).cast_mut().cast(), 0, 0, 1)?;
+                let code = genkey_intern_res((g.agen[k as usize]).cast(), val as usize)?;
+                *p = next_p.cast::<c_char>();
                 Ok(i64::from(code))
             })();
             sift_r3_mcxt_reset(g.scratch);
@@ -658,14 +649,9 @@ pub unsafe fn sift_agg_genkeys_equal(
             let res = (|| {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.scratch);
                 let read_key = |pp: *mut *const c_char| -> Result<usize, SiftError> {
-                    let r = ca::Serialize {
-                        oid0: 1,
-                        arg0: (*pp).cast_mut().cast(),
-                        ..Default::default()
-                    }
-                    .run()?;
-                    *pp = r.arg0.cast::<c_char>();
-                    Ok(r.value0 as usize)
+                    let (next_p, val, _) = ca::serialize(false, (*pp).cast_mut().cast(), 0, 0, 1)?;
+                    *pp = next_p.cast::<c_char>();
+                    Ok(val as usize)
                 };
                 let da = read_key(a_ptr)?;
                 let db = read_key(b_ptr)?;

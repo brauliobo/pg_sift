@@ -6,7 +6,6 @@ use crate::hooks::{pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset};
 use crate::hooks::{sift_agg_elems_leaf, sift_agg_leaf_holds, sift_agg_unnest_group_of};
 use crate::plan::abi::star::CSiftStarRow;
 use crate::plan::bridge::pg::planner;
-use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::shells::*;
 use crate::plan::bridge::support::{
     agg_plan_seed_fields, column_has_array_length, const_fields, err_limit, func_expr_fields,
@@ -35,15 +34,15 @@ pub unsafe fn sift_gjoin_create(
 ) -> Result<*mut CSiftGraceJoin, SiftError> {
     let j = pg_alloc_in(cx.cast(), size_of::<CSiftGraceJoin>(), true)?.cast::<CSiftGraceJoin>();
     let rs = sift_rs_gjoin_create(cx.cast(), jtype, hash_mem_bytes, est_build_bytes);
-    let mut a = planner::RsOwn::default();
-    a.arg0 = cx;
-    a.arg1 = rs.cast();
-    a.arg3 =
+    let mut owned = 0;
+    let drop_fn =
         ((sift_rs_gjoin_drop as unsafe extern "C" fn(*mut c_void) as usize) as *mut c_void).cast();
-    a.execute()?;
+    planner::call_host(|e| unsafe {
+        planner::sift_pg_plan_rs_own(cx, rs.cast(), drop_fn, &raw mut owned, e)
+    })?;
     unsafe {
         (*j).rs = rs;
-        (*j).owned = (a.value0 as usize as *mut sift_abi::PgNode).cast();
+        (*j).owned = (owned as usize as *mut sift_abi::PgNode).cast();
     }
     Ok(j)
 }
@@ -165,14 +164,18 @@ pub unsafe fn sift_agg_elems_rte(
     let mut ok = false;
     unsafe {
         pg_global::call(|eb| {
-            let mut a = planner::AggUnnestArrayRte::default();
-            a.arg0 = v.cast_mut().cast();
-            a.arg1 = out.cast();
-            a.arg2 = rtf.cast_mut().cast();
-            let st = a.call(eb);
+            let (mut n1, mut v0) = (0, 0);
+            let st = planner::sift_pg_plan_agg_unnest_array_rte(
+                v.cast_mut().cast(),
+                out.cast(),
+                rtf.cast_mut().cast(),
+                &raw mut n1,
+                &raw mut v0,
+                eb,
+            );
             if st.is_ok() {
                 (*out).r#fn = SAGG_E_ELEMS_TEXT;
-                ok = a.value0 as u32 == JSONBOID && a.number1 == 1;
+                ok = v0 as u32 == JSONBOID && n1 == 1;
             }
             st
         });

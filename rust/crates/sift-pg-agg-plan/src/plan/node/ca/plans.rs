@@ -230,23 +230,19 @@ request!(
         a.ordering
     )
 );
-request!(
-    Target {
-        flag0: bool,
-        arg0: Ptr,
-        index1: i32,
-        oid0: u32,
-        oid1: u32
-    } | a,
-    err | sift_ca_target(
-        &raw mut a.flag0,
-        a.arg0.cast(),
-        a.index1,
-        &raw mut a.oid0,
-        &raw mut a.oid1,
-        err
-    )
-);
+pub fn target_info(mut op: u32, child: Ptr, att: i32) -> Result<(bool, u32), SiftError> {
+    let (mut ok, mut typ) = (false, 0u32);
+    unsafe {
+        sift_pg_base::host_result!(sift_ca_target(
+            &raw mut ok,
+            child.cast(),
+            att,
+            &raw mut op,
+            &raw mut typ
+        ))?;
+    }
+    Ok((ok, typ))
+}
 request!(
     Statement {
         requires_check: bool,
@@ -275,190 +271,194 @@ request!(
         a.relation
     )
 );
-request!(
-    Append {
-        flag0: bool,
-        flag1: bool,
-        flag2: bool,
-        arg0: Ptr,
-        arg1: Ptr,
-        arg2: Ptr,
-        arg3: Ptr,
-        index0: i32,
-        oid0: u32,
-        oid1: u32,
-        oid2: u32
-    } | a,
-    err | sift_ca_append(
-        &raw mut a.flag0,
-        &raw mut a.flag1,
-        &raw mut a.flag2,
-        (&raw mut a.arg0).cast(),
-        (&raw mut a.arg1).cast(),
-        &raw mut a.arg2,
-        &raw mut a.index0,
-        &raw mut a.oid0,
-        &raw mut a.oid1,
-        &raw mut a.oid2,
-        a.arg0.cast(),
-        a.arg3.cast(),
-        err
-    )
-);
-request!(
-    Register {
-        arg0: Ptr,
-        arg1: Ptr,
-        arg2: Ptr
-    } | a,
-    err | sift_ca_register(a.arg0.cast(), a.arg1.cast(), a.arg2.cast(), err)
-);
-request!(
-    Aggref {
-        flag0: bool,
-        arg0: Ptr,
-        arg1: Ptr,
-        arg2: Ptr,
-        arg3: Ptr,
-        arg4: Ptr,
-        index0: i32,
-        oid1: u32,
-        oid2: u32,
-        oid3: u32,
-        oid4: u32
-    } | a,
-    err | sift_ca_aggref(
-        a.flag0,
-        a.arg0.cast(),
-        a.arg1.cast(),
-        a.arg2.cast(),
-        a.arg3.cast(),
-        (&raw mut a.arg4).cast(),
-        a.index0,
-        a.oid1,
-        a.oid2,
-        a.oid3,
-        a.oid4,
-        err
-    )
-);
-request!(
-    Custom {
-        flag0: bool,
-        flag1: bool,
-        flag2: bool,
-        flag3: bool,
-        flag4: bool,
-        state: Ptr,
-        rewritten: Ptr,
-        targets: Ptr,
-        children: Ptr
-    } | a,
-    err | sift_ca_custom(
-        a.flag0,
-        a.flag1,
-        &raw mut a.flag2,
-        a.flag3,
-        a.flag4,
-        &raw mut a.state,
-        (&raw mut a.rewritten).cast(),
-        &raw mut a.targets,
-        (&raw mut a.children).cast(),
-        a.state.cast(),
-        err
-    )
-);
-request!(
-    ChangeVar {
-        arg0: Ptr,
-        arg1: Ptr,
-        index0: i32
-    } | a,
-    err | sift_ca_change_var(a.arg0.cast(), (&raw mut a.arg1).cast(), a.index0, err)
-);
-request!(
-    Window {
-        flag0: bool,
-        arg0: Ptr,
-        arg1: Ptr,
-        index0: i32,
-        oid1: u32,
-        oid2: u32,
-        oid3: u32,
-        oid4: u32
-    } | a,
-    _err | sift_ca_window(
-        a.arg0.cast(),
-        (&raw mut a.arg1).cast(),
-        &raw mut a.oid1,
-        &raw mut a.oid2,
-        &raw mut a.oid3,
-        &raw mut a.oid4,
-        &raw mut a.index0,
-        &raw mut a.flag0
-    )
-);
-request!(
-    Quals {
-        flag0: bool,
-        arg0: Ptr,
-        arg1: Ptr,
-        arg2: Ptr,
-        arg3: Ptr,
-        arg4: Ptr,
-        arg5: Ptr,
-        arg6: Ptr
-    } | a,
-    err | sift_ca_quals(
-        (&raw mut a.arg0).cast(),
-        (&raw mut a.arg1).cast(),
-        (&raw mut a.arg2).cast(),
-        (&raw mut a.arg3).cast(),
-        (&raw mut a.arg4).cast(),
-        (&raw mut a.arg5).cast(),
-        (&raw mut a.arg6).cast(),
-        a.flag0,
-        err
-    )
-);
-request!(
-    Expression {
-        arg0: Ptr,
-        arg1: Ptr,
-        arg2: Ptr,
-        arg3: Ptr,
-        index0: i32
-    } | a,
-    err | sift_ca_expression(
-        a.arg0.cast(),
-        a.arg1.cast(),
-        a.arg2.cast(),
-        (&raw mut a.arg3).cast(),
-        a.index0,
-        err
-    )
-);
-request!(
-    Eval {
-        flag0: bool,
-        arg0: Ptr,
-        arg1: Ptr,
-        arg2: Ptr,
-        arg3: Ptr,
-        arg4: Ptr,
-        index0: i32
-    } | a,
-    err | sift_ca_eval(
-        &raw mut a.flag0,
-        a.arg0.cast(),
-        a.arg1.cast(),
-        a.arg2.cast(),
-        a.arg3.cast(),
-        &raw mut a.arg4,
-        a.index0,
-        err
-    )
-);
+#[allow(clippy::too_many_arguments)]
+pub fn append_op(
+    mut f0: bool,
+    mut f1: bool,
+    mut f2: bool,
+    mut a0: Ptr,
+    mut a1: Ptr,
+    mut a2: Ptr,
+    a3: Ptr,
+    mut oid1: u32,
+) -> Result<(bool, bool, bool, Ptr, i32, u32, u32), SiftError> {
+    let (mut idx0, mut oid0, mut oid2) = (0i32, 5u32, 0u32);
+    let in_a0 = a0;
+    unsafe {
+        sift_pg_base::host_result!(sift_ca_append(
+            &raw mut f0,
+            &raw mut f1,
+            &raw mut f2,
+            (&raw mut a0).cast(),
+            (&raw mut a1).cast(),
+            &raw mut a2,
+            &raw mut idx0,
+            &raw mut oid0,
+            &raw mut oid1,
+            &raw mut oid2,
+            in_a0.cast(),
+            a3.cast()
+        ))?;
+    }
+    Ok((f0, f1, f2, a2, idx0, oid1, oid2))
+}
+pub fn register_dim(root: Ptr, dim: Ptr, plan: Ptr) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::host_result!(sift_ca_register(root.cast(), dim.cast(), plan.cast())) }
+}
+#[allow(clippy::too_many_arguments)]
+pub fn aggref(
+    flag0: bool,
+    a0: Ptr,
+    a1: Ptr,
+    a2: Ptr,
+    a3: Ptr,
+    index0: i32,
+    oid1: u32,
+    oid2: u32,
+    oid3: u32,
+    oid4: u32,
+) -> Result<Ptr, SiftError> {
+    let mut out = NULL;
+    unsafe {
+        sift_pg_base::host_result!(sift_ca_aggref(
+            flag0,
+            a0.cast(),
+            a1.cast(),
+            a2.cast(),
+            a3.cast(),
+            (&raw mut out).cast(),
+            index0,
+            oid1,
+            oid2,
+            oid3,
+            oid4
+        ))?;
+    }
+    Ok(out)
+}
+pub fn custom_op(
+    f0: bool,
+    f1: bool,
+    f3: bool,
+    f4: bool,
+    mut state: Ptr,
+    mut rewritten: Ptr,
+) -> Result<(bool, Ptr, Ptr, Ptr), SiftError> {
+    let (mut f2, mut targets, mut children) = (false, NULL, NULL);
+    let in_state = state;
+    unsafe {
+        sift_pg_base::host_result!(sift_ca_custom(
+            f0,
+            f1,
+            &raw mut f2,
+            f3,
+            f4,
+            &raw mut state,
+            (&raw mut rewritten).cast(),
+            &raw mut targets,
+            (&raw mut children).cast(),
+            in_state.cast()
+        ))?;
+    }
+    Ok((f2, rewritten, targets, children))
+}
+pub fn change_var(key: Ptr, varno: i32) -> Result<Ptr, SiftError> {
+    let mut out = NULL;
+    unsafe {
+        sift_pg_base::host_result!(sift_ca_change_var(key.cast(), (&raw mut out).cast(), varno))?;
+    }
+    Ok(out)
+}
+pub fn window_info(expr: Ptr) -> Result<(Ptr, u32, u32, u32, u32, i32, bool), SiftError> {
+    let (mut flt, mut o1, mut o2, mut o3, mut o4, mut loc, mut star) = (NULL, 0, 0, 0, 0, 0, false);
+    sift_pg_base::guard::call_host(|_| unsafe {
+        sift_ca_window(
+            expr.cast(),
+            (&raw mut flt).cast(),
+            &raw mut o1,
+            &raw mut o2,
+            &raw mut o3,
+            &raw mut o4,
+            &raw mut loc,
+            &raw mut star,
+        )
+    })?;
+    Ok((flt, o1, o2, o3, o4, loc, star))
+}
+pub fn quals(
+    flag0: bool,
+    mut a0: Ptr,
+    mut a1: Ptr,
+    mut a2: Ptr,
+) -> Result<(Ptr, Ptr, Ptr, Ptr), SiftError> {
+    let (mut a3, mut a4, mut a5, mut a6) = (NULL, NULL, NULL, NULL);
+    unsafe {
+        sift_pg_base::host_result!(sift_ca_quals(
+            (&raw mut a0).cast(),
+            (&raw mut a1).cast(),
+            (&raw mut a2).cast(),
+            (&raw mut a3).cast(),
+            (&raw mut a4).cast(),
+            (&raw mut a5).cast(),
+            (&raw mut a6).cast(),
+            flag0
+        ))?;
+    }
+    Ok((a3, a4, a5, a6))
+}
+pub fn expression(spec: Ptr, cx: Ptr, ps: Ptr, idx: i32) -> Result<Ptr, SiftError> {
+    let mut out = NULL;
+    unsafe {
+        sift_pg_base::host_result!(sift_ca_expression(
+            spec.cast(),
+            cx.cast(),
+            ps.cast(),
+            (&raw mut out).cast(),
+            idx
+        ))?;
+    }
+    Ok(out)
+}
+pub fn eval(
+    mut flag0: bool,
+    a0: Ptr,
+    a1: Ptr,
+    a2: Ptr,
+    a3: Ptr,
+    idx: i32,
+) -> Result<(bool, Ptr), SiftError> {
+    let mut out = NULL;
+    unsafe {
+        sift_pg_base::host_result!(sift_ca_eval(
+            &raw mut flag0,
+            a0.cast(),
+            a1.cast(),
+            a2.cast(),
+            a3.cast(),
+            &raw mut out,
+            idx
+        ))?;
+    }
+    Ok((flag0, out))
+}
+pub fn gen_info(
+    flag1: bool,
+    index0: i32,
+    arg0: Ptr,
+    arg1: Ptr,
+    oid5: u32,
+) -> Result<GenInfo, SiftError> {
+    GenInfo {
+        oid0: 8,
+        flag1,
+        index0,
+        arg0,
+        arg1,
+        oid5,
+        ..Default::default()
+    }
+    .run()
+}
 request!(
     GenInfo {
         flag0: bool,
@@ -494,19 +494,9 @@ request!(
         a.arg0.cast()
     )
 );
-request!(
-    Keep {
-        arg0: Ptr,
-        arg1: Ptr,
-        arg2: Ptr,
-        value0: u64
-    } | a,
-    err | sift_ca_keep(a.arg0.cast(), a.arg1.cast(), a.arg2.cast(), a.value0, err)
-);
-request!(
-    Each {
-        arg0: Ptr,
-        arg1: Ptr
-    } | a,
-    err | sift_ca_each(a.arg0.cast(), a.arg1, err)
-);
+pub fn keep(agen: Ptr, ga: Ptr, acc: Ptr, val: u64) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::host_result!(sift_ca_keep(agen.cast(), ga.cast(), acc.cast(), val)) }
+}
+pub fn each_acc(ga: Ptr, h: Ptr) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::host_result!(sift_ca_each(ga.cast(), h)) }
+}

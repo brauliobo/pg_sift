@@ -16,7 +16,6 @@ use crate::plan::dim::registry::{
     expr_epoch, type_epoch,
 };
 use crate::plan::node::ca;
-use crate::plan::node::ca::Request;
 use crate::plan::node::{pg_alloc_cx, pg_mcxt_create};
 use core::cell::Cell;
 use core::ptr;
@@ -259,8 +258,7 @@ pub unsafe fn sift_dimcache_try(
             t.key =
                 format_plain_identity(relid, userid, s.indexid, &sid, &keys_ref, &pays_ref, &fstr);
         } else {
-            let uarg = sift_pg_base::req!(ca::Catalogs; oid0: 8).run()?;
-            let userid = uarg.oid3;
+            let userid = ca::catalogs(8)?.1;
             let keys: Vec<(i32, i16)> = (0..nk).map(|i| (sh.kcls[i] as i32, xd.kcol[i])).collect();
             let pays: Vec<(i32, u8, i16)> = (0..np)
                 .map(|i| (sh.pcls[i] as i32, sh.pwidth[i], xd.pcol[i]))

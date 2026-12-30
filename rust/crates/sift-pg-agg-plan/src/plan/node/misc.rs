@@ -5,7 +5,7 @@ use sift_pg_base::pg::ast::list_iter_int;
 
 use crate::hooks::pg_fields;
 use crate::plan::abi::unnest::PROVOLATILE_VOLATILE;
-use crate::plan::node::ca::{self, Request};
+use crate::plan::node::ca;
 use crate::plan::node::snapshot;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -113,15 +113,7 @@ pub unsafe extern "C" fn sift_agg_lateral_register(
     dim: *mut c_void,
     plan: *mut c_void,
 ) {
-    rs_void(|| {
-        ca::Register {
-            arg0: root.cast(),
-            arg1: dim.cast(),
-            arg2: plan.cast(),
-            ..Default::default()
-        }
-        .execute()
-    });
+    rs_void(|| ca::register_dim(root.cast(), dim.cast(), plan.cast()));
 }
 
 /* ---- 3. Window EXPLAIN tlist rewrite (agg/win/ffi.h) ---- */
@@ -131,13 +123,7 @@ pub unsafe extern "C" fn sift_agg_window_finish_tlist(
 ) {
     let plan: *mut sift_abi::PgNode = plan.cast();
     rs_void(|| {
-        let chk = ca::Custom {
-            state: plan,
-            flag1: true,
-            ..Default::default()
-        }
-        .run()?;
-        if !chk.flag2 {
+        if !ca::custom_op(false, true, false, false, plan, ptr::null_mut())?.0 {
             return Ok(());
         }
         let p1 = snapshot::plan_details(plan)?;
@@ -147,11 +133,8 @@ pub unsafe extern "C" fn sift_agg_window_finish_tlist(
             let expr = pg_fields::target_expr(te as *const _);
             let new_expr = if pg_fields::tag(expr as *const _) == 13 {
                 // WindowFunc -> Aggref via op 25
-                let wf = ca::Window {
-                    arg0: expr.cast(),
-                    ..Default::default()
-                }
-                .run()?;
+                let (w_flt, w_fn, w_ty, w_coll, w_icoll, w_loc, w_star) =
+                    ca::window_info(expr.cast())?;
                 let wargs =
                     native_ast::window_args(expr as *const _) as usize as *const sift_abi::PgNode;
                 let mut a_args = ptr::null_mut();
@@ -161,33 +144,44 @@ pub unsafe extern "C" fn sift_agg_window_finish_tlist(
                 }
                 .enumerate()
                 {
-                    let mut ta = ca::Entry::default();
-
-                    ta.index1 = (j + 1) as i32;
-                    ta.arg2 = arg;
-                    ta.flag2 = true;
-                    ta.execute()?;
-                    a_args = pg_lappend(a_args, ta.arg3)?.cast();
+                    let te_arg = ca::entry_op(
+                        false,
+                        false,
+                        true,
+                        ptr::null_mut(),
+                        arg,
+                        (j + 1) as i32,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                    )?;
+                    a_args = pg_lappend(a_args, te_arg)?.cast();
                     a_types =
                         pg_lappend_oid(a_types, native_ast::expr_type(arg as *const _)? as u32)?
                             .cast();
                 }
-                let ag = sift_pg_base::req!(ca::Aggref; oid1: wf.oid1, oid2: wf.oid2, oid3: wf.oid3, oid4: wf.oid4, flag0: wf.flag0, arg0: wf.arg1, arg1: a_args.cast(), arg2: a_types.cast(), index0: wf.index0).run()?;
-                ag.arg4
+                ca::aggref(
+                    w_star,
+                    w_flt,
+                    a_args.cast(),
+                    a_types.cast(),
+                    ptr::null_mut(),
+                    w_loc,
+                    w_fn,
+                    w_ty,
+                    w_coll,
+                    w_icoll,
+                )?
             } else {
                 ptr::null_mut()
             };
-            let fc = sift_pg_base::req!(ca::Custom; flag3: true, state: te, rewritten: new_expr)
-                .run()?;
-            out_tlist = pg_lappend(out_tlist, fc.targets)?.cast();
+            let (_, _, targets, _) = ca::custom_op(false, false, true, false, te, new_expr)?;
+            out_tlist = pg_lappend(out_tlist, targets)?.cast();
         }
-        ca::Custom {
-            flag0: true,
-            state: plan,
-            rewritten: out_tlist.cast(),
-            ..Default::default()
-        }
-        .execute()
+        ca::custom_op(true, false, false, false, plan, out_tlist.cast())?;
+        Ok(())
     });
 }
 
@@ -199,14 +193,7 @@ pub fn exec_begin_res(
     spec_ptr: *mut CSiftAggSpec,
     ps: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    let qa = ca::Quals {
-        arg0: spec_ptr.cast(),
-        arg1: ps,
-        flag0: true,
-        ..Default::default()
-    }
-    .run()?;
-    let cx = qa.arg6;
+    let (qual, qual_uncast, heap_qual, cx) = ca::quals(true, spec_ptr.cast(), ps, ptr::null_mut())?;
     let x = pg_alloc_cx(
         cx.cast(),
         size_of::<CSiftAggExec>(),
@@ -226,9 +213,9 @@ pub fn exec_begin_res(
     .cast::<*mut sift_abi::PgNode>();
     unsafe {
         (*x).ps = ps.cast();
-        (*x).qual = qa.arg3.cast();
-        (*x).qual_uncast = qa.arg4.cast();
-        (*x).heap_qual = qa.arg5.cast();
+        (*x).qual = qual.cast();
+        (*x).qual_uncast = qual_uncast.cast();
+        (*x).heap_qual = heap_qual.cast();
         (*x).item = items.cast();
     }
     for (i, item) in
@@ -238,8 +225,8 @@ pub fn exec_begin_res(
     {
         let e0 = pg_list_nth(item, 0)?;
         if super::direct::pgexpr_exec(e0)? {
-            let oa = sift_pg_base::req!(ca::Expression; arg0: spec_ptr.cast(), arg1: cx, arg2: ps, index0: i as i32).run()?;
-            unsafe { *items.add(i) = oa.arg3 };
+            let oa = ca::expression(spec_ptr.cast(), cx, ps, i as i32)?;
+            unsafe { *items.add(i) = oa };
         }
     }
     if !spec.ext.is_null() {
@@ -256,8 +243,8 @@ pub fn exec_begin_res(
                             .cast::<*mut sift_abi::PgNode>();
                     unsafe { (*x).joined = joined.cast() };
                 }
-                let ka = sift_pg_base::req!(ca::Eval; index0: 0, arg0: cx, arg1: ps, arg2: spec.ext.cast(), arg3: e).run()?;
-                unsafe { *joined.add(i) = ka.arg4 };
+                let (_, ka) = ca::eval(false, cx, ps, spec.ext.cast(), e, 0)?;
+                unsafe { *joined.add(i) = ka };
             }
         }
     }
@@ -313,13 +300,15 @@ pub unsafe extern "C" fn sift_agg_exec_reset(spec: *const CSiftAggSpec) {
 
 pub unsafe extern "C" fn sift_agg_exec_context(spec: *const CSiftAggSpec) -> *mut c_void {
     rs_out(|| {
-        let a = ca::Eval {
-            arg0: spec.cast_mut().cast(),
-            flag0: true,
-            ..Default::default()
-        }
-        .run()?;
-        Ok(a.arg4)
+        Ok(ca::eval(
+            true,
+            spec.cast_mut().cast(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            0,
+        )?
+        .1)
     })
     .cast()
 }
@@ -341,11 +330,11 @@ pub fn exec_rebind_vqual_res(
         false,
     )?
     .cast::<CSiftAggExec>();
-    let qa = sift_pg_base::req!(ca::Quals; arg0: spec_ptr.cast(), arg1: old_x.ps.cast(), arg2: cx.cast()).run()?;
+    let (qual, qual_uncast, _, _) = ca::quals(false, spec_ptr.cast(), old_x.ps.cast(), cx.cast())?;
     unsafe {
         *x = old_x;
-        (*x).qual = qa.arg3.cast();
-        (*x).qual_uncast = qa.arg4.cast();
+        (*x).qual = qual.cast();
+        (*x).qual_uncast = qual_uncast.cast();
     }
     spec.exec = x.cast();
     Ok(())
@@ -364,21 +353,22 @@ fn lookup_builtin_proc(fid: u32) -> Result<BuiltinProcEntry, SiftError> {
         Ok(hit) => return Ok(hit),
         Err(s) => s,
     };
-    let pa = sift_pg_base::req!(ca::Procedure; oid1: fid).run()?;
-    // SAFETY: `pa.arg0` (proname) and `pa.arg1` (prosrc) are palloc'd C strings.
-    let proname = unsafe { sift_pg_base::guard::cstr_or_empty(pa.arg0.cast::<c_char>()) };
-    let prosrc = unsafe { sift_pg_base::guard::cstr_or_empty(pa.arg1.cast::<c_char>()) };
+    let (p_name, p_src, prorettype, provolatile, proretset, vol_quiet_noargs) =
+        ca::procedure_meta(fid)?;
+    // SAFETY: `p_name` (proname) and `p_src` (prosrc) are palloc'd C strings.
+    let proname = unsafe { sift_pg_base::guard::cstr_or_empty(p_name.cast::<c_char>()) };
+    let prosrc = unsafe { sift_pg_base::guard::cstr_or_empty(p_src.cast::<c_char>()) };
     let cls = classify_builtin_pair(proname, prosrc);
-    pg_free(pa.arg0);
-    pg_free(pa.arg1);
+    pg_free(p_name);
+    pg_free(p_src);
     let entry = BuiltinProcEntry {
         fid,
         epoch,
-        prorettype: pa.oid2,
+        prorettype,
         cls,
-        provolatile: pa.index0 as u8,
-        proretset: pa.flag0,
-        vol_quiet_noargs: pa.flag1,
+        provolatile: provolatile as u8,
+        proretset,
+        vol_quiet_noargs,
     };
     builtin_cache_store(slot, entry);
     Ok(entry)
@@ -450,8 +440,16 @@ fn builtin_fid_raises_core(
         Some(_) => ptr::null_mut(),
         None => queries.cast(),
     };
-    let qa = sift_pg_base::req!(ca::Procedure; oid1: fid, oid3: result, oid4: inputcollid, arg0: args, arg1: quals, arg2: rtable.cast(), arg3: queries_ptr, flag2: true, flag4: ignore_bc_trunc).run()?;
-    Ok(qa.flag3)
+    ca::procedure_quals(
+        fid,
+        result,
+        inputcollid,
+        args,
+        quals,
+        rtable.cast(),
+        queries_ptr,
+        ignore_bc_trunc,
+    )
 }
 
 pub unsafe extern "C" fn agg_builtin_fid_raises(
@@ -543,7 +541,7 @@ pub unsafe fn sift_agg_agg_linear(
             if pg_list_len(args.cast())? != 2 || !oid_is_int(res_type) {
                 return Ok(false);
             }
-            let fa = sift_pg_base::req!(ca::Column; oid0: 1, oid4: opfuncid).run()?;
+            let fa = ca::column_op(1, 0, 0, 0, opfuncid, 0)?;
             if fa.arg1.is_null() {
                 return Ok(false);
             }

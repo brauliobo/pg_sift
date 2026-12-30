@@ -70,8 +70,17 @@ pub fn hbytes_put(
 }
 #[inline]
 pub fn nlp_param(nlp: *mut sift_abi::PgNode) -> Result<(i32, *mut sift_abi::PgNode), SiftError> {
-    let pa = sift_pg_base::req!(ca::Append; oid0: 5, flag1: true, arg3: nlp).run()?;
-    Ok((pa.index0, pa.arg2))
+    let (_, _, _, arg2, idx0, _, _) = ca::append_op(
+        false,
+        true,
+        false,
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        nlp,
+        0,
+    )?;
+    Ok((idx0, arg2))
 }
 #[inline]
 pub fn exec_slot_meta(
@@ -87,8 +96,7 @@ pub fn exec_slot_meta(
     ),
     SiftError,
 > {
-    let meta = sift_pg_base::req!(ca::Slot; arg0: node, arg1: estate.cast(), arg2: scan_slot.cast(), arg3: ec).run()?;
-    Ok((meta.arg4, meta.arg5, meta.arg6))
+    ca::slot_meta(node, estate.cast(), scan_slot.cast(), ec)
 }
 #[inline]
 pub fn rs_void<F: FnOnce() -> Result<(), SiftError>>(f: F) {
@@ -390,25 +398,12 @@ pub fn clear_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
     unsafe { pwt_pg_leaves::c_try(|| sift_pg_agg_abi::externs::sift_tgv_clear_slot(slot)) }
 }
 pub fn group_sort_ref(clause: *mut sift_abi::PgNode) -> Result<u32, SiftError> {
-    Ok(ca::Sortref {
-        oid0: 3,
-        arg1: clause,
-        ..Default::default()
-    }
-    .run()?
-    .oid2)
+    Ok(ca::sortref(0, ptr::null_mut(), clause, ptr::null_mut())?.oid2)
 }
 pub fn projection_context(
     expr_context: *mut sift_abi::PgExprContext,
     slot: *mut sift_abi::PgNode,
     projection: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(ca::Slot {
-        arg1: expr_context.cast(),
-        arg2: slot,
-        arg3: projection,
-        ..Default::default()
-    }
-    .run()?
-    .arg6)
+    Ok(ca::slot_meta(ptr::null_mut(), expr_context.cast(), slot, projection)?.2)
 }

@@ -13,7 +13,7 @@ use crate::plan::group::driver::{
     CGrpArgs, group_append_key_str_run, group_fold_row_run, group_merge_acc_run,
     group_scan_sink_run, group_update_set_run, group_update_slice_run,
 };
-use crate::plan::node::ca::{self, Request};
+use crate::plan::node::ca;
 use crate::plan::node::datum::CSiftBatchIter;
 use crate::plan::node::{pg_alloc_cx, pg_gucs, pg_realloc, rs_out, rs_void};
 use crate::plan::spill::ht::{
@@ -60,21 +60,23 @@ fn held_any(g: *const CSiftAggGroup, raise: bool) -> Result<bool, SiftError> {
     unsafe {
         let gr = &*g;
         for s in 0..(gr.nsets.max(0) as usize) {
-            let a = ca::Overflow {
-                arg0: g.cast_mut().cast(),
-                arg1: gr.set.add(s).cast(),
-                flag0: raise,
-                ..Default::default()
-            }
-            .run()?;
-            if a.flag1 {
+            if ca::overflow(
+                raise,
+                false,
+                g.cast_mut().cast(),
+                gr.set.add(s).cast(),
+                ptr::null_mut(),
+            )? {
                 return Ok(true);
             }
         }
-        let a =
-            sift_pg_base::req!(ca::Overflow; arg0: g.cast_mut().cast(), flag0: raise, flag2: true)
-                .run()?;
-        Ok(a.flag1)
+        ca::overflow(
+            raise,
+            true,
+            g.cast_mut().cast(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+        )
     }
 }
 pub fn host_float_overflow() -> Result<(), SiftError> {
@@ -260,7 +262,7 @@ pub fn host_wide_upsert(a: &mut CGrpArgs) -> Result<(), SiftError> {
 pub fn host_scan_sink(a: &mut CGrpArgs) -> Result<(), SiftError> {
     unsafe {
         let g_ptr = a.g;
-        let _ = ca::Phase::default().run()?;
+        ca::phase(0)?;
         if !(*g_ptr).r#gen.is_null() {
             crate::plan::node::direct::group_gen_cleanup(g_ptr.cast(), false)?;
         }
@@ -311,11 +313,7 @@ pub fn host_new_group(a: &mut CGrpArgs) -> Result<(), SiftError> {
     }
 }
 pub fn host_set_init_alloc(a: &mut CGrpArgs) -> Result<(), SiftError> {
-    let (g_ptr, set_ptr) = (a.g, a.set);
-    let mut ca = ca::Shape::default();
-    ca.arg0 = g_ptr.cast();
-    ca.arg1 = set_ptr.cast();
-    ca.execute()
+    ca::shape(a.g.cast(), a.set.cast())
 }
 pub fn host_finish_cparts(a: &mut CGrpArgs) -> Result<(), SiftError> {
     crate::plan::node::direct::group_finish(a.g.cast(), a.flag_a)
@@ -344,7 +342,13 @@ pub fn host_raise_overflow(a: &mut CGrpArgs) -> Result<(), SiftError> {
                     if ht.is_null() {
                         break;
                     }
-                    sift_pg_base::req!(ca::Overflow; flag0: true, arg0: g_ptr.cast(), arg1: g.set.add(s).cast(), arg2: ht.cast_mut().cast()).execute()?;
+                    ca::overflow(
+                        true,
+                        false,
+                        g_ptr.cast(),
+                        g.set.add(s).cast(),
+                        ht.cast_mut().cast(),
+                    )?;
                 }
                 gspill_iter_end_res(it);
             }
@@ -423,14 +427,14 @@ pub fn host_gen_plain(a: &mut CGrpArgs) -> Result<(), SiftError> {
             );
             Ok(())
         } else {
-            let mut ca = ca::Fold::default();
-            ca.arg0 = g_ptr.cast();
-            ca.arg1 = a.ptr_a.cast();
-            ca.arg2 = a.ptr_b.cast();
-            ca.arg3 = a.ptr_c.cast();
-            ca.index0 = a.i32_a;
-            ca.oid1 = a.u32_a;
-            ca.execute()
+            ca::fold(
+                g_ptr.cast(),
+                a.ptr_a.cast(),
+                a.ptr_b.cast(),
+                a.ptr_c.cast(),
+                a.i32_a,
+                a.u32_a,
+            )
         }
     }
 }
@@ -453,13 +457,7 @@ pub fn host_gen_combine(a: &mut CGrpArgs) -> Result<(), SiftError> {
 pub fn host_gen_reset_tmp(a: &mut CGrpArgs) -> Result<(), SiftError> {
     unsafe {
         let g_ptr = a.g;
-        let ga = ca::GenInfo {
-            oid0: 8,
-            arg0: (*g_ptr).r#gen.cast(),
-            flag1: true,
-            ..Default::default()
-        }
-        .run()?;
+        let ga = ca::gen_info(true, 0, (*g_ptr).r#gen.cast(), ptr::null_mut(), 0)?;
         crate::plan::node::reset_expr(ga.arg2)
     }
 }

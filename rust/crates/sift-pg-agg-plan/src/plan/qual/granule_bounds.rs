@@ -1,7 +1,7 @@
 use crate::hooks::pg_fields;
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::expr::lower::sift_agg_cmp_op_of;
-use crate::plan::node::ca::{self, Request};
+use crate::plan::node::ca;
 use crate::plan::node::explain::cstr_owned;
 use crate::plan::node::snapshot;
 use crate::plan::node::{
@@ -29,13 +29,7 @@ fn param_value_res(
     if params.is_null() {
         return Ok(None);
     }
-    let a = ca::Param {
-        arg0: params,
-        arg1: p.cast_mut(),
-        ..Default::default()
-    }
-    .run()?;
-    Ok(a.flag0.then_some((a.value0 as usize, a.flag1)))
+    Ok(ca::param_val(params, p.cast_mut())?.map(|(v, n)| (v as usize, n)))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_param_value(
@@ -62,10 +56,7 @@ fn bind_param_node_res(
     if n.is_null() {
         return Ok(ptr::null_mut());
     }
-    let a =
-        sift_pg_base::req!(ca::Rewrite; flag1: true, flag2: true, oid1: 3, arg0: n, arg2: params)
-            .run()?;
-    Ok(a.arg3)
+    ca::rewrite(false, true, true, false, n, ptr::null_mut(), params, 3, 0)
 }
 pub unsafe extern "C" fn sift_agg_bind_param_node(
     n: *mut c_void,
@@ -144,8 +135,7 @@ fn bound_operand(
     if isnull || !bound_types_compatible(vartype, t) {
         return Ok(None);
     }
-    let a = sift_pg_base::req!(ca::Integer; oid1: t, value0: d as u64).run()?;
-    Ok(Some(a.number0))
+    Ok(Some(ca::integer_val(t, d as u64)?))
 }
 fn bound_add(
     c: &BoundCtx,
@@ -165,14 +155,8 @@ fn bound_add(
     if varno != c.relid || varlevelsup != 0 || varattno <= 0 || !is_bound_type(vartype) {
         return Ok(());
     }
-    let ia = ca::AddVar {
-        arg0: c.input,
-        arg1: var.cast_mut(),
-        ..Default::default()
-    }
-    .run()?;
-    let slot = ia.index0;
-    if slot < 0 || ia.index1 != 0 {
+    let (slot, err_flag) = ca::add_var(c.input, var.cast_mut())?;
+    if slot < 0 || err_flag != 0 {
         return Ok(());
     }
     let mut tmp = [BoundSlot::default(); SIFT_AGG_MAX_BOUNDS];
@@ -203,14 +187,14 @@ fn bound_add(
     Ok(())
 }
 fn op_name_and_ns(opno: u32) -> Result<(Option<String>, u32), SiftError> {
-    let a = sift_pg_base::req!(ca::Column; oid0: 1, oid2: opno).run()?;
+    let a = ca::column_op(1, 0, opno, 0, 0, 0)?;
     let name = if a.arg2.is_null() {
         None
     } else {
         Some(cstr_owned(a.arg2.cast::<c_char>()))
     };
     let opcode = a.oid1;
-    let b = sift_pg_base::req!(ca::Column; oid0: 1, oid4: opcode).run()?;
+    let b = ca::column_op(1, 0, 0, 0, opcode, 0)?;
     Ok((name, b.oid2))
 }
 fn bound_of_op(
@@ -311,11 +295,11 @@ fn scalar_array_ints(
     if !is_bound_type(vt) {
         return Ok(None);
     }
-    let a = sift_pg_base::req!(ca::Array; arg0: pg_list_nth(args.cast(), 1)?, oid1: vt, arg1: c.params, arg2: c.input).run()?;
-    if !a.flag0 {
+    let Some((vals, len)) = ca::array_ints(pg_list_nth(args.cast(), 1)?, vt, c.params, c.input)?
+    else {
         return Ok(None);
-    }
-    Ok(Some((var, a.arg3.cast::<i64>(), a.index0.max(0) as usize)))
+    };
+    Ok(Some((var, vals.cast::<i64>(), len.max(0) as usize)))
 }
 fn bounds_of_res(
     c: &BoundCtx,
@@ -585,7 +569,13 @@ pub unsafe extern "C" fn sift_agg_ranges_of(
         )? {
             return Ok(true);
         }
-        let a = sift_pg_base::req!(ca::Ranges; arg0: keep.cast(), arg1: cl.cast_mut(), oid1: relid, arg2: params.cast(), arg3: input.cast(), arg4: out.cast()).run()?;
-        Ok(a.flag0)
+        ca::ranges(
+            keep.cast(),
+            cl.cast_mut(),
+            relid,
+            params.cast(),
+            input.cast(),
+            out.cast(),
+        )
     })
 }

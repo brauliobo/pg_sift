@@ -4,7 +4,6 @@ use crate::hooks::sift_cc_policy_default;
 use crate::hooks::{pg_alloc_cur, pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset};
 use crate::hooks::{sift_cdict_create, sift_cdict_find, sift_rs_cdict_intern};
 use crate::plan::bridge::pg::planner;
-use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::support::{
     column_is_keymap_type, cur_mcxt, err_internal, err_sqlstate, sift_agg_class,
 };
@@ -112,15 +111,16 @@ pub unsafe extern "C" fn sift_scope_key_eq_init(
         _ => F_TEXTEQ,
     };
     crate::plan::bridge::support::pg_call(|| {
-        let mut a = planner::ScanKeyEntryInitialize {
-            number1: i64::from(attno),
-            arg0: sk.cast(),
-            value0: u64::from(collation),
-            value1: u64::from(proc),
-            value2: value as u64,
-            ..Default::default()
-        };
-        a.execute()
+        planner::call_host(|e| unsafe {
+            planner::sift_pg_plan_scan_key_entry_initialize(
+                sk.cast(),
+                i64::from(attno),
+                u64::from(collation),
+                u64::from(proc),
+                value as u64,
+                e,
+            )
+        })
     });
 }
 fn km_store_open(m: &CSiftKeyMap) -> Result<*mut sift_abi::PgNode, SiftError> {
@@ -405,19 +405,22 @@ pub unsafe extern "C" fn sift_keymap_datum(m: *mut CSiftKeyMap, code: i64) -> us
                 let sp = sift_cdict_str(km.extra.cast(), (-1 - code) as u32, &mut len);
                 (sp as *const c_char, len)
             };
-            let mut da = planner::SiftDamageOtherData {
-                arg0: s.cast_mut().cast(),
-                value0: u64::from(km.typid),
-                value1: u64::from(len),
-                number1: code,
-                ..Default::default()
-            };
-            let res = da.execute();
+            let mut out_u = 0;
+            let res = planner::call_host(|e| {
+                planner::sift_pg_plan_sift_damage_other_data(
+                    s.cast_mut().cast(),
+                    code,
+                    u64::from(km.typid),
+                    u64::from(len),
+                    &raw mut out_u,
+                    e,
+                )
+            });
             if !vs.is_null() {
                 km_store_close(km, vs)?;
             }
             res?;
-            out = da.value2 as usize;
+            out = out_u as usize;
             Ok(())
         });
         out

@@ -1,7 +1,6 @@
 use crate::c::sift_host_free;
 use crate::ile::keys_src::sift_agg_rel_scannable;
 use crate::plan::bridge::pg::planner;
-use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::support::{
     agg_plan_fields, agg_plan_seed_fields, allow_batches, const_fields, cte_fields,
     func_expr_fields, group_by_distinct, list_len, list_nth, node_kind, pg_str_eq_ci,
@@ -42,8 +41,11 @@ fn grain_unit_from_const(
         let Some(datum) = crate::plan::bridge::support::text_const_datum(list_nth(args, 0)) else {
             return Ok(None);
         };
-        let a = sift_pg_base::req!(planner::TextDatumGetCstring70; value0: datum).run()?;
-        let name = a.arg0.cast::<c_char>();
+        let mut name_p = ptr::null_mut();
+        planner::call_host(|e| {
+            planner::sift_pg_plan_text_datum_get_cstring_7_0(&raw mut name_p, datum, e)
+        })?;
+        let name = name_p.cast::<c_char>();
         let (mut keep, mut stays) = (0i32, 0i32);
         let ok = sift_rs_calendar_grain_unit(is_field, name, cstr_len(name), &mut keep, &mut stays);
         sift_host_free(name);
@@ -234,8 +236,7 @@ fn const_text_eq(node: *const sift_abi::PgNode, expected: &str) -> Result<bool, 
     if c[0] != 0 || (c[1] as u32) != TEXTOID {
         return Ok(false);
     }
-    let a = sift_pg_base::req!(planner::TextDatumGetCstring; value0: c[2]).run()?;
-    let s = a.value0 as usize as *mut c_char;
+    let s = planner::text_datum_get_cstring(c[2])?;
     let ok = pg_str_eq_ci(s, expected);
     unsafe { sift_host_free(s) };
     Ok(ok)
@@ -255,8 +256,7 @@ pub unsafe extern "C" fn sift_agg_date_trunc_unit(
         }
         let mut ok = false;
         crate::plan::bridge::support::pg_call(|| {
-            let a = sift_pg_base::req!(planner::TextDatumGetCstring; value0: c[2]).run()?;
-            let s = a.value0 as usize as *mut c_char;
+            let s = planner::text_datum_get_cstring(c[2])?;
             ok = sift_rs_date_trunc_unit(s, cstr_len(s), stride_us);
             sift_host_free(s);
             Ok(())
@@ -307,9 +307,7 @@ pub unsafe extern "C" fn sift_agg_date_trunc_source(
                 let mut uc = [0u64; 4];
                 let _ = const_fields(unit_node, uc.as_mut_ptr().cast());
                 if uc[0] == 0 && (uc[1] as u32) == TEXTOID {
-                    let a =
-                        sift_pg_base::req!(planner::TextDatumGetCstring; value0: uc[2]).run()?;
-                    let s = a.value0 as usize as *mut c_char;
+                    let s = planner::text_datum_get_cstring(uc[2])?;
                     let ok = sift_rs_date_trunc_unit(s, cstr_len(s), stride_us);
                     sift_host_free(s);
                     if ok {
@@ -381,18 +379,21 @@ pub unsafe extern "C" fn sift_agg_compile_fact(
 ) -> bool {
     let mut ok = false;
     crate::plan::bridge::support::pg_call(|| {
-        let mut a = planner::AggSourceOpen {
-            arg0: root.cast(),
-            arg1: fact.cast(),
-            arg2: out_rel.cast(),
-            arg3: ix.cast(),
-            arg4: extra.cast(),
-            arg5: spec.cast(),
-            arg6: scan_tlist.cast(),
-            ..Default::default()
-        };
-        a.execute()?;
-        ok = a.value0 != 0;
+        let (mut a5, mut a6, mut v0) = (spec.cast(), scan_tlist.cast(), 0);
+        planner::call_host(|e| unsafe {
+            planner::sift_pg_plan_agg_source_open(
+                root.cast(),
+                fact.cast(),
+                out_rel.cast(),
+                ix.cast(),
+                extra.cast(),
+                &raw mut a5,
+                &raw mut a6,
+                &raw mut v0,
+                e,
+            )
+        })?;
+        ok = v0 != 0;
         Ok(())
     });
     ok
@@ -528,20 +529,13 @@ pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(
             if k == 12 {
                 let delta = i32::from(sublink_is_any_or_exists(n.cast_const().cast()) != 0);
                 w.in_sublink += delta;
-                let mut a = planner::ExpressionTreeWalker231 {
-                    arg0: n.cast(),
-                    arg1: ctx.cast(),
-                    ..Default::default()
-                };
-                let r = a.execute();
+                let r = planner::expr_tree_walker_23_1(n.cast(), ctx.cast());
                 w.in_sublink -= delta;
-                r?;
-                ret = a.value0 != 0;
+                ret = r?;
                 return Ok(());
             }
             if k != 11 {
-                let a = sift_pg_base::req!(planner::ExpressionTreeWalker231; arg0: n.cast(), arg1: ctx.cast()).run()?;
-                ret = a.value0 != 0;
+                ret = planner::expr_tree_walker_23_1(n.cast(), ctx.cast())?;
                 return Ok(());
             }
             if w.in_sublink == 0 && distinct_scope_ok(n.cast_const().cast())? {

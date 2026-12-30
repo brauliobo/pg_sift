@@ -1,7 +1,6 @@
 use crate::hooks::xtime_pair;
 use crate::plan::abi::join::CSiftAggElemRte;
 use crate::plan::bridge::pg::planner;
-use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::shells::CSiftAggXElem;
 use crate::plan::bridge::support::{BinaryOperator, binary_operator};
 use crate::plan::bridge::support::{
@@ -79,11 +78,11 @@ fn tb_peel_shift(
         if dt != INTERVALOID {
             return Ok(None);
         }
-        let a = sift_pg_base::req!(planner::DatumGetIntervalP; value0: dval as u64).run()?;
+        let Some((mo, dy, tm)) = planner::datum_get_interval(dval as u64)? else {
+            return Ok(None);
+        };
         let is_sub = matches!(fn_oid, F_TIMESTAMP_MI_INTERVAL | F_TIMESTAMPTZ_MI_INTERVAL);
-        if a.value1 == 0
-            || !sift_rs_tb_peel_shift_ts(ti, a.number1 as i32, a.number2 as i32, a.number3, is_sub)
-        {
+        if !sift_rs_tb_peel_shift_ts(ti, mo, dy, tm, is_sub) {
             return Ok(None);
         }
         return Ok(Some(base));
@@ -227,10 +226,19 @@ fn time_bound_of_impl(
             return Ok(None);
         }
     } else if xtime_pair(lhs_type, rhs_type) {
-        let xa = sift_pg_base::req!(planner::XtimeBound; number1: i64::from(strat), value0: u64::from(lhs_type), value1: u64::from(rhs_type), value2: rhs_val as u64).run()?;
-        let rc = xa.number2;
-        strat = xa.number1 as i32;
-        let k = xa.number3;
+        let (mut st_i, mut rc, mut k) = (i64::from(strat), 0, 0);
+        planner::call_host(|e| unsafe {
+            planner::sift_pg_plan_xtime_bound(
+                &raw mut st_i,
+                &raw mut rc,
+                &raw mut k,
+                u64::from(lhs_type),
+                u64::from(rhs_type),
+                rhs_val as u64,
+                e,
+            )
+        })?;
+        strat = st_i as i32;
         if rc == 3 {
             ti = TimeInterval {
                 typ: lhs_type,
@@ -302,11 +310,14 @@ pub unsafe extern "C" fn sift_agg_two_const_double(n: *const c_void, out: *mut f
                 FLOAT4OID => sift_f4_datum_wide(val),
                 FLOAT8OID => f64::from_bits(c[3]),
                 NUMERICOID => {
-                    let a = sift_pg_base::req!(planner::DatumGetFloat8; value0: c[2]).run()?;
-                    if a.value0 == 0 {
+                    let (mut ok_v, mut bits) = (c[2], 0);
+                    planner::call_host(|e| {
+                        planner::sift_pg_plan_datum_get_float8(&raw mut ok_v, &raw mut bits, e)
+                    })?;
+                    if ok_v == 0 {
                         return Ok(());
                     }
-                    f64::from_bits(a.value1)
+                    f64::from_bits(bits)
                 }
                 _ => return Ok(()),
             };
@@ -325,10 +336,15 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
         if clause.is_null() {
             return Ok(());
         }
-        let a =
-            sift_pg_base::req!(planner::ContainVolatileFunctions; arg0: clause.cast_mut().cast())
-                .run()?;
-        let vars = a.value0 as usize as *mut sift_abi::PgList;
+        let mut vars_u64 = 0;
+        planner::call_host(|e| unsafe {
+            planner::sift_pg_plan_contain_volatile_functions(
+                clause.cast_mut().cast(),
+                &raw mut vars_u64,
+                e,
+            )
+        })?;
+        let vars = vars_u64 as usize as *mut sift_abi::PgList;
         if vars.is_null() {
             return Ok(());
         }

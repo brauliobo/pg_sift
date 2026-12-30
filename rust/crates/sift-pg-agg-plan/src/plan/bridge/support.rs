@@ -1,7 +1,6 @@
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
 use crate::ile::util;
 use crate::plan::abi::ir;
-use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::pg::planner_reads;
 pub use crate::plan::cte::exports::{
     sift_cte_plan_has_repeated_lateral_work, sift_cte_probe_once_begin, sift_cte_probe_once_end,
@@ -200,10 +199,11 @@ pub fn leaf_expr_type(node: *const sift_abi::PgNode) -> Result<u32, SiftError> {
 }
 #[inline]
 pub fn leaf_btree_opf(typid: u32) -> Result<u32, SiftError> {
-    let mut a = crate::plan::bridge::pg::planner::LookupTypeCache::default();
-    a.value0 = u64::from(typid);
-    a.execute()?;
-    Ok(a.value0 as u32)
+    let mut v = u64::from(typid);
+    crate::plan::bridge::pg::planner::call_host(|e| unsafe {
+        crate::plan::bridge::pg::planner::sift_pg_plan_lookup_type_cache(&raw mut v, e)
+    })?;
+    Ok(v as u32)
 }
 #[inline]
 pub fn walk_ast_sub(
@@ -211,12 +211,19 @@ pub fn walk_ast_sub(
     node: *mut sift_abi::PgNode,
     ctx: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let mut a = crate::plan::bridge::pg::planner::TreeWalk::default();
-    a.variant = sub;
-    a.arg0 = node;
-    a.arg1 = ctx;
-    a.execute()?;
-    Ok(a.value0 != 0)
+    let mut v = 0;
+    crate::plan::bridge::pg::planner::call_host(|e| unsafe {
+        match sub {
+            0 => crate::plan::bridge::pg::planner::sift_pg_plan_expression_tree_walker(
+                node, ctx, &raw mut v, e,
+            ),
+            2 => crate::plan::bridge::pg::planner::sift_pg_plan_query_tree_walker(
+                node, ctx, &raw mut v, e,
+            ),
+            _ => sift_abi::SiftStatus::ErrInvalidParam,
+        }
+    })?;
+    Ok(v != 0)
 }
 #[inline]
 pub fn var_info(expr: *const sift_abi::PgNode) -> (u32, i16, u32, u32) {

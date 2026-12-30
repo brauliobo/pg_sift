@@ -1,7 +1,6 @@
 use crate::c::sift_host_hash_bytes;
 use crate::plan::group::generic_keys::genkey_ref_inner;
 use crate::plan::node::ca;
-use crate::plan::node::ca::Request;
 use crate::plan::node::{
     BITOID, CASHOID, OwnedSlot, VARBITOID, own_in_cx, owned_drop, pg_alloc_cx, pg_free,
     pg_mcxt_create, rs_out, rs_void,
@@ -46,7 +45,7 @@ pub fn sift_genkey_supported(typid: u32) -> bool {
     rs_out(|| genkey_supported(typid))
 }
 pub(crate) fn genkey_supported(typid: u32) -> Result<bool, SiftError> {
-    let tc = sift_pg_base::req!(ca::Type; oid0: typid).run()?;
+    let tc = ca::type_info(typid, ptr::null_mut(), ptr::null_mut())?;
     Ok(tc.flag0 && (tc.flag1 || matches!(typid, CASHOID | BITOID | VARBITOID)))
 }
 pub fn genkey_new_res(
@@ -54,11 +53,10 @@ pub fn genkey_new_res(
     typid: u32,
     collid: u32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let probe = sift_pg_base::req!(ca::Type; oid0: typid).run()?;
+    let probe = ca::type_info(typid, ptr::null_mut(), ptr::null_mut())?;
     let fsz = probe.value0 as usize;
     let finfos = pg_alloc_cx(cx, 3 * fsz, 8, true)?.cast::<sift_abi::handles::FmgrInfo>();
-    let tc =
-        sift_pg_base::req!(ca::Type; oid0: typid, arg0: finfos.cast(), arg1: cx.cast()).run()?;
+    let tc = ca::type_info(typid, finfos.cast(), cx.cast())?;
     let k =
         pg_alloc_cx(cx, size_of::<RsGenKey>(), align_of::<RsGenKey>(), true)?.cast::<RsGenKey>();
     let (tbl, owned) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx, GenKeyTable::new()) }?;
@@ -183,11 +181,10 @@ pub(crate) fn genkey_free_res(k_ptr: *mut RsGenKey) {
     pg_free(k_ptr.cast());
 }
 pub unsafe fn buffile_tell(f: *mut HostBufFile, fn_out: &mut i32, off_out: &mut i64) {
-    let mut a = ca::Tell::default();
-    a.arg0 = f.cast();
-    let _ = a.execute();
-    *fn_out = a.index0;
-    *off_out = a.number0;
+    if let Ok((fno, off)) = ca::tell(f.cast()) {
+        *fn_out = fno;
+        *off_out = off;
+    }
 }
 pub unsafe fn buffile_read_maybe_eof(
     f: *mut HostBufFile,
@@ -195,16 +192,10 @@ pub unsafe fn buffile_read_maybe_eof(
     len: usize,
     eof_ok: bool,
 ) -> Result<usize, SiftError> {
-    let a = sift_pg_base::req!(ca::Read; arg0: f.cast(), arg1: dst.cast(), value0: len as u64, flag0: eof_ok).run()?;
-    Ok(a.value0 as usize)
+    Ok(ca::read_file(eof_ok, f.cast(), dst.cast(), len as u64)? as usize)
 }
 pub unsafe fn buffile_seek_block(f: *mut HostBufFile, blknum: i64) -> Result<(), SiftError> {
-    ca::Seek {
-        arg0: f.cast(),
-        number0: blknum,
-        ..Default::default()
-    }
-    .execute()
+    ca::seek(blknum, f.cast())
 }
 pub unsafe fn rec_flush_ht(
     ht: *const CSiftSaltedHT,
@@ -281,9 +272,7 @@ pub unsafe fn bsort_next_raw(
         .map(|(p, l)| (p.cast_const().cast::<u8>(), l)))
 }
 pub fn spill_phase_visit(is_read: bool) {
-    let mut a = ca::Phase::default();
-    a.index0 = if is_read { 1 } else { 2 };
-    let _ = a.execute();
+    let _ = ca::phase(if is_read { 1 } else { 2 });
 }
 /* ---- 4. SiftGroupSpill public C-ABI entrypoints ---- */
 unsafe extern "C" fn drop_gspill_cb(p: *mut c_void) {

@@ -60,7 +60,15 @@ fn heap_btree_meta(
     btree: *mut sift_abi::PgNode,
 ) -> Result<(ca::Predicate, CRelFileLocator, CRelFileLocator), SiftError> {
     let (mut loc_h, mut loc_b) = (CRelFileLocator::default(), CRelFileLocator::default());
-    let ha = sift_pg_base::req!(ca::Predicate; oid0: 2, arg0: heap.cast(), arg1: btree, arg4: (&raw mut loc_h).cast(), arg5: (&raw mut loc_b).cast()).run()?;
+    let ha = ca::Predicate {
+        oid0: 2,
+        arg0: heap.cast(),
+        arg1: btree,
+        arg4: (&raw mut loc_h).cast(),
+        arg5: (&raw mut loc_b).cast(),
+        ..Default::default()
+    }
+    .run()?;
     Ok((ha, loc_h, loc_b))
 }
 fn keyed_is_type_sensitive(

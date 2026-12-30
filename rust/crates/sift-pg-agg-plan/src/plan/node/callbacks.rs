@@ -4,7 +4,7 @@ use crate::plan::host::client::slot_has_row;
 use crate::plan::join::batch_pipe::{
     CSiftPipeBatch, sift_pipe_batch_finalize, sift_pipe_batch_reset,
 };
-use crate::plan::node::ca::{self, Request};
+use crate::plan::node::ca;
 use crate::plan::node::driver::{
     exec_begin_run, exec_bind_params_run, exec_end_run, exec_par_estimate_run,
     exec_project_row_out, exec_rescan_run, exec_run_run,
@@ -120,8 +120,7 @@ pub unsafe extern "C" fn sift_ca_agg_exec(
                 crate::plan::node::snapshot::clear_deferred(node.cast())?;
                 ca::route_scan(true, node.cast(), ptr::null_mut(), snap.flags)?;
                 for k in 0..snap.sources {
-                    sift_pg_base::req!(ca::Runtime; flag3: true, arg0: node.cast(), index0: k)
-                        .execute()?;
+                    ca::runtime(false, false, true, node.cast(), ptr::null_mut(), k)?;
                 }
             }
             if snap.path_avgs != 0 && !snap.ran && !agg_parallel(node.cast(), snap.parallel)? {
@@ -129,11 +128,9 @@ pub unsafe extern "C" fn sift_ca_agg_exec(
                 snap = crate::plan::node::snapshot::aggregate(node.cast())?;
             }
             if !snap.fallback.is_null() {
-                let fb = crate::plan::node::snapshot::fallback_slot(node.cast())?;
-                Ok(fb.slot)
+                crate::plan::node::snapshot::fallback_slot(node.cast())
             } else {
-                let es = sift_pg_base::req!(ca::Scan; index0: 1, arg0: node.cast()).run()?;
-                Ok(es.arg1)
+                ca::scan_slot(false, node.cast(), 1)
             }
         })
         .cast()
@@ -151,13 +148,7 @@ pub unsafe extern "C" fn sift_ca_agg_batch_next(
                 if !slot_has_row(slot.cast()) {
                     break;
                 }
-                let ap = ca::RescanNode {
-                    arg0: ctx.cast(),
-                    arg1: out.cast(),
-                    arg2: slot.cast(),
-                    ..Default::default()
-                };
-                ap.run()?;
+                ca::rescan_node(false, false, false, ctx.cast(), out.cast(), slot.cast())?;
             }
             if (*out).nrows == 0 {
                 return Ok(false);
@@ -169,8 +160,8 @@ pub unsafe extern "C" fn sift_ca_agg_batch_next(
 }
 pub unsafe extern "C" fn sift_ca_agg_end(node: *mut sift_abi::PgCustomScanState) {
     rs_void(|| {
-        let st = crate::plan::node::snapshot::run_stats(node.cast())?;
-        unsafe { exec_end_run(node.cast(), st.stats.cast::<CSiftAggScanStats>(), st.ran) }
+        let (ran, stats) = crate::plan::node::snapshot::run_stats(node.cast())?;
+        unsafe { exec_end_run(node.cast(), stats.cast::<CSiftAggScanStats>(), ran) }
     });
 }
 pub unsafe extern "C" fn sift_ca_agg_rescan(node: *mut sift_abi::PgCustomScanState) {
