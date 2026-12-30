@@ -41,8 +41,8 @@ pub trait LatestHost {
     fn list_items(&mut self, list: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
         let n = self.list_len(list)?;
         let mut out = sift_host::StackVec::with_capacity(n);
-        for item in self.list_items(list)? {
-            out.push(item);
+        for i in 0..n {
+            out.push(self.list_nth(list, i)?);
         }
         Ok(out)
     }

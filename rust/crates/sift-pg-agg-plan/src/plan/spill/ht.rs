@@ -31,7 +31,7 @@ use sift_pg_agg_abi::vector::{
 #[repr(C)]
 pub(crate) struct RsGenKey {
     rs: *mut GenKeyTable,
-    owned: *mut OwnedSlot,
+    owned: *mut sift_abi::handles::SiftRsOwned,
     typid: u32,
     collid: u32,
     typlen: i16,
@@ -62,7 +62,6 @@ pub fn genkey_new_res(
     let k =
         pg_alloc_cx(cx, size_of::<RsGenKey>(), align_of::<RsGenKey>(), true)?.cast::<RsGenKey>();
     let (tbl, owned) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx, GenKeyTable::new()) }?;
-    let owned = owned.cast();
     let vcx = pg_mcxt_create(0, cx, c"sift generic key values")?;
     unsafe {
         *k = RsGenKey {
@@ -178,7 +177,7 @@ pub(crate) fn genkey_free_res(k_ptr: *mut RsGenKey) {
     };
     unsafe {
         sift_r3_mcxt_delete(vcx.cast::<HostMemCtx>());
-        owned_drop(owned);
+        sift_pg_base::pg::externs::sift_rs_owned_drop(owned);
     }
     pg_free(finfos.cast());
     pg_free(k_ptr.cast());

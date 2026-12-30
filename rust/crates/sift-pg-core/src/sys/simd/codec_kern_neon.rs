@@ -40,7 +40,11 @@ pub(crate) unsafe extern "C" fn cc_for_i64_u32_neon(
     base: i64,
     dst: *mut i64,
 ) {
-    unsafe { super::codec_kern::call_for_i64_u::<u32>(a, n, base, dst, for_i64_u32_neon) };
+    unsafe {
+        super::codec_kern::call_for_i64_u::<u32>(a, n, base, dst, |s, b, d| unsafe {
+            for_i64_u32_neon(s, b, d)
+        })
+    };
 }
 #[inline(never)]
 pub(crate) unsafe extern "C" fn cc_for_i64_u64_neon(
@@ -49,7 +53,11 @@ pub(crate) unsafe extern "C" fn cc_for_i64_u64_neon(
     base: i64,
     dst: *mut i64,
 ) {
-    unsafe { super::codec_kern::call_for_i64_u::<u64>(a, n, base, dst, for_i64_u64_neon) };
+    unsafe {
+        super::codec_kern::call_for_i64_u::<u64>(a, n, base, dst, |s, b, d| unsafe {
+            for_i64_u64_neon(s, b, d)
+        })
+    };
 }
 #[inline(never)]
 pub(crate) unsafe extern "C" fn cc_f8_from_keys_neon(a: *mut i64, n: u32) {

@@ -17,8 +17,8 @@ pub trait QualPipeHost {
     fn list_items(&self, l: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
         let n = self.list_len(l)?;
         let mut out = sift_host::StackVec::with_capacity(n);
-        for item in self.list_items(l)? {
-            out.push(item);
+        for i in 0..n {
+            out.push(self.list_nth(l, i)?);
         }
         Ok(out)
     }

@@ -8,10 +8,9 @@ use crate::plan::node::datum::{
     vec_nan_at,
 };
 use crate::plan::node::{
-    INT8OID, OwnedSlot, SAGG_C_TEXT, SIFT_AGG_MAX_KEYS, SIFT_AGG_SCALE_DATUM, SIFT_VEC_ALIGN,
-    SIFT_VEC_LEN, SIFT_VEC_PAD, SIFT_VEC_WORDS, SVD_EXTRACT, SVEC_DATUM, SVEC_DICT32, SVEC_I64,
-    SVEC_NUM256, SVEC_STRVIEW, agg_class, base_type, owned_drop, pg_free, pg_mcxt_create, rs_out,
-    rs_void, text_bytes_equal,
+    INT8OID, SAGG_C_TEXT, SIFT_AGG_MAX_KEYS, SIFT_AGG_SCALE_DATUM, SIFT_VEC_ALIGN, SIFT_VEC_LEN,
+    SIFT_VEC_PAD, SIFT_VEC_WORDS, SVD_EXTRACT, SVEC_DATUM, SVEC_DICT32, SVEC_I64, SVEC_NUM256,
+    SVEC_STRVIEW, agg_class, base_type, pg_free, pg_mcxt_create, rs_out, rs_void, text_bytes_equal,
 };
 use crate::plan::spill::ht::{
     genkey_equal_res, genkey_find_res, genkey_free_res, genkey_intern_res, genkey_new_res,
@@ -37,7 +36,7 @@ pub struct RsAggGenKeys {
     spec: CSiftAggSpec,
     key_cols: [CSiftAggCol; SIFT_AGG_MAX_KEYS],
     scratch: *mut sift_abi::HostMemCtx,
-    owned: *mut OwnedSlot,
+    owned: *mut sift_abi::handles::SiftRsOwned,
     nkeys: usize,
     agen: [*mut sift_abi::PgNode; SIFT_AGG_MAX_KEYS],
     raw: [[Option<RawKeysCore>; N_VEC_TYPES]; SIFT_AGG_MAX_KEYS],
@@ -305,7 +304,7 @@ pub fn genkeys_new_res(
         };
         let (raw, owned) = sift_pg_base::pg::mcxt::pg_own_box(cx, *gk)?;
         (*raw).spec.key = (*raw).key_cols.as_mut_ptr();
-        (*raw).owned = owned.cast();
+        (*raw).owned = owned;
         Ok(raw)
     }
 }
@@ -705,7 +704,7 @@ pub fn genkeys_free_res(g_ptr: *mut RsAggGenKeys) {
             }
         }
         sift_r3_mcxt_delete(scratch);
-        owned_drop(owned);
+        sift_pg_base::pg::externs::sift_rs_owned_drop(owned);
     }
 }
 pub(crate) const EMPTY_KEY_VECTOR: CSiftVec = CSiftVec {
