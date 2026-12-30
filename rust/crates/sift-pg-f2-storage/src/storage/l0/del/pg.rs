@@ -10,11 +10,12 @@ use crate::f2::manifest::mf::rt_parts::{new_gen_inner, part_tail_commit_heads_in
 use crate::f2::manifest::mf::rt_read::lock_part_inner;
 use crate::f2::storage::abi::base::CPendDelRec;
 pub(super) use crate::f2::storage::abi::consts::{MAX_GENERIC_XLOG_PAGES, WALK_MAX};
+use crate::f2::storage::build::bl::page_mut;
 use crate::f2::storage::build::du::{
     WriteDeletes, buf_page_and_blk, mf_part_tail_read_res, part_change_unlock, unlock_release_buf,
 };
 use crate::f2::storage::l0::del::pend::{CMetaNew, sift_r3_pend_del_stamp};
-use crate::f2::storage::l0::del::pend_xlog::{sift_pd_encode, sift_pd_range_meta};
+use crate::f2::storage::l0::del::pend_xlog::{pd_append, sift_pd_encode, sift_pd_range_meta};
 use crate::f2::storage::l0::del::route_slab::sift_r3_pend_del_chain_ready_at;
 use crate::f2::storage::l0::del::{
     CPartTailViewBuf, CPartitionEntryBuf, CPendDelPageData, CXlPdAppend, SIFT_PD_CHAIN_ALL, SIFT_PEND_DEL_CAP,
@@ -27,6 +28,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 #[inline]
 fn pd_set_chain_pages(flags: u16, pages: c_int) -> u16 {
     let clamped = pages.clamp(0, 255) as u16;
@@ -549,6 +551,9 @@ pub(super) unsafe fn pend_del_append_inner(
                         ..CXlPdAppend::default()
                     };
                     let t = pd_put(pg, recs, n, &mut rec, enc.as_mut_ptr());
+                    let encoded =
+                        opt_slice(enc.as_ptr().cast::<u8>(), usize::from(rec.held) * size_of::<CPendDelRec>());
+                    pd_append(&rec, encoded).ready(page_mut(pg.cast()))?;
                     let mut ar = WriteDeletes {
                         snapshot: crate::host::input_ptr(&raw const rec),
                         page: crate::host::input_ptr(enc.as_ptr()),

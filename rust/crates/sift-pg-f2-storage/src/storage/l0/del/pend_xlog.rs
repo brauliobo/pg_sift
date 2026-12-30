@@ -91,20 +91,8 @@ pub unsafe fn sift_pd_range_meta(recs: *const CPendDelRec, r: &mut CXlPdAppend) 
         }
     }
 }
-/// # Safety
-/// `page` is held exclusively, and `enc` has as many records as `rec` says.
-pub unsafe fn sift_r3_pd_apply(
-    page: *mut u8,
-    rec: *const CXlPdAppend,
-    enc: *const CPendDelRec,
-) -> Result<(), sift_host::SiftError> {
-    // SAFETY: as the caller promises.
-    let (page, rec, encoded) = unsafe {
-        let rec = &*rec;
-        let bytes = usize::from(rec.held) * size_of::<CPendDelRec>();
-        (page_mut(page.cast()), rec, opt_slice(enc.cast::<u8>(), bytes))
-    };
-    let append = PendDelAppend {
+pub(crate) fn pd_append<'b>(rec: &CXlPdAppend, encoded: &'b [u8]) -> PendDelAppend<'b> {
+    PendDelAppend {
         new_page: (rec.is_new != 0).then_some(NewPendDelPage {
             generation: rec.gen_id,
             part_id: rec.part_id,
@@ -115,7 +103,18 @@ pub unsafe fn sift_r3_pd_apply(
         flags: rec.add_flags,
         min_xid: rec.min_xid,
         max_xid: rec.max_xid,
-    };
-    append.ready(page)?.apply();
-    Ok(())
+    }
+}
+/// # Safety
+/// `page` is held exclusively, and `enc` has as many records as `rec` says.
+pub unsafe fn sift_r3_pd_apply(
+    page: *mut u8,
+    rec: *const CXlPdAppend,
+    enc: *const CPendDelRec,
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: as the caller promises.
+    unsafe {
+        let encoded = opt_slice(enc.cast::<u8>(), usize::from((*rec).held) * size_of::<CPendDelRec>());
+        pd_append(&*rec, encoded).ready(page_mut(page.cast())).map(|ready| ready.apply())
+    }
 }

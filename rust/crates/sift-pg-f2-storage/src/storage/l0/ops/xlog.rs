@@ -1,3 +1,5 @@
+use crate::f2::storage::build::bl::{page_mut, slab_append};
+use crate::f2::storage::build::du::buf_page_and_blk;
 use crate::f2::storage::granule::part::write_abi::sift_r3_gpw_xid_to_fxid;
 use crate::f2::storage::l0::ops::{
     CXlL0Append, sift_r3_l0_xlog_append_try, sift_r3_l0_xlog_desc_try, sift_r3_l0_xlog_redo_try,
@@ -34,8 +36,9 @@ pub unsafe fn sift_r3_l0_xlog_append(
             seal: u8::from(seal),
             pad: 0,
         };
-        sift_r3_l0_xlog_append_try(rel, buf, &rec, batch)?;
-        Ok(())
+        let bytes = sift_pg_base::guard::opt_slice(batch.cast::<u8>(), usize::from(rec.batch_bytes));
+        slab_append(&rec, bytes).ready(page_mut(buf_page_and_blk(buf).0.cast()))?;
+        sift_r3_l0_xlog_append_try(rel, buf, &rec, batch)
     }
 }
 pub unsafe fn sift_r3_l0_xlog_redo(r: *mut c_void) -> Result<(), sift_host::SiftError> {

@@ -1,6 +1,7 @@
 use sift_abi::bytes::u16_at;
 use sift_f2_wire::abi_consts::preagg_scope::SIFT_PEND_DEL_MAGIC;
-use sift_f2_wire::page::{BLCKSZ, SiftPageType};
+use sift_f2_wire::abi_consts::shared::SIFT_PEND_DEL_CAP;
+use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_PAYLOAD, SiftPageType};
 use sift_f2_wire::page_append::{PageAppend, PageInit};
 use sift_host::SiftError;
 
@@ -15,6 +16,7 @@ pub const SIFT_PD_TID_SUCC: u64 = 1u64 << 62;
 
 pub(crate) const SIFT_PEND_DEL_HDR_SIZE: usize = 32;
 pub(crate) const SIFT_PEND_DEL_REC_SIZE: usize = 16;
+const _: () = assert!(SIFT_PEND_DEL_HDR_SIZE + SIFT_PEND_DEL_CAP * SIFT_PEND_DEL_REC_SIZE <= SIFT_PAGE_PAYLOAD);
 
 /// Wire 32-byte header of `SiftPendDelPageData`.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]

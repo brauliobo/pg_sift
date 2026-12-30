@@ -281,16 +281,8 @@ pub(crate) unsafe fn page_mut<'a>(page: *mut c_char) -> &'a mut [u8; BLCKSZ] {
     // SAFETY: as the caller promises.
     unsafe { &mut *page.cast::<[u8; BLCKSZ]>() }
 }
-/// # Safety
-/// `page` is held exclusively, and `batch` has as many bytes as the record says.
-pub unsafe extern "C" fn sift_rs_l0_apply_page(page: *mut c_char, rec_raw: *const c_void, batch: *const c_char) {
-    // SAFETY: as the caller promises.
-    let (page, rec, batch) = unsafe {
-        let rec = &*rec_raw.cast::<CXlL0Append>();
-        let batch = opt_slice(batch.cast::<u8>(), usize::from(rec.batch_bytes));
-        (page_mut(page), rec, batch)
-    };
-    let append = SlabAppend {
+pub(crate) fn slab_append<'b>(rec: &CXlL0Append, batch: &'b [u8]) -> SlabAppend<'b> {
+    SlabAppend {
         new_page: (rec.is_new != 0).then_some(NewSlab {
             generation: rec.part_gen,
             part_id: rec.part_id,
@@ -302,7 +294,15 @@ pub unsafe extern "C" fn sift_rs_l0_apply_page(page: *mut c_char, rec_raw: *cons
         fxid: rec.fxid,
         chain_rows: rec.chain_rows,
         seal: rec.seal != 0,
-    };
-    // SAFETY: only borrowed and plain values are alive here when the error is raised.
-    unsafe { pg_global::result(|| append.ready(page).map(|ready| ready.apply())) };
+    }
+}
+/// # Safety
+/// `page` is held exclusively, and `batch` has as many bytes as the record says.
+pub unsafe extern "C" fn sift_rs_l0_apply_page(page: *mut c_char, rec_raw: *const c_void, batch: *const c_char) {
+    // SAFETY: as the caller promises; only borrowed and plain values are alive when the error is raised.
+    unsafe {
+        let rec = &*rec_raw.cast::<CXlL0Append>();
+        let append = slab_append(rec, opt_slice(batch.cast::<u8>(), usize::from(rec.batch_bytes)));
+        pg_global::result(|| append.ready(page_mut(page)).map(|ready| ready.apply()));
+    }
 }
