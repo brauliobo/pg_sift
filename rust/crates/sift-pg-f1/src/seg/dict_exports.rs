@@ -147,20 +147,22 @@ pub unsafe fn sift_rs_seg_dict_look(
         Ok(())
     }
 }
+unsafe fn dict_look_has(
+    seg: *mut SiftColSegmentC,
+    col: c_int,
+    pred: impl FnOnce(&DictLookC) -> bool,
+) -> Result<bool, sift_host::SiftError> {
+    unsafe {
+        Ok(col_is_str(&*seg, col) && seg_dict_look_impl(seg, col)?.as_ref().is_some_and(pred))
+    }
+}
 pub unsafe fn sift_rs_cseg_dict_counted(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let ok = if !col_is_str(&*seg, col) {
-            false
-        } else {
-            seg_dict_look_impl(seg, col)?
-                .as_ref()
-                .is_some_and(|lr| lr.cum_at != 0)
-        };
-        *out = ok;
+        *out = dict_look_has(seg, col, |lr| lr.cum_at != 0)?;
         Ok(())
     }
 }
@@ -170,14 +172,7 @@ pub unsafe fn sift_rs_cseg_dict_hashed(
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let ok = if !col_is_str(&*seg, col) {
-            false
-        } else {
-            seg_dict_look_impl(seg, col)?
-                .as_ref()
-                .is_some_and(|lr| lr.hash_at != 0)
-        };
-        *out = ok;
+        *out = dict_look_has(seg, col, |lr| lr.hash_at != 0)?;
         Ok(())
     }
 }
