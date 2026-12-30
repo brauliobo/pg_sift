@@ -26,6 +26,14 @@ pub trait ByteSource {
 
     /// Lets go of cached resources. The source can still be read.
     fn release(&mut self) {}
+
+    /// Announces reads of several sources of one kind, all from the same relation.
+    fn prefetch_group(_ranges: &[(&Self, Range<u64>)]) -> Result<(), SiftError>
+    where
+        Self: Sized,
+    {
+        Ok(())
+    }
 }
 
 impl ByteSource for &[u8] {
@@ -87,7 +95,7 @@ impl<P: PinnedPage> Deref for Lent<'_, P> {
 
 impl<S: PageSource> StreamReader<S> {
     pub fn open(source: S, extents: Vec<Extent>, id: PageId) -> Result<Self, SiftError> {
-        let map = ExtentMap::new(extents, id.generation)?;
+        let map = ExtentMap::new(extents, id.generation).map_err(|found| source.refuse(None, id, found))?;
         Ok(Self { source, id, map, pins: Vec::with_capacity(MAX_PINS), ahead: ReadAhead::default() })
     }
 
@@ -141,10 +149,11 @@ impl<S: PageSource> StreamReader<S> {
         if sift_abi::bytes::range_within(off, len as u64, self.len()) {
             return Ok(());
         }
-        Err(SiftError::corrupt_index(format!(
+        let found = SiftError::corrupt_index(format!(
             "Read of {len} bytes at offset {off} is past the end of segment {}.",
             self.id.generation
-        )))
+        ));
+        Err(self.source.refuse(None, self.id, found))
     }
 
     fn used<'p>(&self, block: BlockNo, page: &'p crate::PageBytes, end: usize) -> Result<&'p [u8], SiftError> {
@@ -160,7 +169,7 @@ impl<S: PageSource> StreamReader<S> {
     }
 
     fn refuse(&self, block: BlockNo, found: SiftError) -> SiftError {
-        self.source.refuse(PageAt { fork: Fork::Main, block }, self.id, found)
+        self.source.refuse(Some(PageAt { fork: Fork::Main, block }), self.id, found)
     }
 
     /// Moves the pin of `page` to the front.
@@ -243,6 +252,13 @@ impl<S: PageSource> ByteSource for StreamReader<S> {
     fn release(&mut self) {
         self.pins.clear();
         self.ahead = ReadAhead::default();
+    }
+
+    fn prefetch_group(ranges: &[(&Self, Range<u64>)]) -> Result<(), SiftError> {
+        let Some((first, _)) = ranges.first() else {
+            return Ok(());
+        };
+        prefetch_ranges(&first.source, ranges).map(drop)
     }
 }
 

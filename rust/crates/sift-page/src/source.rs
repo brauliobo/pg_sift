@@ -62,9 +62,10 @@ pub trait PageSource {
         Ok(())
     }
 
-    /// The error for a page that is not `expected`. Called with the page unlocked, so a source
-    /// can look up whether the block was recycled and ask for a retry instead.
-    fn refuse(&self, _at: PageAt, _expected: PageId, found: SiftError) -> SiftError {
+    /// The error to raise for stored data that does not fit `expected`: the page `at`, or the
+    /// extents or length of a stream when `None`. No page is locked, so a source can name the
+    /// relation, or look up whether the block was recycled and ask for a retry.
+    fn refuse(&self, _at: Option<PageAt>, _expected: PageId, found: SiftError) -> SiftError {
         found
     }
 
@@ -78,7 +79,7 @@ pub trait PageSource {
                 used.len()
             })
         };
-        copied.map_err(|found| self.refuse(at, id, found))
+        copied.map_err(|found| self.refuse(Some(at), id, found))
     }
 }
 
@@ -124,7 +125,7 @@ impl<S: PageSource + ?Sized> PageSource for &S {
         (**self).visit(fork, blocks, each)
     }
 
-    fn refuse(&self, at: PageAt, expected: PageId, found: SiftError) -> SiftError {
+    fn refuse(&self, at: Option<PageAt>, expected: PageId, found: SiftError) -> SiftError {
         (**self).refuse(at, expected, found)
     }
 }

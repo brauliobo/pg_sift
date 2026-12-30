@@ -32,6 +32,34 @@ fn poke(pages: &MemPages, block: u32, at: usize, value: u8) -> Result<(), SiftEr
     edit.commit().map(drop)
 }
 
+type Refuse = fn(&MemPages, Option<PageAt>, PageId, &SiftError) -> SiftError;
+
+struct Refusing(MemPages, Refuse);
+
+impl PageSource for Refusing {
+    type Page = <MemPages as PageSource>::Page;
+
+    fn blocks(&self, fork: Fork) -> Result<u32, SiftError> {
+        self.0.blocks(fork)
+    }
+
+    fn pin(&self, at: PageAt) -> Result<Self::Page, SiftError> {
+        self.0.pin(at)
+    }
+
+    fn prefetch(&self, fork: Fork, blocks: &[BlockNo]) -> Result<(), SiftError> {
+        self.0.prefetch(fork, blocks)
+    }
+
+    fn misses(&self) -> u64 {
+        self.0.misses()
+    }
+
+    fn refuse(&self, at: Option<PageAt>, id: PageId, found: SiftError) -> SiftError {
+        self.1(&self.0, at, id, &found)
+    }
+}
+
 #[test]
 fn reads_any_range_across_pages_and_extents() {
     let data = sample(SIFT_PAGE_PAYLOAD * 40 + 123);
@@ -193,30 +221,12 @@ fn neighbouring_misses_read_ahead() {
 
 #[test]
 fn a_source_can_replace_the_error_of_a_wrong_page() {
-    struct Recycled(MemPages);
-    impl PageSource for Recycled {
-        type Page = <MemPages as PageSource>::Page;
-        fn blocks(&self, fork: Fork) -> Result<u32, SiftError> {
-            self.0.blocks(fork)
-        }
-        fn pin(&self, at: PageAt) -> Result<Self::Page, SiftError> {
-            self.0.pin(at)
-        }
-        fn prefetch(&self, fork: Fork, blocks: &[BlockNo]) -> Result<(), SiftError> {
-            self.0.prefetch(fork, blocks)
-        }
-        fn misses(&self) -> u64 {
-            self.0.misses()
-        }
-        fn refuse(&self, at: PageAt, _: PageId, _: SiftError) -> SiftError {
-            let mut edit = self.0.edit().unwrap();
-            edit.change(at).unwrap();
-            SiftError::invariant("recycled, retry")
-        }
-    }
     let pages = MemPages::new();
     let extents = stored(&pages, &sample(SIFT_PAGE_PAYLOAD * 8), ID).unwrap();
-    let source = Recycled(pages);
+    let source = Refusing(pages, |pages, at, _, _| {
+        pages.edit().unwrap().change(at.unwrap()).unwrap();
+        SiftError::invariant("recycled, retry")
+    });
     let mut reader = StreamReader::open(&source, extents.clone(), PageId::new(5, 78)).unwrap();
     let mut scratch = Vec::new();
     let mut page = [0; SIFT_PAGE_PAYLOAD];
@@ -228,6 +238,47 @@ fn a_source_can_replace_the_error_of_a_wrong_page() {
     for error in errors {
         assert!(text(&error).contains("recycled, retry"));
     }
+}
+
+#[test]
+fn a_source_names_errors_that_belong_to_no_page() {
+    let pages = MemPages::new();
+    let extents = stored(&pages, &sample(10), ID).unwrap();
+    let source = Refusing(pages, |_, at, id, found| {
+        SiftError::invariant(format!("{} {} {}", at.is_some(), id.generation, text(found)))
+    });
+    let empty = vec![Extent { start: 100, nblocks: 0 }];
+    let opened = StreamReader::open(&source, empty, ID).unwrap_err();
+    let mut reader = StreamReader::open(&source, extents, ID).unwrap();
+    let past_end = reader.read(PAGE, &mut [0; 1]).unwrap_err();
+    let past_used = reader.read(0, &mut [0; 11]).unwrap_err();
+    let cases = [
+        (opened, "false 77", "invalid extent"),
+        (past_end, "false 77", "past the end"),
+        (past_used, "true 77", "past the 10 written bytes"),
+    ];
+    for (error, origin, cause) in cases {
+        let error = text(&error);
+        assert!(error.contains(origin) && error.contains(cause), "{error}");
+    }
+}
+
+#[test]
+fn a_group_of_sources_is_prefetched_through_the_trait() {
+    fn announce<S: ByteSource>(sources: &[S], range: core::ops::Range<u64>) -> Result<(), SiftError> {
+        let ranges: Vec<_> = sources.iter().map(|source| (source, range.clone())).collect();
+        S::prefetch_group(&ranges)
+    }
+    let pages = MemPages::new();
+    let readers = [6, 4].map(|n| {
+        let extents = stored(&pages, &sample(SIFT_PAGE_PAYLOAD * n), ID).unwrap();
+        open(&pages, &extents).unwrap()
+    });
+    pages.evict();
+    announce(&readers, PAGE..3 * PAGE).unwrap();
+    assert_eq!((pages.misses(), pages.pinned()), (4, 0));
+    announce(&readers[..0], 0..PAGE).unwrap();
+    announce(&[&[1u8, 2][..]], 0..2).unwrap();
 }
 
 #[test]
