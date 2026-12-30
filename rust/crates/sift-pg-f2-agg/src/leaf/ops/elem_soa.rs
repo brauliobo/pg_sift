@@ -16,6 +16,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::HostRel;
 use sift_abi::agg::SIFT_VEC_LEN;
 use sift_abi::ffi::CSiftGranuleDesc;
+use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -51,28 +52,27 @@ pub(crate) unsafe fn sift_f2e_pg_gran_hdr_chunk_no_overflow(
     phys: c_int,
     hdr_io: &mut *const c_void,
     rec_io: &mut *mut c_void,
-) -> bool {
+) -> Result<bool, SiftError> {
     let mut hdr = *hdr_io;
     if hdr.is_null() {
         let o_m = o.cast_mut();
         let mut oa = leaf::preaggregate::Rel1064::new(4, o_m.cast());
-        let _ = pg_try(|eb| unsafe { oa.call(eb) });
+        pg_try(|eb| unsafe { oa.call(eb) })?;
         let mut op = leaf::preaggregate::LazyGranuleOpenDesc::new(
             oa.oid0,
             oa.arg0.cast(),
             oa.arg1.cast(),
             oa.arg2,
         );
-        if pg_try(|eb| unsafe { op.call(eb) }).is_err() {
-            return false;
-        }
+        pg_try(|eb| unsafe { op.call(eb) })?;
         *rec_io = op.arg0.cast();
         *hdr_io = op.arg1;
         hdr = op.arg1;
     }
     let hdr_m = hdr.cast_mut();
     let mut ov = leaf::preaggregate::Chunks::new(phys, hdr_m.cast());
-    pg_try(|eb| unsafe { ov.call(eb) }).is_ok() && !ov.flag0
+    pg_try(|eb| unsafe { ov.call(eb) })?;
+    Ok(!ov.flag0)
 }
 pub(crate) unsafe fn sift_f2e_pg_part_gran_nrows(
     rel: *mut HostRel,

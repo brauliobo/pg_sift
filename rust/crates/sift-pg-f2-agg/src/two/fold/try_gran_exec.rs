@@ -130,7 +130,7 @@ unsafe fn two_preagg_try_cube(
             allow_partial,
             &mut pm_dim,
             &mut pm_leaf,
-        );
+        )?;
         if ppass == TWO_PPASS_NONE {
             return Ok(false);
         }

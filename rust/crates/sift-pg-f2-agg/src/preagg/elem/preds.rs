@@ -12,6 +12,7 @@ use crate::source::pred::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, ZoneVerdict, sift_f2_zone_verdict,
@@ -239,14 +240,14 @@ unsafe fn pred_dim_exc_ok(
     kind: u8,
     hdr: &mut *const c_void,
     rec: &mut *mut c_void,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let or = &*o;
         if or.gd.is_null() || (d.flags & SIFT_COLD_ASTEXT) == 0 || kind != SIFT_PDIM_DICT32 {
-            return false;
+            return Ok(false);
         }
         if !def_has_kinds(d) {
-            return false;
+            return Ok(false);
         }
         sift_f2e_pg_gran_hdr_chunk_no_overflow(o, phys, hdr, rec)
     }
@@ -262,12 +263,12 @@ unsafe fn classify_pred(
     pb: &mut CSiftPreaggPredBind,
     hdr: &mut *const c_void,
     rec: &mut *mut c_void,
-) -> u8 {
+) -> Result<u8, SiftError> {
     unsafe {
         let (or, pr) = (&*o, &*p);
         let phys = or.offer_leaf(pr.col);
         if sift_f2e_pg_bms_is_member(k as i32, pb.implied) {
-            return SIFT_PPRED_IMPLIED;
+            return Ok(SIFT_PPRED_IMPLIED);
         }
         let mut exc = false;
         if phys >= 0 {
@@ -284,7 +285,7 @@ unsafe fn classify_pred(
             }
         }
         if opt_slice(pb.pred_nf_dim, k + 1)[k] >= 0 && !exc {
-            return SIFT_PPRED_CELL;
+            return Ok(SIFT_PPRED_CELL);
         }
         let schema = &*or.schema;
         if pdim >= 0 {
@@ -293,7 +294,7 @@ unsafe fn classify_pred(
             let exc_ok = if !exc {
                 true
             } else if let Some(cdr) = cd_ref {
-                pred_dim_exc_ok(o, &*d, phys, cdr.dim_kind[pdim as usize], hdr, rec)
+                pred_dim_exc_ok(o, &*d, phys, cdr.dim_kind[pdim as usize], hdr, rec)?
             } else {
                 false
             };
@@ -305,17 +306,17 @@ unsafe fn classify_pred(
                     }
                 };
                 if on_dim {
-                    return SIFT_PPRED_CELL;
+                    return Ok(SIFT_PPRED_CELL);
                 }
             }
         }
         let offer = crate::views::OfferView::from_ref(or);
         let Some(gd) = offer.gd() else {
-            return SIFT_PPRED_UNRESOLVED;
+            return Ok(SIFT_PPRED_UNRESOLVED);
         };
         if !offer.preds().is_empty() && ptr::eq(or.preds.add(k), p) && k < offer.preds().len() {
             if offer.decided().get(k).copied().unwrap_or(false) {
-                return SIFT_PPRED_ZONE;
+                return Ok(SIFT_PPRED_ZONE);
             }
             if let Some(&z) = offer.zones().get(k) {
                 let zexc = offer.exceptions().get(k).copied().unwrap_or(exc);
@@ -323,10 +324,10 @@ unsafe fn classify_pred(
                     let nrows = u32::from(gd.nrows);
                     let d = schema.cols.add(pr.col as usize);
                     if sift_f2_zone_verdict(d, p, z, nrows, zexc, ps.cast()) == ZoneVerdict::ZAll {
-                        return SIFT_PPRED_ZONE;
+                        return Ok(SIFT_PPRED_ZONE);
                     }
                 }
-                return SIFT_PPRED_UNRESOLVED;
+                return Ok(SIFT_PPRED_UNRESOLVED);
             }
         }
         let zones_done = opt_slice_mut(pb.pred_zones_done, k + 1);
@@ -341,10 +342,10 @@ unsafe fn classify_pred(
             let nrows = crate::abi_readers::gd_nrows(or.gd.cast());
             let (d, zg) = (schema.cols.add(pr.col as usize), zs.add(or.g as usize));
             if sift_f2_zone_verdict(d, p, zg, nrows, exc, ps.cast()) == ZoneVerdict::ZAll {
-                return SIFT_PPRED_ZONE;
+                return Ok(SIFT_PPRED_ZONE);
             }
         }
-        SIFT_PPRED_UNRESOLVED
+        Ok(SIFT_PPRED_UNRESOLVED)
     }
 }
 pub unsafe fn sift_agg_preagg_pred_partial_month_dim(
@@ -430,23 +431,23 @@ pub unsafe fn sift_agg_preagg_preds_pass_or_partial(
     allow_partial: bool,
     month_dim_out: *mut c_int,
     date_leaf_out: *mut c_int,
-) -> u32 {
+) -> Result<u32, SiftError> {
     unsafe {
         sift_pg_base::guard::write_opt(month_dim_out, -1);
         sift_pg_base::guard::write_opt(date_leaf_out, -1);
         if o.is_null() || pb.is_null() {
-            return SIFT_PPASS_NONE;
+            return Ok(SIFT_PPASS_NONE);
         }
         let or = &*o;
         if npred == 0 || or.rows_pass {
-            return SIFT_PPASS_FULL;
+            return Ok(SIFT_PPASS_FULL);
         }
         let pbr = &mut *pb;
         let np = npred.max(0) as usize;
         if pbr.pred_class.is_null() {
             pbr.pred_class = host_alloc_in(pcx, np.max(1), 1, true);
             if pbr.pred_class.is_null() {
-                return SIFT_PPASS_NONE;
+                return Ok(SIFT_PPASS_NONE);
             }
         }
         let (mut hdr, mut rec) = (ptr::null(), ptr::null_mut());
@@ -461,7 +462,7 @@ pub unsafe fn sift_agg_preagg_preds_pass_or_partial(
                 psets.add(k)
             };
             let pdim = pred_dim_sl.get(k).copied().unwrap_or(-1);
-            let cls = classify_pred(o, pcx, pk, k, psk, pdim, cd, pbr, &mut hdr, &mut rec);
+            let cls = classify_pred(o, pcx, pk, k, psk, pdim, cd, pbr, &mut hdr, &mut rec)?;
             opt_slice_mut(pbr.pred_class, np)[k] = cls;
             if cls == SIFT_PPRED_UNRESOLVED {
                 let d = if allow_partial {
@@ -487,7 +488,7 @@ pub unsafe fn sift_agg_preagg_preds_pass_or_partial(
             sift_pg_base::guard::write_opt(month_dim_out, mdim);
             sift_pg_base::guard::write_opt(date_leaf_out, dleaf);
         }
-        res
+        Ok(res)
     }
 }
 pub unsafe fn sift_agg_preagg_preds_pass_dims(
@@ -499,9 +500,9 @@ pub unsafe fn sift_agg_preagg_preds_pass_dims(
     pred_dim: *const c_int,
     cd: *const CSiftPreaggCubeDesc,
     pb: *mut CSiftPreaggPredBind,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
-        sift_agg_preagg_preds_pass_or_partial(
+        Ok(sift_agg_preagg_preds_pass_or_partial(
             o,
             pcx,
             preds,
@@ -513,7 +514,7 @@ pub unsafe fn sift_agg_preagg_preds_pass_dims(
             false,
             ptr::null_mut(),
             ptr::null_mut(),
-        ) == SIFT_PPASS_FULL
+        )? == SIFT_PPASS_FULL)
     }
 }
 pub unsafe fn sift_agg_preagg_preds_unusable_in_part_ex(
@@ -526,14 +527,14 @@ pub unsafe fn sift_agg_preagg_preds_unusable_in_part_ex(
     cd: *const CSiftPreaggCubeDesc,
     pb: *mut CSiftPreaggPredBind,
     allow_partial: bool,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         if o.is_null() || pb.is_null() || npred == 0 {
-            return false;
+            return Ok(false);
         }
         let (or, pbr) = (&*o, &mut *pb);
         if or.gd.is_null() || !or.phys.is_null() || or.rows_pass || pbr.pred_class.is_null() {
-            return false;
+            return Ok(false);
         }
         let mut dir: *const c_void = ptr::null();
         let mut hdr: *const c_void = ptr::null();
@@ -560,7 +561,7 @@ pub unsafe fn sift_agg_preagg_preds_unusable_in_part_ex(
                 opt_slice(pbr.pred_class, np)[k]
             } else {
                 let pdim = pred_dim_sl.get(k).copied().unwrap_or(-1);
-                classify_pred(o, pcx, p, k, psk, pdim, cd, pbr, &mut hdr, &mut rec)
+                classify_pred(o, pcx, p, k, psk, pdim, cd, pbr, &mut hdr, &mut rec)?
             };
             if cls != SIFT_PPRED_UNRESOLVED {
                 continue;
@@ -614,7 +615,7 @@ pub unsafe fn sift_agg_preagg_preds_unusable_in_part_ex(
         if !rec.is_null() {
             host_free_ptr(rec);
         }
-        unusable
+        Ok(unusable)
     }
 }
 pub unsafe fn sift_agg_preagg_preds_unusable_in_part(
@@ -626,7 +627,7 @@ pub unsafe fn sift_agg_preagg_preds_unusable_in_part(
     pred_dim: *const c_int,
     cd: *const CSiftPreaggCubeDesc,
     pb: *mut CSiftPreaggPredBind,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         sift_agg_preagg_preds_unusable_in_part_ex(
             o, pcx, preds, npred, psets, pred_dim, cd, pb, false,

@@ -142,19 +142,25 @@ unsafe fn pre_checks_rs(
                 return 2;
             }
         }
-        if !mr.preds_checked
-            && !sift_agg_preagg_preds_pass_dims(
-                o,
-                mr.bcx,
-                (*mr.u).ps.pred,
-                (*mr.u).ps.npred,
-                mr.psets.cast(),
-                pb.eb.pred_dim,
-                cd,
-                ptr::addr_of_mut!(pb.pbind).cast(),
-            )
-        {
-            return 3;
+        if !mr.preds_checked {
+            let pass = crate::common::or_err(
+                err,
+                sift_agg_preagg_preds_pass_dims(
+                    o,
+                    mr.bcx,
+                    (*mr.u).ps.pred,
+                    (*mr.u).ps.npred,
+                    mr.psets.cast(),
+                    pb.eb.pred_dim,
+                    cd,
+                    ptr::addr_of_mut!(pb.pbind).cast(),
+                ),
+                false,
+            );
+            return_on_error!(err, 0);
+            if !pass {
+                return 3;
+            }
         }
         let rk = crate::common::or_err(
             err,

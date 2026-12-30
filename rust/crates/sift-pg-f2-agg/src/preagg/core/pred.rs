@@ -504,7 +504,7 @@ pub(crate) unsafe fn sift_agg_preagg_leaf_exact(
             return Ok(true);
         }
         let mut rec = ptr::null_mut();
-        Ok(sift_f2e_pg_gran_hdr_chunk_no_overflow(o, phys, hdr, &mut rec))
+        sift_f2e_pg_gran_hdr_chunk_no_overflow(o, phys, hdr, &mut rec)
     }
 }
 pub(crate) unsafe fn sift_agg_preagg_preds_answerable(

@@ -108,26 +108,18 @@ pub(super) unsafe fn bind_payload_cb_rs(
         let pp = &*mr.pb.pp.cast::<CMapPreaggPart>();
         let cd = ptr::addr_of!(pp.cube[mr.pb.cube as usize]);
         let (preds, npred) = (mr_u.ps.pred, mr_u.ps.npred);
-        if !sift_agg_preagg_preds_pass_dims(
-            o,
-            mr.bcx,
-            preds,
-            npred,
-            mr.psets.cast(),
-            mr.pb.eb.pred_dim,
-            cd,
-            ptr::addr_of_mut!(mr.pb.pbind).cast(),
-        ) {
-            if sift_agg_preagg_preds_unusable_in_part(
-                o,
-                mr.bcx,
-                preds,
-                npred,
-                mr.psets.cast(),
-                mr.pb.eb.pred_dim,
-                cd,
-                ptr::addr_of_mut!(mr.pb.pbind).cast(),
-            ) {
+        let (psets, pred_dim) = (mr.psets.cast(), mr.pb.eb.pred_dim);
+        let (bcx, pbind) = (mr.bcx, ptr::addr_of_mut!(mr.pb.pbind).cast());
+        let verdict = sift_agg_preagg_preds_pass_dims(o, bcx, preds, npred, psets, pred_dim, cd, pbind)
+            .and_then(|pass| {
+                let unusable = !pass
+                    && sift_agg_preagg_preds_unusable_in_part(o, bcx, preds, npred, psets, pred_dim, cd, pbind)?;
+                Ok((pass, unusable))
+            });
+        let (pass, unusable) = crate::common::or_err(err, verdict, (false, false));
+        return_on_error!(err, false);
+        if !pass {
+            if unusable {
                 mark_stored_part_rejected(mr, stored);
             }
             return false;

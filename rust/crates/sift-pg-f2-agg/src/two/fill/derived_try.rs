@@ -313,7 +313,7 @@ unsafe fn bind_payload_cb(
                 allow_partial,
                 ptr::null_mut(),
                 ptr::null_mut(),
-            );
+            )?;
             if ppass != TWO_PPASS_NONE
                 && sift_agg_preagg_elem_cal_ok(
                     o,
@@ -389,7 +389,7 @@ unsafe fn bind_payload_cb(
                 cd,
                 &mut cand.pbind,
                 allow_partial,
-            );
+            )?;
             all_unusable &= cal_un || pred_un;
             cand_p = if has_dc { cand.next } else { ptr::null_mut() };
         }
