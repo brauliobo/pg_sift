@@ -13,6 +13,7 @@ use crate::sketches::sift_sbbf_ops_for;
 use core::ffi::c_void;
 use core::ptr;
 pub use sift_abi::agg::SIFT_VEC_LEN;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_simd::agg::{CmpOp, crc32c_update, hash1};
 use sift_simd::popcount_u64;
 /// C-ABI mirror of `SiftI128` in `src/agg/vec.h`.
@@ -437,18 +438,23 @@ pub(crate) unsafe fn mask_tail_finish(
     mut pc: u64,
 ) -> u16 {
     let nw = ak_nw(n);
-    for w in w..nw {
-        unsafe {
-            let av = *a.add(w);
-            let bv = *b.add(w);
+    unsafe {
+        let dst_s = opt_slice_mut(dst, nw);
+        let b_s = opt_slice(b, nw);
+        let c_s = if c.is_null() { &[] } else { opt_slice(c, nw) };
+        let same_a = core::ptr::eq(dst.cast_const(), a);
+        let a_s = if same_a { &[] } else { opt_slice(a, nw) };
+        for idx in w..nw {
+            let av = if same_a { dst_s[idx] } else { a_s[idx] };
+            let bv = b_s[idx];
             let mut v = if andn { av & !bv } else { av & bv };
-            if !c.is_null() {
-                v &= *c.add(w);
+            if let Some(&cv) = c_s.get(idx) {
+                v &= cv;
             }
-            if w + 1 == nw {
+            if idx + 1 == nw {
                 v &= ak_tail(n);
             }
-            *dst.add(w) = v;
+            dst_s[idx] = v;
             pc += u64::from(popcount_u64(v));
         }
     }

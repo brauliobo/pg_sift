@@ -8,9 +8,8 @@ use crate::crt::cachebudget_evict::{
     sift_rs_r3_cache_total_bytes,
 };
 use crate::crt::cachebudget_ops::{
-    sift_rs_r3_cache_adopt_in, sift_rs_r3_cache_create_context, sift_rs_r3_cache_free,
-    sift_rs_r3_cache_resync_context, sift_rs_r3_cache_retire_context,
-    sift_rs_r3_cache_root_context,
+    root_context, sift_rs_r3_cache_adopt_in, sift_rs_r3_cache_create_context,
+    sift_rs_r3_cache_free, sift_rs_r3_cache_resync_context, sift_rs_r3_cache_retire_context,
 };
 use crate::crt::host::leaf::op;
 use crate::crt::host::leaf::q;
@@ -21,7 +20,8 @@ use crate::pg::externs::sift_host_pg_mcxt_create_small;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
+use sift_host::SiftError;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -97,29 +97,22 @@ super::host_fns! {
 }
 pub(crate) unsafe fn sift_r3_host_cache_create_slab(
     slot_size: usize,
-    out_cx: &mut *mut HostMemCtx,
-    out_hdr: &mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        super::write_res(
-            err,
-            (|| {
-                let (cx, hdr) = op::mcxt_create_slab(slot_size as u64)?;
-                *out_cx = cx;
-                *out_hdr = hdr as usize;
-                Ok(())
-            })(),
-        )
-    }
+) -> Result<(*mut HostMemCtx, usize), SiftError> {
+    let (cx, hdr) = unsafe { op::mcxt_create_slab(slot_size as u64)? };
+    Ok((cx, hdr as usize))
 }
-pub(crate) unsafe fn sift_r3_host_cache_create_retired(
-    out_cx: &mut *mut HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_host_cache_create_retired() -> Result<*mut HostMemCtx, SiftError> {
     const NAME: &CStr = c"SiftCacheRetiredContext";
     let top = unsafe { q::mcxt_parent(ptr::null(), 1).cast::<c_void>() };
-    unsafe { sift_host_pg_mcxt_create_small(top.cast(), NAME.as_ptr(), out_cx, err) }
+    let mut cx = ptr::null_mut();
+    unsafe {
+        sift_pg_base::host_result!(sift_host_pg_mcxt_create_small(
+            top.cast(),
+            NAME.as_ptr(),
+            &mut cx
+        ))?
+    };
+    Ok(cx)
 }
 pub(crate) use crate::crt::host::leaf::q::prog_reg_hooks as sift_r3_host_prog_register_hooks;
 pub(crate) unsafe fn sift_r3_host_prog_phase_total_for(
@@ -200,8 +193,9 @@ pub unsafe extern "C" fn sift_cache_create_context_in(
 }
 pub unsafe fn sift_cache_root_context() -> *mut HostMemCtx {
     unsafe {
-        pg_global::call_out(ptr::null_mut(), |out, eb| {
-            sift_rs_r3_cache_root_context(out, eb)
+        pg_global::result_out(ptr::null_mut(), |out| {
+            *out = root_context()?;
+            Ok(())
         })
     }
 }
@@ -224,13 +218,13 @@ pub unsafe extern "C" fn sift_cache_adopt(cx: *mut HostMemCtx) {
     }
 }
 pub unsafe extern "C" fn sift_cache_retire_context(cx: *mut HostMemCtx) {
-    unsafe { pg_global::call(|eb| sift_rs_r3_cache_retire_context(cx, eb)) };
+    unsafe { pg_global::result(|| sift_rs_r3_cache_retire_context(cx)) };
 }
 pub unsafe extern "C" fn sift_cache_resync_context(cx: *mut HostMemCtx) {
     unsafe { pg_global::call(|eb| sift_rs_r3_cache_resync_context(cx, eb)) };
 }
 pub unsafe extern "C" fn sift_cache_free(ptr: *mut c_void) {
-    unsafe { pg_global::call(|eb| sift_rs_r3_cache_free(ptr.cast(), eb)) };
+    unsafe { pg_global::result(|| sift_rs_r3_cache_free(ptr.cast())) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_total_bytes() -> usize {
@@ -249,9 +243,9 @@ pub unsafe extern "C" fn sift_cache_discard_all() {
 }
 pub(crate) use crate::crt::host::leaf::op_par::init_cache as sift_cache_budget_define_gucs;
 super::host_fns! { unsafe
-    pub(crate) fn sift_r3_host_cache_slab_alloc(track_cx: *mut HostMemCtx, slot_size: usize, out_ptr: &mut *mut u8, err: *mut SiftErrBuf) -> SiftStatus => super::write_out_res(out_ptr, err, pg::sift_crt_pg_alloc_zero(track_cx, slot_size as u64));
-    pub(crate) fn sift_r3_host_cache_create_root(out_cx: &mut *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus => super::write_out_res(out_cx, err, pg::sift_crt_pg_create_cache_root());
-    pub(crate) fn sift_r3_host_cache_call_oldest(kind: *const CCacheKind, out_tick: &mut u64, err: *mut SiftErrBuf) -> SiftStatus => super::write_out_res(out_tick, err, pg::sift_crt_pg_cache_oldest(kind.cast_mut().cast()));
-    pub(crate) fn sift_r3_host_cache_call_evict_one(kind: *const CCacheKind, out_did: &mut bool, err: *mut SiftErrBuf) -> SiftStatus => super::write_out_res(out_did, err, pg::sift_crt_pg_evict_one(kind.cast_mut().cast()).map(|v| v != 0));
-    pub(crate) fn sift_r3_host_cache_call_evict_all(kind: *const CCacheKind, err: &mut SiftErrBuf) -> SiftStatus => super::write_res(err, pg::sift_crt_pg_evict_all(kind.cast_mut().cast()));
+    pub(crate) fn sift_r3_host_cache_slab_alloc(track_cx: *mut HostMemCtx, slot_size: usize) -> Result<*mut u8, SiftError> => pg::sift_crt_pg_alloc_zero(track_cx, slot_size as u64);
+    pub(crate) fn sift_r3_host_cache_create_root() -> Result<*mut HostMemCtx, SiftError> => pg::sift_crt_pg_create_cache_root();
+    pub(crate) fn sift_r3_host_cache_call_oldest(kind: *const CCacheKind) -> Result<u64, SiftError> => pg::sift_crt_pg_cache_oldest(kind.cast_mut().cast());
+    pub(crate) fn sift_r3_host_cache_call_evict_one(kind: *const CCacheKind) -> Result<bool, SiftError> => pg::sift_crt_pg_evict_one(kind.cast_mut().cast()).map(|v| v != 0);
+    pub(crate) fn sift_r3_host_cache_call_evict_all(kind: *const CCacheKind) -> Result<(), SiftError> => pg::sift_crt_pg_evict_all(kind.cast_mut().cast());
 }

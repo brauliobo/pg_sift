@@ -12,7 +12,7 @@ use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 pub use sift_pg_base::abi::engine::{CSortRun, CSortRunCur, CSortRunSet};
-use sift_pg_base::guard::write_error;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_error};
 use sift_pg_base::pg::check_interrupts;
 struct RunWriter {
     set: *mut CSortRunSet,
@@ -40,7 +40,7 @@ fn run_close(r: &mut CSortRun) {
 impl RunWriter {
     fn begin(set: *mut CSortRunSet) -> Result<Self, SiftError> {
         unsafe {
-            let cxt = (*set).cxt;
+            let cxt = (&*set).cxt;
             let file = sift_r3_host_srun_buffile_create(cxt)?;
             let blk_raw = match sift_r3_host_srun_alloc_in(cxt, BLCKSZ) {
                 Ok(p) => p,
@@ -87,7 +87,10 @@ impl RunWriter {
     }
     fn put(&mut self, rec: *const u8) -> Result<(), SiftError> {
         unsafe {
-            let (cxt, recsz) = ((*self.set).cxt, (*self.set).recsz);
+            let (cxt, recsz) = {
+                let set = &*self.set;
+                (set.cxt, set.recsz)
+            };
             if self.used == 0 {
                 if self.run.nblocks == self.capfence {
                     let next_cap = self.capfence * 2;
@@ -99,7 +102,8 @@ impl RunWriter {
                     self.capfence = next_cap;
                     self.run.fence = grown.cast::<u64>();
                 }
-                *self.run.fence.add(self.run.nblocks as usize) = rec_key(rec);
+                let fences = opt_slice_mut(self.run.fence, self.capfence as usize);
+                fences[self.run.nblocks as usize] = rec_key(rec);
                 self.run.nblocks += 1;
             }
             sift_pg_base::guard::copy_opt(rec, self.blk.add(self.used as usize), recsz as usize);
@@ -183,22 +187,21 @@ pub unsafe fn sift_rs_r3_srun_cur_init(
         Err(e) => unsafe { write_error(err, &e) },
     }
 }
-unsafe fn cur_peek(c: *mut CSortRunCur) -> Result<*const c_void, SiftError> {
+unsafe fn cur_peek(c: &mut CSortRunCur) -> Result<*const u8, SiftError> {
     unsafe {
-        let cur = &mut *c;
-        let run = &*cur.run;
-        if cur.pos >= run.n {
+        let run = &*c.run;
+        if c.pos >= run.n {
             return Ok(core::ptr::null());
         }
-        let per = (BLCKSZ as u64) / u64::from(cur.recsz);
-        let b = (cur.pos / per) as i64;
-        if b != cur.blkno {
+        let per = (BLCKSZ as u64) / u64::from(c.recsz);
+        let b = (c.pos / per) as i64;
+        if b != c.blkno {
             sift_r3_host_srun_buffile_seek_block(run.file, b)?;
-            sift_r3_host_srun_buffile_read_exact(run.file, cur.blk, BLCKSZ)?;
-            cur.blkno = b;
+            sift_r3_host_srun_buffile_read_exact(run.file, c.blk, BLCKSZ)?;
+            c.blkno = b;
         }
-        let off = ((cur.pos % per) as usize) * (cur.recsz as usize);
-        Ok(cur.blk.add(off).cast())
+        let off = ((c.pos % per) as usize) * (c.recsz as usize);
+        Ok(c.blk.add(off))
     }
 }
 pub unsafe fn sift_rs_r3_srun_cur_peek(
@@ -206,9 +209,9 @@ pub unsafe fn sift_rs_r3_srun_cur_peek(
     out_rec: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe { cur_peek(c) } {
+    match unsafe { cur_peek(&mut *c) } {
         Ok(rec) => {
-            unsafe { *out_rec = rec };
+            unsafe { *out_rec = rec.cast() };
             SiftStatus::Ok
         }
         Err(e) => unsafe { write_error(err, &e) },
@@ -221,17 +224,17 @@ pub unsafe fn sift_rs_r3_srun_cur_chunk(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res: Result<(), SiftError> = (|| unsafe {
-        let rec = cur_peek(c)?;
+        let cur = &mut *c;
+        let rec = cur_peek(cur)?;
         if rec.is_null() {
             *out_rec = core::ptr::null();
             return Ok(());
         }
-        let cur = &mut *c;
         let (run, per) = (&*cur.run, (BLCKSZ as u64) / u64::from(cur.recsz));
         let n = (per - cur.pos % per).min(run.n - cur.pos) as u32;
         cur.pos += u64::from(n);
         *out_n = n;
-        *out_rec = rec;
+        *out_rec = rec.cast();
         Ok(())
     })();
     match res {
@@ -254,13 +257,15 @@ pub unsafe fn sift_srun_cur_seek(c: *mut CSortRunCur, run: *const CSortRun, lo: 
 }
 fn merge_last(s: *mut CSortRunSet) -> Result<(), SiftError> {
     unsafe {
-        let (cxt, recsz, a_ptr, b_ptr) = {
-            let n = (*s).nruns as usize;
+        let (cxt, recsz, a_ptr, b_ptr, resowner_ptr) = {
+            let set = &mut *s;
+            let n = set.nruns as usize;
             (
-                (*s).cxt,
-                (*s).recsz,
-                (*s).runs.add(n - 2),
-                (*s).runs.add(n - 1),
+                set.cxt,
+                set.recsz,
+                set.runs.add(n - 2),
+                set.runs.add(n - 1),
+                &raw mut set.resowner,
             )
         };
         let mut ca = CSortRunCur {
@@ -276,7 +281,7 @@ fn merge_last(s: *mut CSortRunSet) -> Result<(), SiftError> {
             sift_r3_host_pfree(ca.blk.cast());
             return Err(e);
         }
-        let old_owner = match sift_r3_host_srun_resowner_enter(&raw mut (*s).resowner) {
+        let old_owner = match sift_r3_host_srun_resowner_enter(resowner_ptr) {
             Ok(o) => o,
             Err(e) => {
                 sift_r3_host_pfree(ca.blk.cast());
@@ -291,14 +296,13 @@ fn merge_last(s: *mut CSortRunSet) -> Result<(), SiftError> {
                 let mut ra = cur_peek(&mut ca)?;
                 let mut rb = cur_peek(&mut cb)?;
                 while !ra.is_null() || !rb.is_null() {
-                    let take_a = rb.is_null()
-                        || (!ra.is_null() && rec_key(ra.cast::<u8>()) <= rec_key(rb.cast::<u8>()));
+                    let take_a = rb.is_null() || (!ra.is_null() && rec_key(ra) <= rec_key(rb));
                     let (cur, rec) = if take_a {
                         (&mut ca, &mut ra)
                     } else {
                         (&mut cb, &mut rb)
                     };
-                    w.put((*rec).cast::<u8>())?;
+                    w.put(*rec)?;
                     cur.pos += 1;
                     *rec = cur_peek(cur)?;
                     check_interrupts()?;
@@ -318,7 +322,7 @@ fn merge_last(s: *mut CSortRunSet) -> Result<(), SiftError> {
         run_close(&mut *a_ptr);
         run_close(&mut *b_ptr);
         *a_ptr = out;
-        (*s).nruns -= 1;
+        (&mut *s).nruns -= 1;
         Ok(())
     }
 }
@@ -332,24 +336,27 @@ pub unsafe fn sift_rs_r3_srun_add(
         if n == 0 {
             return SiftStatus::Ok;
         }
-        if (*s).nruns == (*s).capruns {
-            let next_cap = ((*s).capruns * 2).max(8);
-            let grown = match sift_r3_host_srun_repalloc_huge(
-                (*s).cxt.cast(),
-                (*s).runs.cast(),
-                (next_cap as usize) * core::mem::size_of::<CSortRun>(),
-            ) {
-                Ok(p) => p,
-                Err(e) => return write_error(err, &e),
-            };
-            (*s).capruns = next_cap;
-            (*s).runs = grown.cast::<CSortRun>();
-        }
-        let old_owner = match sift_r3_host_srun_resowner_enter(&raw mut (*s).resowner) {
+        let (recsz, resowner_ptr) = {
+            let set = &mut *s;
+            if set.nruns == set.capruns {
+                let next_cap = (set.capruns * 2).max(8);
+                let grown = match sift_r3_host_srun_repalloc_huge(
+                    set.cxt.cast(),
+                    set.runs.cast(),
+                    (next_cap as usize) * core::mem::size_of::<CSortRun>(),
+                ) {
+                    Ok(p) => p,
+                    Err(e) => return write_error(err, &e),
+                };
+                set.capruns = next_cap;
+                set.runs = grown.cast::<CSortRun>();
+            }
+            (set.recsz as usize, &raw mut set.resowner)
+        };
+        let old_owner = match sift_r3_host_srun_resowner_enter(resowner_ptr) {
             Ok(o) => o,
             Err(e) => return write_error(err, &e),
         };
-        let recsz = (*s).recsz as usize;
         let res = (|| -> Result<CSortRun, SiftError> {
             let mut w = RunWriter::begin(s)?;
             if let Err(e) = sift_r3_host_srun_test_phase(false) {
@@ -370,17 +377,25 @@ pub unsafe fn sift_rs_r3_srun_add(
             Ok(r) => r,
             Err(e) => return write_error(err, &e),
         };
-        let idx = (*s).nruns as usize;
-        *(*s).runs.add(idx) = out;
-        (*s).nruns += 1;
+        {
+            let set = &mut *s;
+            let idx = set.nruns as usize;
+            let runs = opt_slice_mut(set.runs, set.capruns as usize);
+            runs[idx] = out;
+            set.nruns += 1;
+        }
         loop {
-            if (*s).nruns < 2 {
-                break;
-            }
-            let nr = (*s).nruns as usize;
-            let older = (*(*s).runs.add(nr - 2)).n;
-            let newer = (*(*s).runs.add(nr - 1)).n;
-            if older > 2 * newer {
+            let should_merge = {
+                let set = &*s;
+                if set.nruns < 2 {
+                    false
+                } else {
+                    let runs = opt_slice(set.runs, set.nruns as usize);
+                    let nr = runs.len();
+                    runs[nr - 2].n <= 2 * runs[nr - 1].n
+                }
+            };
+            if !should_merge {
                 break;
             }
             if let Err(e) = merge_last(s) {
@@ -392,11 +407,12 @@ pub unsafe fn sift_rs_r3_srun_add(
 }
 pub unsafe extern "C" fn sift_srun_reset(s: *mut CSortRunSet) {
     unsafe {
-        let (n, owner) = ((*s).nruns as usize, (*s).resowner);
-        (*s).nruns = 0;
-        (*s).resowner = core::ptr::null_mut();
-        for i in 0..n {
-            run_close(&mut *(*s).runs.add(i));
+        let set = &mut *s;
+        let (n, owner) = (set.nruns as usize, set.resowner);
+        set.nruns = 0;
+        set.resowner = core::ptr::null_mut();
+        for run in opt_slice_mut(set.runs, n) {
+            run_close(run);
         }
         if !owner.is_null() {
             sift_r3_host_srun_resowner_release(owner.cast());
@@ -413,13 +429,15 @@ pub unsafe fn sift_rs_r3_srun_range(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res: Result<(), SiftError> = (|| unsafe {
-        let (nruns, recsz, cxt, runs) = ((*s).nruns as usize, (*s).recsz, (*s).cxt, (*s).runs);
-        for i in 0..nruns {
-            let r_ptr = runs.add(i);
-            let r = &*r_ptr;
+        let set = &*s;
+        let (recsz, cxt) = (set.recsz, set.cxt);
+        let runs = opt_slice(set.runs, set.nruns as usize);
+        let (out_slot, n_slot, cap_slot) = (&mut *out, &mut *n, &mut *cap);
+        for r in runs {
             if r.n == 0 || *r.fence > hi {
                 continue;
             }
+            let r_ptr: *const CSortRun = r;
             let mut c = CSortRunCur {
                 run: core::ptr::null(),
                 recsz: 0,
@@ -435,25 +453,31 @@ pub unsafe fn sift_rs_r3_srun_range(
                     if rec.is_null() {
                         break;
                     }
-                    let k = rec_key(rec.cast::<u8>());
+                    let k = rec_key(rec);
                     if k > hi {
                         break;
                     }
                     if k >= lo {
-                        if *n == *cap {
-                            let next_cap = (*cap * 2).max(16);
+                        if *n_slot == *cap_slot {
+                            let next_cap = (*cap_slot * 2).max(16);
                             let bytes = (next_cap as usize) * (recsz as usize);
-                            let grown = if (*out).is_null() {
+                            let grown = if out_slot.is_null() {
                                 sift_r3_host_srun_alloc_in(cxt, bytes)?
                             } else {
-                                sift_r3_host_srun_repalloc_huge(cxt.cast(), (*out).cast(), bytes)?
+                                sift_r3_host_srun_repalloc_huge(
+                                    cxt.cast(),
+                                    (*out_slot).cast(),
+                                    bytes,
+                                )?
                             };
-                            *cap = next_cap;
-                            *out = grown.cast();
+                            *cap_slot = next_cap;
+                            *out_slot = grown.cast();
                         }
-                        let dst = (*out).cast::<u8>().add((*n as usize) * (recsz as usize));
-                        sift_pg_base::guard::copy_opt(rec.cast::<u8>(), dst, recsz as usize);
-                        *n += 1;
+                        let dst = out_slot
+                            .cast::<u8>()
+                            .add((*n_slot as usize) * (recsz as usize));
+                        sift_pg_base::guard::copy_opt(rec, dst, recsz as usize);
+                        *n_slot += 1;
                     }
                     c.pos += 1;
                 }

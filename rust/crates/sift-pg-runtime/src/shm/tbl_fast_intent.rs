@@ -2,6 +2,7 @@ use crate::abi::consts::{SIFT_ESC_STRIPES, SIFT_FAST_SHARDS, SIFT_LOCK_PART_ESC_
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering, fence};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_table::leaf::lock::CSiftRowLockShmLayout;
 pub use sift_pg_table::types::{
     CEscModes, CFastBitmap, CFastIntent, CFastLayoutView, CFastProc, CPartEscEntry,
@@ -14,23 +15,21 @@ const fn lock_key(part_id: u64) -> u64 {
 }
 #[inline]
 unsafe fn load_loc_relaxed(p: *const RelFileLocator) -> RelFileLocator {
-    unsafe {
-        let a = p.cast::<AtomicU32>();
-        RelFileLocator {
-            spc_oid: (*a).load(Ordering::Relaxed),
-            db_oid: (*a.add(1)).load(Ordering::Relaxed),
-            rel_number: (*a.add(2)).load(Ordering::Relaxed),
-        }
+    let a_ptr: *const AtomicU32 = p.cast();
+    let a = unsafe { opt_slice(a_ptr, 3) };
+    RelFileLocator {
+        spc_oid: a[0].load(Ordering::Relaxed),
+        db_oid: a[1].load(Ordering::Relaxed),
+        rel_number: a[2].load(Ordering::Relaxed),
     }
 }
 #[inline]
 unsafe fn store_loc_relaxed(p: *mut RelFileLocator, loc: RelFileLocator) {
-    unsafe {
-        let a = p.cast::<AtomicU32>();
-        (*a).store(loc.spc_oid, Ordering::Relaxed);
-        (*a.add(1)).store(loc.db_oid, Ordering::Relaxed);
-        (*a.add(2)).store(loc.rel_number, Ordering::Relaxed);
-    }
+    let a_ptr: *const AtomicU32 = p.cast();
+    let a = unsafe { opt_slice(a_ptr, 3) };
+    a[0].store(loc.spc_oid, Ordering::Relaxed);
+    a[1].store(loc.db_oid, Ordering::Relaxed);
+    a[2].store(loc.rel_number, Ordering::Relaxed);
 }
 unsafe fn layout_view(s: *mut CSiftRowLockShmLayout) -> CFastLayoutView {
     let mut v = <CFastLayoutView as sift_pg_base::zero::FromZeros>::new_zeroed();
@@ -47,32 +46,34 @@ unsafe fn stripe_of(loc: *const RelFileLocator, part_id: u64) -> usize {
 fn proc_active(p: &CFastProc) -> bool {
     p.used.iter().any(|u| u.load(Ordering::Relaxed) != 0)
 }
-unsafe fn slot_write(v: &CFastLayoutView, p: *mut CFastProc, j: usize, mode: u32) {
+unsafe fn slot_write(v: &CFastLayoutView, p: &CFastProc, j: usize, mode: u32) {
     unsafe {
-        let i = &(*p).slot[j];
-        let used = &(*p).used[j / 64];
+        let i = &p.slot[j];
+        let used = &p.used[j / 64];
         let pn = v.my_procno as usize;
         let shard = pn % SIFT_FAST_SHARDS;
         let batch = pn / (64 * SIFT_FAST_SHARDS);
-        let active = &(*v.active.add(batch * SIFT_FAST_SHARDS + shard)).bits;
+        let active =
+            &opt_slice(v.active, v.active_words as usize)[batch * SIFT_FAST_SHARDS + shard].bits;
         let bit = 1u64 << (j % 64);
         let proc_bit = 1u64 << ((pn / SIFT_FAST_SHARDS) % 64);
         let before = i.mode.load(Ordering::Relaxed);
         let loc = load_loc_relaxed(&i.locator);
         let pid = i.part_id.load(Ordering::Relaxed);
         let st = stripe_of(&loc, pid);
+        let fast_stripe = &opt_slice(v.fast_active[shard], SIFT_ESC_STRIPES)[st];
         if before == 0 && mode != 0 {
-            if !proc_active(&*(p)) {
+            if !proc_active(p) {
                 active.fetch_or(proc_bit, Ordering::AcqRel);
             }
-            (*v.fast_active[shard].add(st)).fetch_add(1, Ordering::AcqRel);
+            fast_stripe.fetch_add(1, Ordering::AcqRel);
             used.store(used.load(Ordering::Relaxed) | bit, Ordering::Relaxed);
         }
         i.mode.store(mode, Ordering::SeqCst);
         if before != 0 && mode == 0 {
             used.store(used.load(Ordering::Relaxed) & !bit, Ordering::Relaxed);
-            (*v.fast_active[shard].add(st)).fetch_sub(1, Ordering::AcqRel);
-            if !proc_active(&*(p)) {
+            fast_stripe.fetch_sub(1, Ordering::AcqRel);
+            if !proc_active(p) {
                 active.fetch_and(!proc_bit, Ordering::AcqRel);
             }
         }
@@ -100,15 +101,14 @@ pub unsafe fn sift_fast_intent_init(s: *mut CSiftRowLockShmLayout) {
     unsafe {
         let v = layout_view(s);
         for sh in 0..SIFT_FAST_SHARDS {
-            for st in 0..SIFT_ESC_STRIPES {
-                (*v.fast_active[sh].add(st)).store(0, Ordering::Relaxed);
+            for atom in opt_slice(v.fast_active[sh], SIFT_ESC_STRIPES) {
+                atom.store(0, Ordering::Relaxed);
             }
         }
-        for w in 0..(v.active_words as usize) {
-            (*v.active.add(w)).bits.store(0, Ordering::Relaxed);
+        for bm in opt_slice(v.active, v.active_words as usize) {
+            bm.bits.store(0, Ordering::Relaxed);
         }
-        for pn in 0..(v.nprocs as usize) {
-            let p = &*v.procs.add(pn);
+        for p in opt_slice(v.procs, v.nprocs as usize) {
             for u in &p.used {
                 u.store(0, Ordering::Relaxed);
             }
@@ -130,31 +130,33 @@ pub(crate) unsafe fn sift_rs_fast_intent_set(
 ) -> i32 {
     unsafe {
         let v = layout_view(s);
-        let p = mine_proc(&v);
-        if p.is_null() {
+        let Some(p) = mine_proc(&v).as_mut() else {
             return -1;
-        }
+        };
         if slot < 0 {
-            slot = free_slot(&*(p));
+            slot = free_slot(p);
             if slot < 0 {
                 return -1;
             }
         }
         let su = slot as usize;
-        let i = &mut (*p).slot[su];
-        let before = i.mode.load(Ordering::Relaxed);
-        if before == 0 {
-            i.seq.fetch_add(1, Ordering::AcqRel);
-            store_loc_relaxed(&mut i.locator, *loc);
-            i.part_id.store(part_id, Ordering::Relaxed);
-            i.xid.store(top_xid, Ordering::Relaxed);
-            i.seq.fetch_add(1, Ordering::AcqRel);
-        }
+        let before = {
+            let i = &mut p.slot[su];
+            let before = i.mode.load(Ordering::Relaxed);
+            if before == 0 {
+                i.seq.fetch_add(1, Ordering::AcqRel);
+                store_loc_relaxed(&mut i.locator, *loc);
+                i.part_id.store(part_id, Ordering::Relaxed);
+                i.xid.store(top_xid, Ordering::Relaxed);
+                i.seq.fetch_add(1, Ordering::AcqRel);
+            }
+            before
+        };
         slot_write(&v, p, su, mode + 1);
         let st = stripe_of(loc, part_id);
-        if (*v.esc_coarse_active[st]).load(Ordering::Relaxed) == 0 {
+        if (&*v.esc_coarse_active[st]).load(Ordering::Relaxed) == 0 {
             fence(Ordering::Acquire);
-            if (*v.prepared_epoch).load(Ordering::Relaxed) == epoch {
+            if (&*v.prepared_epoch).load(Ordering::Relaxed) == epoch {
                 return slot;
             }
         }
@@ -165,8 +167,10 @@ pub(crate) unsafe fn sift_rs_fast_intent_set(
 pub unsafe fn sift_fast_intent_restore(s: *mut CSiftRowLockShmLayout, slot: i32, mode: i32) {
     unsafe {
         let v = layout_view(s);
-        let p = mine_proc(&v);
-        if !p.is_null() && slot >= 0 && (slot as usize) < FAST_PER_PROC {
+        if let Some(p) = mine_proc(&v).as_ref()
+            && slot >= 0
+            && (slot as usize) < FAST_PER_PROC
+        {
             let m = if mode < 0 { 0 } else { (mode as u32) + 1 };
             slot_write(&v, p, slot as usize, m);
         }
@@ -175,12 +179,11 @@ pub unsafe fn sift_fast_intent_restore(s: *mut CSiftRowLockShmLayout, slot: i32,
 pub unsafe fn sift_fast_intent_release_all(s: *mut CSiftRowLockShmLayout) {
     unsafe {
         let v = layout_view(s);
-        let p = mine_proc(&v);
-        if p.is_null() {
+        let Some(p) = mine_proc(&v).as_ref() else {
             return;
-        }
+        };
         for w in 0..FAST_WORDS {
-            let mut used = (*p).used[w].load(Ordering::Relaxed);
+            let mut used = p.used[w].load(Ordering::Relaxed);
             while used != 0 {
                 let bit = used.trailing_zeros() as usize;
                 slot_write(&v, p, w * 64 + bit, 0);
@@ -245,7 +248,7 @@ pub unsafe fn sift_fast_intent_conflict(
         fence(Ordering::SeqCst);
         let mut any = 0u32;
         for sh in 0..SIFT_FAST_SHARDS {
-            any |= (*v.fast_active[sh].add(st)).load(Ordering::Relaxed);
+            any |= opt_slice(v.fast_active[sh], SIFT_ESC_STRIPES)[st].load(Ordering::Relaxed);
         }
         if any == 0 {
             return 0;
@@ -253,14 +256,15 @@ pub unsafe fn sift_fast_intent_conflict(
         fence(Ordering::SeqCst);
         let target_loc = *loc;
         let target_lk = lock_key(part_id);
-        for w in 0..(v.active_words as usize) {
+        let active_s = opt_slice(v.active, v.active_words as usize);
+        let procs_s = opt_slice(v.procs, v.nprocs as usize);
+        for (w, bm) in active_s.iter().enumerate() {
             let base = (w / SIFT_FAST_SHARDS) * 64 * SIFT_FAST_SHARDS + (w % SIFT_FAST_SHARDS);
-            let mut used_procs = (*v.active.add(w)).bits.load(Ordering::Relaxed);
+            let mut used_procs = bm.bits.load(Ordering::Relaxed);
             while used_procs != 0 {
                 let pbit = used_procs.trailing_zeros() as usize;
                 let procno = base + pbit * SIFT_FAST_SHARDS;
-                if procno < v.nprocs as usize {
-                    let p = &*v.procs.add(procno);
+                if let Some(p) = procs_s.get(procno) {
                     for fw in 0..FAST_WORDS {
                         let mut u = p.used[fw].load(Ordering::Relaxed);
                         while u != 0 {
@@ -298,8 +302,7 @@ unsafe fn holder_in_the_way(
         let target_loc = *loc;
         sift_shm_host_lwlock_acq(v.esc_lock[si].cast(), false);
         let n = (*v.esc_n[si] as usize).min(cap);
-        for i in 0..n {
-            let e = &*v.esc_entries[si].add(i);
+        for e in opt_slice(v.esc_entries[si], n) {
             if e.part_id == part_id
                 && e.locator == target_loc
                 && sift_fi_host_coarse_conflicts(want, u32::from(e.mode))
@@ -344,8 +347,8 @@ pub unsafe fn sift_esc_dir_reap(s: *mut CSiftRowLockShmLayout, si: u32) {
         sift_shm_host_lwlock_acq(v.esc_lock[siu].cast(), false);
         let n = (*v.esc_n[siu] as usize).min(cap);
         xids.reserve(n);
-        for i in 0..n {
-            xids.push((*v.esc_entries[siu].add(i)).top_xid);
+        for e in opt_slice(v.esc_entries[siu], n) {
+            xids.push(e.top_xid);
         }
         sift_shm_host_lwlock_rel(v.esc_lock[siu].cast());
         let dead: Vec<u32> = xids
@@ -356,13 +359,12 @@ pub unsafe fn sift_esc_dir_reap(s: *mut CSiftRowLockShmLayout, si: u32) {
             return;
         }
         sift_shm_host_lwlock_acq(v.esc_lock[siu].cast(), true);
-        let count = v.esc_n[siu];
-        let entries = v.esc_entries[siu];
-        for i in (0..(*count as usize)).rev() {
-            let xid = (*entries.add(i)).top_xid;
-            if dead.contains(&xid) {
+        let count = &mut *v.esc_n[siu];
+        let entries = opt_slice_mut(v.esc_entries[siu], cap);
+        for i in (0..(*count as usize).min(cap)).rev() {
+            if dead.contains(&entries[i].top_xid) {
                 *count -= 1;
-                *entries.add(i) = *entries.add(*count as usize);
+                entries[i] = entries[*count as usize];
             }
         }
         sift_shm_host_lwlock_rel(v.esc_lock[siu].cast());
@@ -378,20 +380,21 @@ pub unsafe fn sift_esc_dir_drop(
     }
     unsafe {
         let v = layout_view(s);
+        let cap = v.esc_buckets as usize;
         let target = if loc.is_null() { None } else { Some(*loc) };
         for si in 0..SIFT_ESC_STRIPES {
             sift_shm_host_lwlock_acq(v.esc_lock[si].cast(), true);
-            let count = v.esc_n[si];
-            let entries = v.esc_entries[si];
-            for i in (0..(*count as usize)).rev() {
-                let e = &*entries.add(i);
+            let count = &mut *v.esc_n[si];
+            let entries = opt_slice_mut(v.esc_entries[si], cap);
+            for i in (0..(*count as usize).min(cap)).rev() {
+                let e = &entries[i];
                 let hit = match target {
                     Some(l) => e.locator == l,
                     None => e.locator.db_oid == db,
                 };
                 if hit {
                     *count -= 1;
-                    *entries.add(i) = *entries.add(*count as usize);
+                    entries[i] = entries[*count as usize];
                 }
             }
             sift_shm_host_lwlock_rel(v.esc_lock[si].cast());

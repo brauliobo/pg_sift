@@ -107,6 +107,45 @@ mod x86 {
     use super::{SIFT_SHRED_OVERFLOW, SIFT_SHRED_VALUE, SiftShredKernels};
     use core::arch::x86_64::*;
     use core::ptr;
+    use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+    #[inline(always)]
+    fn minmax_finish<T: Copy + PartialOrd>(
+        (state, val, start): (&[u8], &[T], usize),
+        (tmn, tmx): ([T; 4], [T; 4]),
+        (mut lo, mut hi): (T, T),
+        mut found: bool,
+        (min_out, max_out): (&mut T, &mut T),
+    ) -> bool {
+        for k in 0..4 {
+            if tmn[k] < lo {
+                lo = tmn[k];
+            }
+            if tmx[k] > hi {
+                hi = tmx[k];
+            }
+        }
+        for (&st, &v) in state
+            .get(start..)
+            .unwrap_or(&[])
+            .iter()
+            .zip(val.get(start..).unwrap_or(&[]))
+        {
+            if st == SIFT_SHRED_VALUE {
+                if v < lo {
+                    lo = v;
+                }
+                if v > hi {
+                    hi = v;
+                }
+                found = true;
+            }
+        }
+        if found {
+            *min_out = lo;
+            *max_out = hi;
+        }
+        found
+    }
     #[inline(always)]
     const fn lowbits(rem: u32) -> u64 {
         if rem >= 64 {
@@ -133,14 +172,14 @@ mod x86 {
                 c3 += _popcnt32(_mm256_movemask_epi8(_mm256_cmpeq_epi8(v, s3))) as u32;
                 i += 32;
             }
-            for idx in i..n {
-                let b = *state.add(idx as usize);
+            let state_s = opt_slice(state, n as usize);
+            for &b in state_s.get(i as usize..).unwrap_or(&[]) {
                 c0 += u32::from(b == 0);
                 c1 += u32::from(b == 1);
                 c2 += u32::from(b == 2);
                 c3 += u32::from(b == 3);
             }
-            sift_pg_base::guard::opt_slice_mut(counts, 4).copy_from_slice(&[c0, c1, c2, c3]);
+            opt_slice_mut(counts, 4).copy_from_slice(&[c0, c1, c2, c3]);
         }
     }
     #[inline(never)]
@@ -149,6 +188,9 @@ mod x86 {
         unsafe {
             let s2 = _mm256_set1_epi8(SIFT_SHRED_VALUE as i8);
             let s3 = _mm256_set1_epi8(SIFT_SHRED_OVERFLOW as i8);
+            let nw_total = (n as usize).div_ceil(64);
+            let nulls_s = opt_slice_mut(nulls, nw_total);
+            let ovf_s = opt_slice_mut(ovf, nw_total);
             let mut i = 0u32;
             while i + 64 <= n {
                 let a = _mm256_loadu_si256(state.add(i as usize).cast());
@@ -157,19 +199,21 @@ mod x86 {
                     | (u64::from(_mm256_movemask_epi8(_mm256_cmpeq_epi8(b, s2)) as u32) << 32);
                 let ov = u64::from(_mm256_movemask_epi8(_mm256_cmpeq_epi8(a, s3)) as u32)
                     | (u64::from(_mm256_movemask_epi8(_mm256_cmpeq_epi8(b, s3)) as u32) << 32);
-                *nulls.add((i / 64) as usize) = !val;
-                *ovf.add((i / 64) as usize) = ov;
+                let w = (i / 64) as usize;
+                nulls_s[w] = !val;
+                ovf_s[w] = ov;
                 i += 64;
             }
             if i < n {
                 let (mut nw, mut ow) = (0u64, 0u64);
-                for j in 0..(n - i) {
-                    let b = *state.add((i + j) as usize);
+                let state_s = opt_slice(state, n as usize);
+                for (j, &b) in state_s.get(i as usize..).unwrap_or(&[]).iter().enumerate() {
                     nw |= u64::from(b != SIFT_SHRED_VALUE) << j;
                     ow |= u64::from(b == SIFT_SHRED_OVERFLOW) << j;
                 }
-                *nulls.add((i / 64) as usize) = nw;
-                *ovf.add((i / 64) as usize) = ow;
+                let w = (i / 64) as usize;
+                nulls_s[w] = nw;
+                ovf_s[w] = ow;
             }
         }
     }
@@ -210,29 +254,22 @@ mod x86 {
                 any = _mm256_or_si256(any, m);
                 i += 4;
             }
-            let mut found = _mm256_testz_si256(any, any) == 0;
+            let found = _mm256_testz_si256(any, any) == 0;
             let (mut tmn, mut tmx) = ([0i64; 4], [0i64; 4]);
             _mm256_storeu_si256(tmn.as_mut_ptr().cast(), mn);
             _mm256_storeu_si256(tmx.as_mut_ptr().cast(), mx);
-            let mut lo = i64::MAX;
-            let mut hi = i64::MIN;
-            for k in 0..4 {
-                lo = lo.min(tmn[k]);
-                hi = hi.max(tmx[k]);
-            }
-            for idx in i..n {
-                if *state.add(idx as usize) == SIFT_SHRED_VALUE {
-                    let v = *val.add(idx as usize);
-                    lo = lo.min(v);
-                    hi = hi.max(v);
-                    found = true;
-                }
-            }
-            if found {
-                *min = lo;
-                *max = hi;
-            }
-            found
+            let slice = (
+                opt_slice(state, n as usize),
+                opt_slice(val, n as usize),
+                i as usize,
+            );
+            minmax_finish(
+                slice,
+                (tmn, tmx),
+                (i64::MAX, i64::MIN),
+                found,
+                (&mut *min, &mut *max),
+            )
         }
     }
     #[inline(never)]
@@ -260,37 +297,17 @@ mod x86 {
                 any = _mm256_or_si256(any, m);
                 i += 4;
             }
-            let mut found = _mm256_testz_si256(any, any) == 0;
+            let found = _mm256_testz_si256(any, any) == 0;
             let (mut tmn, mut tmx) = ([0.0f64; 4], [0.0f64; 4]);
             _mm256_storeu_pd(tmn.as_mut_ptr(), mn);
             _mm256_storeu_pd(tmx.as_mut_ptr(), mx);
-            let mut lo = f64::INFINITY;
-            let mut hi = f64::NEG_INFINITY;
-            for k in 0..4 {
-                if tmn[k] < lo {
-                    lo = tmn[k];
-                }
-                if tmx[k] > hi {
-                    hi = tmx[k];
-                }
-            }
-            for idx in i..n {
-                if *state.add(idx as usize) == SIFT_SHRED_VALUE {
-                    let v = *val.add(idx as usize);
-                    if v < lo {
-                        lo = v;
-                    }
-                    if v > hi {
-                        hi = v;
-                    }
-                    found = true;
-                }
-            }
-            if found {
-                *min = lo;
-                *max = hi;
-            }
-            found
+            let slice = (
+                opt_slice(state, n as usize),
+                opt_slice(val, n as usize),
+                i as usize,
+            );
+            let bounds = (f64::INFINITY, f64::NEG_INFINITY);
+            minmax_finish(slice, (tmn, tmx), bounds, found, (&mut *min, &mut *max))
         }
     }
     #[inline(never)]
@@ -327,11 +344,15 @@ mod x86 {
         unsafe {
             let s2 = _mm512_set1_epi8(SIFT_SHRED_VALUE as i8);
             let s3 = _mm512_set1_epi8(SIFT_SHRED_OVERFLOW as i8);
+            let nw_total = (n as usize).div_ceil(64);
+            let nulls_s = opt_slice_mut(nulls, nw_total);
+            let ovf_s = opt_slice_mut(ovf, nw_total);
             for i in (0..n).step_by(64) {
                 let valid = lowbits(n - i);
                 let v = _mm512_maskz_loadu_epi8(valid, state.add(i as usize).cast());
-                *nulls.add((i / 64) as usize) = valid & !_mm512_cmpeq_epi8_mask(v, s2);
-                *ovf.add((i / 64) as usize) = _mm512_mask_cmpeq_epi8_mask(valid, v, s3);
+                let w = (i / 64) as usize;
+                nulls_s[w] = valid & !_mm512_cmpeq_epi8_mask(v, s2);
+                ovf_s[w] = _mm512_mask_cmpeq_epi8_mask(valid, v, s3);
             }
         }
     }
@@ -456,8 +477,9 @@ mod neon {
                 c[2] += u32::from(vaddlvq_u8(a2));
                 c[3] += u32::from(vaddlvq_u8(a3));
             }
-            for idx in i..n {
-                c[usize::from(*state.add(idx as usize) & 3)] += 1;
+            let state_s = sift_pg_base::guard::opt_slice(state, n as usize);
+            for &b in state_s.get(i as usize..).unwrap_or(&[]) {
+                c[usize::from(b & 3)] += 1;
             }
             if !counts.is_null() {
                 sift_pg_base::guard::write_slice(counts, &c);

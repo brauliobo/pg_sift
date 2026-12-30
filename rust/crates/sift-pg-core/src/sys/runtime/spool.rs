@@ -144,23 +144,51 @@ unsafe fn shared_write(sp: &mut CSiftSpool, data: *const u8, len: usize) -> usiz
 fn raise_pair(st: SiftStatus, eb: &SiftErrBuf) -> ! {
     unsafe { sift_util_raise(ptr::null_mut(), st, eb) };
 }
-fn raise_on_err(f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
-    if let Err(e) = f() {
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe { sift_pg_base::guard::write_error(&mut eb, &e) };
-        drop(e);
-        raise_pair(st, &eb);
+fn raise_if_err<T>(res: Result<T, sift_host::SiftError>) -> T {
+    match res {
+        Ok(v) => v,
+        Err(e) => {
+            let mut eb = SiftErrBuf::default();
+            let st = unsafe { sift_pg_base::guard::write_error(&mut eb, &e) };
+            drop(e);
+            raise_pair(st, &eb);
+        }
     }
 }
+fn raise_on_err(f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
+    raise_if_err(f());
+}
+fn spool_alloc_or_raise(
+    mcxt: *mut sift_abi::HostMemCtx,
+    buf: *mut u8,
+    bytes: usize,
+    zero: bool,
+) -> *mut u8 {
+    let mut eb = SiftErrBuf::default();
+    let raw = unsafe {
+        if !buf.is_null() {
+            sift_host_realloc(buf.cast(), ptr::null_mut(), bytes, &mut eb)
+        } else {
+            sift_host_alloc(mcxt, ptr::null_mut(), bytes, 0, zero, &mut eb)
+        }
+    };
+    if raw.is_null() {
+        let st = SiftStatus::from_u32(eb.status);
+        raise_pair(if st.is_ok() { SiftStatus::ErrOom } else { st }, &eb);
+    }
+    raw
+}
 pub unsafe fn spool_rewind_try(sp: *mut CSiftSpool) -> Result<(), sift_host::SiftError> {
-    let sp = unsafe { &mut *sp.cast::<CSiftSpool>() };
-    sp.pos = 0;
-    sp.block = sp.sref.first;
-    if !sp.file.is_null() {
-        sift_pg_base::guard::call_host(|eb| unsafe {
-            sift_host_buffile_seek(sp.file, 0, 0, SEEK_SET, eb)
-        })
-        .map_err(|_| sift_host::SiftError::invariant("sift: could not rewind a spool"))?;
+    unsafe {
+        let sp = &mut *sp.cast::<CSiftSpool>();
+        sp.pos = 0;
+        sp.block = sp.sref.first;
+        if !sp.file.is_null() {
+            sift_pg_base::guard::call_host(|eb| {
+                sift_host_buffile_seek(sp.file, 0, 0, SEEK_SET, eb)
+            })
+            .map_err(|_| sift_host::SiftError::invariant("sift: could not rewind a spool"))?;
+        }
     }
     Ok(())
 }
@@ -249,10 +277,10 @@ pub fn sift_spool_resident(sref: CSiftSpoolRef) -> usize {
     spool_resident_bytes(sref.mem)
 }
 pub unsafe fn sift_spool_limit_resident(sp: *mut CSiftSpool, bytes: usize) {
-    unsafe { (*sp.cast::<CSiftSpool>()).resident_blocks = spool_limit_resident_blocks(bytes) };
+    unsafe { (&mut *sp).resident_blocks = spool_limit_resident_blocks(bytes) };
 }
 pub unsafe extern "C" fn sift_spool_len(sp: *const SiftSpool) -> u64 {
-    unsafe { (*sp.cast::<CSiftSpool>()).sref.len }
+    unsafe { (&*sp.cast::<CSiftSpool>()).sref.len }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_temp_bytes(sp: *const SiftSpool) -> u64 {
@@ -263,27 +291,19 @@ pub unsafe extern "C" fn sift_spool_temp_bytes(sp: *const SiftSpool) -> u64 {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_spilled(sp: *const SiftSpool) -> bool {
-    unsafe { !(*sp.cast::<CSiftSpool>()).file.is_null() }
+    unsafe { !(&*sp.cast::<CSiftSpool>()).file.is_null() }
 }
 pub unsafe extern "C" fn sift_spool_budget(budget: usize) -> *mut SiftSpool {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        let raw = sift_host_alloc(
+        let raw = spool_alloc_or_raise(
             ptr::null_mut(),
             ptr::null_mut(),
             core::mem::size_of::<CSiftSpool>(),
-            0,
             true,
-            &mut eb,
         );
-        if raw.is_null() {
-            let st = SiftStatus::from_u32(eb.status);
-            let eff = if st.is_ok() { SiftStatus::ErrOom } else { st };
-            raise_pair(eff, &eb);
-        }
-        let sp = raw.cast::<CSiftSpool>();
-        (*sp).mcxt = sift_util_current_mcxt();
-        (*sp).max = budget.min(MAX_ALLOC_SIZE);
+        let sp = &mut *raw.cast::<CSiftSpool>();
+        sp.mcxt = sift_util_current_mcxt();
+        sp.max = budget.min(MAX_ALLOC_SIZE);
         raw.cast()
     }
 }
@@ -294,8 +314,8 @@ pub unsafe extern "C" fn sift_spool_begin() -> *mut c_void {
 }
 pub unsafe extern "C" fn sift_spool_pool(pool: *mut CSiftSpoolPool) -> *mut SiftSpool {
     unsafe {
-        let raw = sift_spool_budget((*pool).budget);
-        (*raw.cast::<CSiftSpool>()).pool = pool;
+        let raw = sift_spool_budget((&*pool).budget);
+        (&mut *raw.cast::<CSiftSpool>()).pool = pool;
         raw
     }
 }
@@ -306,28 +326,16 @@ pub unsafe extern "C" fn sift_spool_shared(
 ) -> *mut SiftSpool {
     unsafe {
         let raw = sift_spool_budget(0);
-        let sp = raw.cast::<CSiftSpool>();
-        (*sp).arena = arena.cast();
-        (*sp).resident_blocks = usize::MAX;
-        (*sp).fs = fs;
-        (*sp).owned = true;
+        let sp = &mut *raw.cast::<CSiftSpool>();
+        sp.arena = arena.cast();
+        sp.resident_blocks = usize::MAX;
+        sp.fs = fs;
+        sp.owned = true;
         if !name.is_null() {
             let bytes = CStr::from_ptr(name).to_bytes_with_nul();
-            let mut eb = SiftErrBuf::default();
-            let dup = sift_host_alloc(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                bytes.len(),
-                0,
-                false,
-                &mut eb,
-            );
-            if dup.is_null() {
-                let st = SiftStatus::from_u32(eb.status);
-                raise_pair(if st.is_ok() { SiftStatus::ErrOom } else { st }, &eb);
-            }
+            let dup = spool_alloc_or_raise(ptr::null_mut(), ptr::null_mut(), bytes.len(), false);
             sift_pg_base::guard::write_slice(dup.cast::<u8>(), bytes.as_ref());
-            (*sp).name = dup.cast::<c_char>();
+            sp.name = dup.cast::<c_char>();
         }
         raw
     }
@@ -340,34 +348,32 @@ pub unsafe extern "C" fn sift_spool_open(
 ) -> *mut SiftSpool {
     unsafe {
         let raw = sift_spool_budget(0);
-        let sp = raw.cast::<CSiftSpool>();
-        (*sp).arena = arena.cast();
-        (*sp).sref = sref;
-        (*sp).block = sref.first;
+        let sp = &mut *raw.cast::<CSiftSpool>();
+        sp.arena = arena.cast();
+        sp.sref = sref;
+        sp.block = sref.first;
         if sref.mem < sref.len {
-            let mut eb = SiftErrBuf::default();
             let mut f: *mut HostBufFile = ptr::null_mut();
-            let st = sift_util_buffile_open(fs, name, &mut f, &mut eb);
-            if !st.is_ok() {
-                raise_pair(st, &eb);
-            }
-            (*sp).file = f;
+            raise_if_err(sift_pg_base::guard::call_host(|eb| {
+                sift_util_buffile_open(fs, name, &mut f, eb)
+            }));
+            sp.file = f;
         }
         raw
     }
 }
 pub unsafe fn sift_spool_export(sp: *mut sift_abi::handles::SiftAggSpec) -> CSiftSpoolRef {
-    let sp_t = sp.cast::<CSiftSpool>();
     unsafe {
-        let sref = (*sp_t).sref;
-        if !(*sp_t).file.is_null() {
-            let mut eb = SiftErrBuf::default();
-            let st = sift_util_buffile_export((*sp_t).file, &mut eb);
-            if !st.is_ok() {
-                raise_pair(st, &eb);
-            }
+        let (sref, file) = {
+            let sp_ref = &mut *sp.cast::<CSiftSpool>();
+            sp_ref.owned = false;
+            (sp_ref.sref, sp_ref.file)
+        };
+        if !file.is_null() {
+            raise_if_err(sift_pg_base::guard::call_host(|eb| {
+                sift_util_buffile_export(file, eb)
+            }));
         }
-        (*sp_t).owned = false;
         sift_spool_close(sp.cast());
         sref
     }
@@ -380,11 +386,9 @@ pub unsafe extern "C" fn sift_spool_delete(
 ) {
     unsafe {
         if sref.mem < sref.len {
-            let mut eb = SiftErrBuf::default();
-            let st = sift_util_buffile_delete(fs, name, &mut eb);
-            if !st.is_ok() {
-                raise_pair(st, &eb);
-            }
+            raise_if_err(sift_pg_base::guard::call_host(|eb| {
+                sift_util_buffile_delete(fs, name, eb)
+            }));
         }
         if sref.first != 0 {
             arena_release(arena.cast(), sref.first);
@@ -420,19 +424,10 @@ pub unsafe extern "C" fn sift_spool_write(sp: *mut SiftSpool, data: *const u8, l
                 );
                 mem = plan.to_mem;
                 if plan.grow_cap > 0 {
-                    let mut eb = SiftErrBuf::default();
-                    let grown = if !sp.buf.is_null() {
-                        sift_host_realloc(sp.buf.cast(), ptr::null_mut(), plan.grow_cap, &mut eb)
-                    } else {
-                        sift_host_alloc(sp.mcxt, ptr::null_mut(), plan.grow_cap, 0, false, &mut eb)
-                    };
-                    if grown.is_null() {
-                        let st = SiftStatus::from_u32(eb.status);
-                        raise_pair(if st.is_ok() { SiftStatus::ErrOom } else { st }, &eb);
-                    }
+                    let grown = spool_alloc_or_raise(sp.mcxt, sp.buf, plan.grow_cap, false);
                     sp.buf = grown.cast::<u8>();
                     if !sp.pool.is_null() {
-                        (*sp.pool).used += plan.pool_delta;
+                        (&mut *sp.pool).used += plan.pool_delta;
                     }
                     sp.cap = plan.grow_cap;
                 }
@@ -443,19 +438,16 @@ pub unsafe extern "C" fn sift_spool_write(sp: *mut SiftSpool, data: *const u8, l
             }
         }
         if mem < len {
-            let mut eb = SiftErrBuf::default();
             if sp.file.is_null() {
                 let mut f: *mut HostBufFile = ptr::null_mut();
-                let st = sift_util_buffile_create(sp.mcxt, sp.fs, sp.name, &mut f, &mut eb);
-                if !st.is_ok() {
-                    raise_pair(st, &eb);
-                }
+                raise_if_err(sift_pg_base::guard::call_host(|eb| {
+                    sift_util_buffile_create(sp.mcxt, sp.fs, sp.name, &mut f, eb)
+                }));
                 sp.file = f;
             }
-            let st = sift_host_buffile_write(sp.file, src.add(mem), len - mem, &mut eb);
-            if !st.is_ok() {
-                raise_pair(st, &eb);
-            }
+            raise_if_err(sift_pg_base::guard::call_host(|eb| {
+                sift_host_buffile_write(sp.file, src.add(mem), len - mem, eb)
+            }));
         }
         sp.sref.len += len as u64;
     }
@@ -477,15 +469,14 @@ pub unsafe fn sift_spool_seek(sp: *mut CSiftSpool, pos: u64) {
             }
             SeekAction::Noop => {}
             SeekAction::FileSeek(off) => {
-                let mut eb = SiftErrBuf::default();
-                let st = sift_host_buffile_seek(s.file, 0, off as i64, SEEK_SET, &mut eb);
-                if !st.is_ok() {
-                    raise_on_err(|| {
-                        Err(sift_host::SiftError::invariant(
-                            "sift: could not seek spool bytes",
-                        ))
-                    });
-                }
+                raise_if_err(
+                    sift_pg_base::guard::call_host(|eb| {
+                        sift_host_buffile_seek(s.file, 0, off as i64, SEEK_SET, eb)
+                    })
+                    .map_err(|_| {
+                        sift_host::SiftError::invariant("sift: could not seek spool bytes")
+                    }),
+                );
                 s.block = 0;
                 s.pos = pos;
             }
@@ -502,22 +493,34 @@ pub unsafe fn sift_spool_seek(sp: *mut CSiftSpool, pos: u64) {
     }
 }
 pub unsafe extern "C" fn sift_spool_close(sp: *mut SiftSpool) {
-    let sp_t = sp.cast::<CSiftSpool>();
     unsafe {
-        if (*sp_t).owned && (*sp_t).sref.first != 0 {
-            arena_release((*sp_t).arena, (*sp_t).sref.first);
+        let (owned, first, arena, file, buf, pool, cap, name) = {
+            let s = &*sp.cast::<CSiftSpool>();
+            (
+                s.owned,
+                s.sref.first,
+                s.arena,
+                s.file,
+                s.buf,
+                s.pool,
+                s.cap,
+                s.name,
+            )
+        };
+        if owned && first != 0 {
+            arena_release(arena, first);
         }
-        if !(*sp_t).file.is_null() {
-            sift_host_buffile_close((*sp_t).file);
+        if !file.is_null() {
+            sift_host_buffile_close(file);
         }
-        if !(*sp_t).buf.is_null() {
-            if !(*sp_t).pool.is_null() {
-                (*(*sp_t).pool).used -= (*sp_t).cap;
+        if !buf.is_null() {
+            if !pool.is_null() {
+                (&mut *pool).used -= cap;
             }
-            sift_host_free((*sp_t).buf);
+            sift_host_free(buf);
         }
-        if !(*sp_t).name.is_null() {
-            sift_host_free((*sp_t).name);
+        if !name.is_null() {
+            sift_host_free(name);
         }
         sift_host_free(sp);
     }

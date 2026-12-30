@@ -150,8 +150,8 @@ impl OpsRegistry {
     }
     fn refresh_any_am(&mut self) {
         self.any_am = false;
-        for i in 0..self.len {
-            if unsafe { (*self.ops[i]).any_am } {
+        for &p in &self.ops[..self.len] {
+            if unsafe { &*p }.any_am {
                 self.any_am = true;
                 return;
             }
@@ -199,7 +199,7 @@ pub(crate) unsafe fn sift_rs_store_ops_register(ops: *const CStoreOps) -> Result
             let idx = reg.len;
             reg.ops[idx] = ops;
             reg.len += 1;
-            if (*ops).any_am {
+            if (&*ops).any_am {
                 reg.any_am = true;
             }
             false
@@ -272,7 +272,7 @@ pub(crate) unsafe fn sift_rs_store_ops_for_oid(
             (reg.ops, reg.len)
         });
         for &p in &snapshot[..len] {
-            let Some(owns_fn) = (*p).owns_rel else {
+            let Some(owns_fn) = (&*p).owns_rel else {
                 continue;
             };
             if sift_store_host_call_owns_rel(owns_fn, relid, is_table)? {

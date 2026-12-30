@@ -52,9 +52,9 @@ pub struct SiftSbbfOps {
     ) -> u64,
 }
 #[inline(always)]
-unsafe fn sbbf_block_ptr(blocks: *mut c_void, hash: u64, nb: u32) -> *mut u8 {
+unsafe fn sbbf_block_ptr(blocks: *mut u8, hash: u64, nb: u32) -> *mut u8 {
     let off = (block_of(hash, nb) as usize) * SBBF_BLOCK_BYTES;
-    unsafe { blocks.cast::<u8>().add(off) }
+    unsafe { blocks.add(off) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_hash_i64(v: i64) -> u64 {
@@ -73,7 +73,7 @@ pub unsafe extern "C" fn sift_sbbf_insert_scalar(blocks: *mut c_void, nblocks: u
         if blocks.is_null() || nblocks == 0 {
             return;
         }
-        let b = sbbf_block_ptr(blocks, hash, nblocks);
+        let b = sbbf_block_ptr(blocks.cast(), hash, nblocks);
         for j in 0..8usize {
             let p = b.add(4 * j).cast::<u32>();
             let w = ptr::read_unaligned(p) | bit_mask(hash, j);
@@ -90,7 +90,7 @@ pub unsafe extern "C" fn sift_sbbf_probe_scalar(
         if blocks.is_null() || nblocks == 0 {
             return false;
         }
-        let b = sbbf_block_ptr(blocks.cast_mut(), hash, nblocks);
+        let b = sbbf_block_ptr(blocks.cast_mut().cast(), hash, nblocks);
         for j in 0..8usize {
             let w = ptr::read_unaligned(b.add(4 * j).cast::<u32>());
             if (w & bit_mask(hash, j)) == 0 {
@@ -111,9 +111,10 @@ unsafe extern "C" fn sbbf_probe_word_scalar(
             return 0;
         }
         let (mut hit, mut m) = (0u64, mask);
+        let hashes_s = sift_pg_base::guard::opt_slice(hashes, 64 - mask.leading_zeros() as usize);
         while m != 0 {
             let i = m.trailing_zeros();
-            let h = *hashes.add(i as usize);
+            let h = hashes_s[i as usize];
             if sift_sbbf_probe_scalar(blocks, nblocks, h) {
                 hit |= 1u64 << i;
             }
@@ -137,7 +138,7 @@ unsafe extern "C" fn sbbf_insert_avx2(blocks: *mut c_void, nblocks: u32, hash: u
         let salt = _mm256_loadu_si256(SBBF_SALT.as_ptr().cast::<__m256i>());
         let sh = _mm256_srli_epi32(_mm256_mullo_epi32(_mm256_set1_epi32(hash as i32), salt), 27);
         let mask = _mm256_sllv_epi32(_mm256_set1_epi32(1), sh);
-        let b = sbbf_block_ptr(blocks, hash, nblocks).cast::<__m256i>();
+        let b = sbbf_block_ptr(blocks.cast(), hash, nblocks).cast::<__m256i>();
         _mm256_storeu_si256(b, _mm256_or_si256(_mm256_loadu_si256(b), mask));
     }
 }
@@ -161,12 +162,13 @@ unsafe extern "C" fn sbbf_probe_word_avx2(
     unsafe {
         let salt = _mm256_loadu_si256(SBBF_SALT.as_ptr().cast::<__m256i>());
         let one = _mm256_set1_epi32(1);
+        let hashes_s = sift_pg_base::guard::opt_slice(hashes, 64 - mask.leading_zeros() as usize);
         while m != 0 {
             let i = m.trailing_zeros();
-            let h = *hashes.add(i as usize);
+            let h = hashes_s[i as usize];
             let sh = _mm256_srli_epi32(_mm256_mullo_epi32(_mm256_set1_epi32(h as i32), salt), 27);
             let hmask = _mm256_sllv_epi32(one, sh);
-            let b = sbbf_block_ptr(blocks.cast_mut(), h, nblocks).cast::<__m256i>();
+            let b = sbbf_block_ptr(blocks.cast_mut().cast(), h, nblocks).cast::<__m256i>();
             let blk = _mm256_loadu_si256(b);
             hit |= u64::from(_mm256_testc_si256(blk, hmask) != 0) << i;
             m &= m - 1;
@@ -203,13 +205,14 @@ unsafe extern "C" fn sbbf_probe_word_avx512(
         let salt256 = _mm256_loadu_si256(SBBF_SALT.as_ptr().cast::<__m256i>());
         let salt512 = _mm512_broadcast_i32x8(salt256);
         let one512 = _mm512_set1_epi32(1);
+        let hashes_s = sift_pg_base::guard::opt_slice(hashes, 64 - mask.leading_zeros() as usize);
         while m != 0 {
             let i = m.trailing_zeros();
-            let h0 = *hashes.add(i as usize);
+            let h0 = hashes_s[i as usize];
             let rest = m & (m - 1);
             if rest != 0 {
                 let j = rest.trailing_zeros();
-                let h1 = *hashes.add(j as usize);
+                let h1 = hashes_s[j as usize];
                 let hv = _mm512_inserti64x4(
                     _mm512_castsi256_si512(_mm256_set1_epi32(h0 as i32)),
                     _mm256_set1_epi32(h1 as i32),
@@ -220,10 +223,10 @@ unsafe extern "C" fn sbbf_probe_word_avx512(
                     _mm512_srli_epi32(_mm512_mullo_epi32(hv, salt512), 27),
                 );
                 let b0 = _mm256_loadu_si256(
-                    sbbf_block_ptr(blocks.cast_mut(), h0, nblocks).cast::<__m256i>(),
+                    sbbf_block_ptr(blocks.cast_mut().cast(), h0, nblocks).cast::<__m256i>(),
                 );
                 let b1 = _mm256_loadu_si256(
-                    sbbf_block_ptr(blocks.cast_mut(), h1, nblocks).cast::<__m256i>(),
+                    sbbf_block_ptr(blocks.cast_mut().cast(), h1, nblocks).cast::<__m256i>(),
                 );
                 let blk = _mm512_inserti64x4(_mm512_castsi256_si512(b0), b1, 1);
                 let missing = _mm512_andnot_si512(blk, mask2);
@@ -238,7 +241,7 @@ unsafe extern "C" fn sbbf_probe_word_avx512(
                     _mm512_srli_epi32(_mm512_mullo_epi32(hv, salt512), 27),
                 );
                 let blk = _mm256_loadu_si256(
-                    sbbf_block_ptr(blocks.cast_mut(), h0, nblocks).cast::<__m256i>(),
+                    sbbf_block_ptr(blocks.cast_mut().cast(), h0, nblocks).cast::<__m256i>(),
                 );
                 hit |= u64::from(_mm256_testc_si256(blk, _mm512_castsi512_si256(mask2)) != 0) << i;
                 m = rest;
@@ -274,7 +277,7 @@ unsafe extern "C" fn sbbf_insert_neon(blocks: *mut c_void, nblocks: u32, hash: u
                 27,
             )),
         );
-        let b = sbbf_block_ptr(blocks, hash, nblocks);
+        let b = sbbf_block_ptr(blocks.cast(), hash, nblocks);
         vst1q_u8(
             b,
             vreinterpretq_u8_u32(vorrq_u32(vreinterpretq_u32_u8(vld1q_u8(b)), lo)),
@@ -305,9 +308,10 @@ unsafe extern "C" fn sbbf_probe_word_neon(
         let s0 = vld1q_u32(SBBF_SALT.as_ptr());
         let s1 = vld1q_u32(SBBF_SALT.as_ptr().add(4));
         let one = vdupq_n_u32(1);
+        let hashes_s = sift_pg_base::guard::opt_slice(hashes, 64 - mask.leading_zeros() as usize);
         while m != 0 {
             let i = m.trailing_zeros();
-            let h = *hashes.add(i as usize);
+            let h = hashes_s[i as usize];
             let hv = vdupq_n_u32(h as u32);
             let lo = vshlq_u32(
                 one,
@@ -317,7 +321,7 @@ unsafe extern "C" fn sbbf_probe_word_neon(
                 one,
                 vreinterpretq_s32_u32(vshrq_n_u32(vmulq_u32(hv, s1), 27)),
             );
-            let b = sbbf_block_ptr(blocks.cast_mut(), h, nblocks);
+            let b = sbbf_block_ptr(blocks.cast_mut().cast(), h, nblocks);
             let miss = vorrq_u32(
                 vbicq_u32(lo, vreinterpretq_u32_u8(vld1q_u8(b))),
                 vbicq_u32(hi, vreinterpretq_u32_u8(vld1q_u8(b.add(16)))),
@@ -409,7 +413,7 @@ pub unsafe extern "C" fn sift_sbbf_insert_atomic(blocks: *mut c_void, nblocks: u
         if blocks.is_null() || nblocks == 0 {
             return;
         }
-        let base = sbbf_block_ptr(blocks, hash, nblocks).cast::<u32>();
+        let base = sbbf_block_ptr(blocks.cast(), hash, nblocks).cast::<u32>();
         for j in 0..8usize {
             let bit = bit_mask(hash, j);
             let atom = AtomicU32::from_ptr(base.add(j));
@@ -434,11 +438,11 @@ pub unsafe extern "C" fn sift_sbbf_probe_batch_at(
         if ops.is_null() || io_mask.is_null() || n == 0 {
             return 0;
         }
-        let probe_word = (*ops).probe_word;
+        let probe_word = (&*ops).probe_word;
         let nw = usize::from(n).div_ceil(64);
         let (rem, mut left) = (usize::from(n) & 63, 0u32);
-        for w in 0..nw {
-            let mask_slot = &mut *io_mask.add(w);
+        let io_s = sift_pg_base::guard::opt_slice_mut(io_mask, nw);
+        for (w, mask_slot) in io_s.iter_mut().enumerate() {
             let live = if w + 1 == nw && rem != 0 {
                 *mask_slot & ((1u64 << rem) - 1)
             } else {

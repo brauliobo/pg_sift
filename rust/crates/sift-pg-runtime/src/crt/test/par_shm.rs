@@ -96,7 +96,7 @@ fn visits_off(parts: u32) -> CtResult<usize> {
 }
 unsafe fn sizes_slice<'a>(s: *const MorselShared) -> &'a [u32] {
     unsafe {
-        let parts = ((*s).parts) as usize;
+        let parts = (&*s).parts as usize;
         if parts == 0 {
             &[]
         } else {
@@ -111,7 +111,8 @@ fn participant_run(s_ptr: *mut MorselShared, v_off: usize) -> CtResult<()> {
     let s = unsafe { &*s_ptr };
     let q = unsafe { s_ptr.byte_add(queue_off(s.parts)).cast::<u8>() };
     let sizes = unsafe { sizes_slice(s_ptr) };
-    let visits = unsafe { visits_ptr(s_ptr, v_off) };
+    let visits =
+        unsafe { sift_pg_base::guard::opt_slice(visits_ptr(s_ptr, v_off), s.total as usize) };
     loop {
         let mut m = CSiftMorsel::default();
         let a = unsafe {
@@ -144,8 +145,8 @@ fn participant_run(s_ptr: *mut MorselShared, v_off: usize) -> CtResult<()> {
             s.bad_claims.fetch_add(1, Ordering::Relaxed);
             continue;
         }
-        for g in 0..m.n {
-            unsafe { (*visits.add((flat + g) as usize)).fetch_add(1, Ordering::Relaxed) };
+        for slot in &visits[flat as usize..(flat + m.n) as usize] {
+            slot.fetch_add(1, Ordering::Relaxed);
         }
         while m.n > s.max_run.load(Ordering::Relaxed) {
             s.max_run.store(m.n, Ordering::Relaxed);
@@ -159,10 +160,10 @@ fn participant_run(s_ptr: *mut MorselShared, v_off: usize) -> CtResult<()> {
 pub(crate) fn run_morsel_worker(toc: *mut c_void) -> CtResult<()> {
     let a = unsafe { pg_leaf!(TestParallel; n0: 2, p0: toc, u0: KEY_SHARED).try_run()? };
     let s = a.p1.cast::<MorselShared>();
-    let parts = unsafe { (*s).parts };
-    let v_off = visits_off(parts)?;
-    unsafe { (*s).arrived.fetch_add(1, Ordering::AcqRel) };
-    while unsafe { (*s).go.load(Ordering::Acquire) } == 0 {
+    let sh = unsafe { &*s };
+    let v_off = visits_off(sh.parts)?;
+    sh.arrived.fetch_add(1, Ordering::AcqRel);
+    while sh.go.load(Ordering::Acquire) == 0 {
         pg_f1_check_int()?;
         core::hint::spin_loop();
     }
@@ -188,28 +189,26 @@ fn morsel_open(workers: i32, size: usize) -> CtResult<(*mut c_void, *mut MorselS
     Ok((pcxt, s))
 }
 fn morsel_run(pcxt: *mut c_void, s: *mut MorselShared, v_off: usize) -> CtResult<(i32, i64)> {
+    let sh = unsafe { &*s };
     let mut launched = 0i32;
     if !pcxt.is_null() {
         let a = unsafe { pg_leaf!(TestParallel; n0: 3, p0: pcxt).try_run()? };
         launched = a.i0 as i32;
-        while unsafe { (*s).arrived.load(Ordering::Acquire) } < launched as u32 {
+        while sh.arrived.load(Ordering::Acquire) < launched as u32 {
             pg_f1_check_int()?;
             core::hint::spin_loop();
         }
-        unsafe { (*s).go.store(1, Ordering::Release) };
+        sh.go.store(1, Ordering::Release);
     }
     participant_run(s, v_off)?;
     if !pcxt.is_null() {
         unsafe { pg_leaf!(TestParallel; n0: 4, p0: pcxt).try_call()? };
     }
-    let total = unsafe { (*s).total };
-    let visits = unsafe { visits_ptr(s, v_off) };
-    let mut wrong = 0i64;
-    for g in 0..total as usize {
-        if unsafe { (*visits.add(g)).load(Ordering::Relaxed) } != 1 {
-            wrong += 1;
-        }
-    }
+    let visits = unsafe { sift_pg_base::guard::opt_slice(visits_ptr(s, v_off), sh.total as usize) };
+    let wrong = visits
+        .iter()
+        .filter(|v| v.load(Ordering::Relaxed) != 1)
+        .count() as i64;
     Ok((launched, wrong))
 }
 pub(crate) fn par_fill_cb(
@@ -262,14 +261,14 @@ fn barrier_cancel_self() -> CtResult<()> {
 pub(crate) fn run_barrier_worker(toc: *mut c_void) -> CtResult<()> {
     unsafe {
         let a = pg_leaf!(TestParallel; n0: 2, p0: toc, u0: KEY_TEST).try_run()?;
-        let t = a.p1.cast::<BarrierShared>();
-        let sc = (*t).scenario;
+        let t = &mut *a.p1.cast::<BarrierShared>();
+        let sc = t.scenario;
         if sc == 4 {
-            return barrier_await(&mut *(t), ptr::addr_of!((*t).tested));
+            let tested = &raw const t.tested;
+            return barrier_await(t, tested);
         }
         let mut m = [0u8; 32];
-        pg_leaf!(TestParallel; n1: 5, n0: 7, p1: ptr::addr_of_mut!((*t).b), p0: m.as_mut_ptr())
-            .try_call()?;
+        pg_leaf!(TestParallel; n1: 5, n0: 7, p1: &raw mut t.b, p0: m.as_mut_ptr()).try_call()?;
         let pwa = pg_leaf!(TestParallel; n1: 4, n0: 6).try_run()?;
         let wno = pwa.i0;
         let r = (|| -> CtResult<()> {
@@ -296,32 +295,36 @@ pub(crate) fn run_barrier_worker(toc: *mut c_void) -> CtResult<()> {
                     );
                 }
                 if sc == 2 {
-                    barrier_await(&mut *(t), ptr::addr_of!((*t).held))?;
+                    let held = &raw const t.held;
+                    barrier_await(t, held)?;
                     barrier_cancel_self()?;
                 }
                 if arrive()? {
-                    (*t).passed.fetch_add(1, Ordering::Relaxed);
+                    t.passed.fetch_add(1, Ordering::Relaxed);
                 }
                 if arrive()? {
-                    (*t).passed.fetch_add(1, Ordering::Relaxed);
+                    t.passed.fetch_add(1, Ordering::Relaxed);
                 }
             } else {
                 if sc == 2 {
-                    barrier_await(&mut *(t), ptr::addr_of!((*t).first_gone))?;
+                    let first_gone = &raw const t.first_gone;
+                    barrier_await(t, first_gone)?;
                 }
                 if arrive()? {
-                    (*t).passed.fetch_add(1, Ordering::Relaxed);
+                    t.passed.fetch_add(1, Ordering::Relaxed);
                 }
-                barrier_flag(&mut *(t), &*(ptr::addr_of!((*t).tested)))?;
+                let tested = &raw const t.tested;
+                barrier_flag(t, &*tested)?;
                 if arrive()? {
-                    (*t).passed.fetch_add(1, Ordering::Relaxed);
+                    t.passed.fetch_add(1, Ordering::Relaxed);
                 }
             }
             pg_leaf!(TestParallel; n1: 9, n0: 7, p0: m.as_mut_ptr()).try_call()
         })();
         let _ = pg_leaf!(TestParallel; n1: 10, n0: 7, p0: m.as_mut_ptr()).try_call();
         if wno == 0 {
-            let _ = barrier_flag(&mut *(t), &*(ptr::addr_of!((*t).first_gone)));
+            let first_gone = &raw const t.first_gone;
+            let _ = barrier_flag(t, &*first_gone);
         }
         r
     }
@@ -339,11 +342,12 @@ pub(crate) fn release_test_claim_cb(idx: i32) {
         && !a.p0.is_null()
     {
         unsafe {
-            let slot =
-                a.p0.cast::<u8>()
-                    .add(1_064_960 + idx as usize * 128)
-                    .cast::<AtomicU32>();
-            (*slot).store(0, Ordering::Release);
+            let slot = &*a
+                .p0
+                .cast::<u8>()
+                .add(1_064_960 + idx as usize * 128)
+                .cast::<AtomicU32>();
+            slot.store(0, Ordering::Release);
         }
     }
 }
@@ -546,10 +550,11 @@ fn run_morsel_par(fc: *mut c_void) -> CtResult<u64> {
     let total: u32 = sizes_mut.iter().copied().sum();
     unsafe {
         sift_pg_base::zero::zero_slice(s.cast::<u8>(), size_of::<MorselShared>());
-        (*s).parts = parts;
-        (*s).total = total;
-        (*s).participants = (workers + 1) as u32;
-        (*s).weighted = false;
+        let sh = &mut *s;
+        sh.parts = parts;
+        sh.total = total;
+        sh.participants = (workers + 1) as u32;
+        sh.weighted = false;
         sift_pg_base::zero::zero_slice(visits_ptr(s, v_off).cast::<u8>(), total as usize * 4);
     }
     unsafe {
@@ -557,14 +562,15 @@ fn run_morsel_par(fc: *mut c_void) -> CtResult<u64> {
     };
     let (launched, wrong) = morsel_run(pcxt, s, v_off)?;
     let vals = unsafe {
+        let sh = &*s;
         [
             launched as u64,
-            (*s).claims.load(Ordering::Relaxed),
+            sh.claims.load(Ordering::Relaxed),
             u64::from(total),
             wrong as u64,
-            (*s).bad_claims.load(Ordering::Relaxed),
-            u64::from((*s).max_run.load(Ordering::Relaxed)),
-            u64::from((*s).tail_run.load(Ordering::Relaxed)),
+            sh.bad_claims.load(Ordering::Relaxed),
+            u64::from(sh.max_run.load(Ordering::Relaxed)),
+            u64::from(sh.tail_run.load(Ordering::Relaxed)),
         ]
     };
     if !pcxt.is_null() {
@@ -597,10 +603,13 @@ fn run_morsel_weighted(fc: *mut c_void) -> CtResult<u64> {
         let (pcxt, s) = morsel_open(workers, sz)?;
         let sizes_ptr = s.byte_add(size_of::<MorselShared>()).cast::<u32>();
         sift_pg_base::zero::zero_slice(s.cast::<u8>(), size_of::<MorselShared>());
-        (*s).parts = parts;
-        (*s).total = total;
-        (*s).participants = (workers + 1) as u32;
-        (*s).weighted = true;
+        {
+            let sh = &mut *s;
+            sh.parts = parts;
+            sh.total = total;
+            sh.participants = (workers + 1) as u32;
+            sh.weighted = true;
+        }
         sift_pg_base::guard::write_slice(sizes_ptr, sizes.as_ref());
         sift_pg_base::zero::zero_slice(visits_ptr(s, v_off).cast::<u8>(), total as usize * 4);
         let q = s.cast::<u8>().add(queue_off(parts));
@@ -634,12 +643,13 @@ fn run_morsel_weighted(fc: *mut c_void) -> CtResult<u64> {
             min_lw = 0;
         }
         let (launched, wrong) = morsel_run(pcxt, s, v_off)?;
+        let sh = &*s;
         let vals = [
             launched as u64,
             u64::from(total),
             wrong as u64,
-            (*s).local_claims.load(Ordering::Relaxed),
-            (*s).stolen_claims.load(Ordering::Relaxed),
+            sh.local_claims.load(Ordering::Relaxed),
+            sh.stolen_claims.load(Ordering::Relaxed),
             min_lw,
             max_lw,
             u64::from(first_lane_g),
@@ -705,19 +715,20 @@ fn run_par_barrier(fc: *mut c_void) -> CtResult<u64> {
             ));
         };
         let a = pg_leaf!(TestParallel; n0: 0, p0: c"sift_test_par_barrier_worker".as_ptr().cast_mut(), i0: 2, u0: size_of::<BarrierShared>() as u64).try_run()?;
-        let (pcxt, t) = (a.p1, a.p2.cast::<BarrierShared>());
-        sift_pg_base::zero::zero_slice(t.cast::<u8>(), size_of::<BarrierShared>());
-        (*t).scenario = sc as i32;
-        let mut ba = pg_leaf!(TestParallel; n1: 4, n0: 7, p0: ptr::addr_of_mut!((*t).b));
+        let (pcxt, t_ptr) = (a.p1, a.p2.cast::<BarrierShared>());
+        sift_pg_base::zero::zero_slice(t_ptr.cast::<u8>(), size_of::<BarrierShared>());
+        let t = &mut *t_ptr;
+        t.scenario = sc as i32;
+        let mut ba = pg_leaf!(TestParallel; n1: 4, n0: 7, p0: &raw mut t.b);
         ba.try_call()?;
         ba.n1 = 0;
-        ba.p0 = ptr::addr_of_mut!((*t).cv).cast();
+        ba.p0 = (&raw mut t.cv).cast();
         ba.try_call()?;
-        pg_leaf!(TestParallel; n0: 1, p1: t, p0: pcxt, u0: KEY_TEST).try_call()?;
+        pg_leaf!(TestParallel; n0: 1, p1: t_ptr, p0: pcxt, u0: KEY_TEST).try_call()?;
         let mut m = [0u8; 32];
         ba.n1 = 5;
         ba.p0 = m.as_mut_ptr().cast();
-        ba.p1 = ptr::addr_of_mut!((*t).b).cast();
+        ba.p1 = (&raw mut t.b).cast();
         ba.p2 = pcxt;
         ba.try_call()?;
         let mut passed = 0u32;
@@ -734,11 +745,13 @@ fn run_par_barrier(fc: *mut c_void) -> CtResult<u64> {
                 let mut ha = InspectRuntime::default();
                 ha.n0 = 0;
                 ha.read();
-                barrier_flag(&mut *(t), &*(ptr::addr_of!((*t).held)))?;
-                barrier_await(&mut *(t), ptr::addr_of!((*t).tested))?;
+                let held = &raw const t.held;
+                barrier_flag(t, &*held)?;
+                let tested = &raw const t.tested;
+                barrier_await(t, tested)?;
                 ha.n0 = 1;
                 ha.read();
-                let p = (*t).passed.load(Ordering::Relaxed);
+                let p = t.passed.load(Ordering::Relaxed);
                 ct_ereport(
                     PG_ELEVEL_NOTICE,
                     0,
@@ -760,7 +773,7 @@ fn run_par_barrier(fc: *mut c_void) -> CtResult<u64> {
             ba.n1 = 9;
             ba.try_call()?;
             pg_leaf!(TestParallel; n0: 4, p0: pcxt).try_call()?;
-            passed = (*t).passed.load(Ordering::Relaxed);
+            passed = t.passed.load(Ordering::Relaxed);
             Ok(())
         })();
         ba.n1 = 10;

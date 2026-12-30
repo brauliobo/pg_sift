@@ -484,31 +484,34 @@ pub extern "C" fn sift_col_lanes_interval(hi: i64, lo: i64, md: i64) -> *mut PgI
         if iv.is_null() {
             return ptr::null_mut();
         }
+        let iv_ref = &mut *iv;
         sift_flip7_types_lanes_to_interval(
             hi,
             lo,
             md,
-            ptr::addr_of_mut!((*iv).time),
-            ptr::addr_of_mut!((*iv).day),
-            ptr::addr_of_mut!((*iv).month),
+            &raw mut iv_ref.time,
+            &raw mut iv_ref.day,
+            &raw mut iv_ref.month,
         );
         iv
     }
 }
-unsafe fn set_numeric_exception(d: usize, v: *mut SiftColValue, lanes: usize) {
+unsafe fn set_numeric_exception(d: usize, vals: &mut [SiftColValue]) {
     unsafe {
         let (mut ptr_out, mut len_out) = (ptr::null(), 0u32);
         let detoasted = sift_flip7_types_numeric_datum_detoast(d, &mut ptr_out, &mut len_out);
-        for k in 0..lanes {
-            (*v.add(k)).isnull = true;
-            (*v.add(k)).overflow = true;
+        for slot in vals.iter_mut() {
+            slot.isnull = true;
+            slot.overflow = true;
         }
         if sift_flip7_types_numeric_is_nan(detoasted) {
             return;
         }
-        (*v).tag = SIFT_COLTAG_NUMBER;
-        (*v).xp = ptr_out;
-        (*v).xplen = len_out;
+        if let Some(first) = vals.first_mut() {
+            first.tag = SIFT_COLTAG_NUMBER;
+            first.xp = ptr_out;
+            first.xplen = len_out;
+        }
     }
 }
 pub unsafe extern "C" fn sift_col_datum_values_att(
@@ -525,33 +528,33 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
         }
         let dref = &*def;
         let lanes = (dref.lanes as usize).max(1);
-        for k in 0..lanes {
-            let slot = &mut *v.add(k);
+        let vals = sift_pg_base::guard::opt_slice_mut(v, lanes);
+        for slot in vals.iter_mut() {
             *slot = SiftColValue::zero();
             slot.tag = SIFT_COLTAG_UNKNOWN;
         }
         match dref.col_type {
             SIFT_COLT_INT2 => {
-                (*v).v.i = (d as i16) as i64;
+                vals[0].v.i = (d as i16) as i64;
             }
             SIFT_COLT_INT4 | SIFT_COLT_DATE => {
-                (*v).v.i = (d as i32) as i64;
+                vals[0].v.i = (d as i32) as i64;
             }
             SIFT_COLT_INT8
             | SIFT_COLT_TIMESTAMP
             | SIFT_COLT_TIMESTAMPTZ
             | SIFT_COLT_MONEY
             | SIFT_COLT_TIME => {
-                (*v).v.i = d as i64;
+                vals[0].v.i = d as i64;
             }
             SIFT_COLT_BOOL => {
-                (*v).v.i = i64::from((d & 0xFF) != 0);
+                vals[0].v.i = i64::from((d & 0xFF) != 0);
             }
             SIFT_COLT_ENUM => {
-                (*v).v.i = (d as u32 as i32) as i64;
+                vals[0].v.i = (d as u32 as i32) as i64;
             }
             SIFT_COLT_FLOAT8 => {
-                (*v).v.f = f64::from_bits(d as u64);
+                vals[0].v.f = f64::from_bits(d as u64);
             }
             SIFT_COLT_NUMERIC => {
                 let (mut ptr_out, mut len_out) = (ptr::null(), 0u32);
@@ -559,24 +562,24 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
                 if dref.store == SIFT_COLS_STR {
                     let (mut dscale, mut len) = (0i32, 0u32);
                     let img = sift_col_numeric_image(nd, &mut len, &mut dscale);
-                    (*v).v.s = img.cast::<c_char>();
-                    (*v).len = len;
-                    (*v.add(1)).v.i = dscale as i64;
+                    vals[0].v.s = img.cast::<c_char>();
+                    vals[0].len = len;
+                    vals[1].v.i = dscale as i64;
                 } else if lanes == 1 {
                     let mut key = 0i64;
                     if sift_col_numeric_leaf_key(dref.scale as i32, nd, &mut key) {
-                        (*v).v.i = key;
+                        vals[0].v.i = key;
                     } else {
-                        set_numeric_exception(nd, v, lanes);
+                        set_numeric_exception(nd, vals);
                     }
                 } else {
                     let (mut hi, mut lo) = (0i64, 0i64);
                     if sift_flip7_types_numeric_wide_datum(nd, dref.scale as i32, &mut hi, &mut lo)
                     {
-                        (*v).v.i = hi;
-                        (*v.add(1)).v.i = lo;
+                        vals[0].v.i = hi;
+                        vals[1].v.i = lo;
                     } else {
-                        set_numeric_exception(nd, v, lanes);
+                        set_numeric_exception(nd, vals);
                     }
                 }
             }
@@ -585,7 +588,7 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
                 if (dref.col_type == SIFT_COLT_BYTEA || dref.col_type == SIFT_COLT_VARLENA)
                     && def_shape(dref) != 0
                 {
-                    let img_datum = (*v).v.s as usize;
+                    let img_datum = (&*v).v.s as usize;
                     sift_col_shape_values(def, img_datum, v);
                 }
                 let _ = def_arrlen_head(dref);

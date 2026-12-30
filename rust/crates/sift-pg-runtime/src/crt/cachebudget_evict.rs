@@ -25,7 +25,6 @@ use crate::root::cache::limit::{sift_cache_auto_cap_kb, sift_cache_host_ram_byte
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::write_error;
-use sift_pg_base::host_result;
 fn effective_limit_bytes(configured_kb: i32) -> usize {
     let explicit = CACHE.with(|c| c.borrow().backend_cache_explicit);
     let kb = if !explicit && configured_kb > 0 {
@@ -144,9 +143,7 @@ fn evict_oldest(
             let s = c.borrow();
             (s.total_bytes, s.kinds[v])
         });
-        let mut did = false;
-        host_result!(sift_r3_host_cache_call_evict_one(kind, &mut did))?;
-        if !did {
+        if !sift_r3_host_cache_call_evict_one(kind)? {
             return Ok(false);
         }
         let after = CACHE.with(|c| {
@@ -154,9 +151,7 @@ fn evict_oldest(
             s.evictions[v] += 1;
             s.total_bytes
         });
-        let mut next_tick = u64::MAX;
-        host_result!(sift_r3_host_cache_call_oldest(kind, &mut next_tick))?;
-        oldest[v] = next_tick;
+        oldest[v] = sift_r3_host_cache_call_oldest(kind)?;
         note_reclaimed(before, after);
         Ok(true)
     }
@@ -168,9 +163,7 @@ fn evict_to(limit: usize, keep_from: u64) -> Result<bool, SiftError> {
     });
     let mut oldest = [u64::MAX; SIFT_CACHE_MAX_KINDS];
     for i in 0..nkinds {
-        let mut tick = u64::MAX;
-        unsafe { host_result!(sift_r3_host_cache_call_oldest(kinds_snap[i], &mut tick))? };
-        oldest[i] = tick;
+        oldest[i] = unsafe { sift_r3_host_cache_call_oldest(kinds_snap[i])? };
     }
     CACHE.with(|c| c.borrow_mut().evicting = true);
     let res = (|| -> Result<bool, SiftError> {
@@ -263,7 +256,7 @@ fn evict_all_kinds() -> Result<(), SiftError> {
         (s.total_bytes, s.nkinds, s.kinds)
     });
     for i in 0..(nkinds * 2) {
-        unsafe { host_result!(sift_r3_host_cache_call_evict_all(kinds_snap[i % nkinds]))? };
+        unsafe { sift_r3_host_cache_call_evict_all(kinds_snap[i % nkinds])? };
     }
     let _ = cache_sync_fast()?;
     let after = CACHE.with(|c| c.borrow().total_bytes);

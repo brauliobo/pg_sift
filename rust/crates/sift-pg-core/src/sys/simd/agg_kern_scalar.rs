@@ -234,15 +234,16 @@ pub(crate) unsafe extern "C" fn ak_cmp_strview_eq_sc(
     target: SiftStrView,
 ) {
     unsafe {
-        let nw = ak_nw(n);
-        for w in 0..nw {
-            let (mut word, start) = (0u64, w * 64);
-            let end = (n as usize).min(start + 64);
-            for i in start..end {
-                let hit = mask_row_bit(valid, i) && sv_eq(&*v.add(i), &target);
-                word |= u64::from(hit) << (i & 63);
+        let out = opt_slice_mut(out, ak_nw(n));
+        let values = opt_slice(v, n as usize);
+        for (w, (dst, chunk)) in out.iter_mut().zip(values.chunks(64)).enumerate() {
+            let start = w * 64;
+            let mut word = 0u64;
+            for (bit, sv) in chunk.iter().enumerate() {
+                let hit = mask_row_bit(valid, start + bit) && sv_eq(sv, &target);
+                word |= u64::from(hit) << bit;
             }
-            *out.add(w) = word;
+            *dst = word;
         }
     }
 }
@@ -253,23 +254,24 @@ pub(crate) unsafe extern "C" fn ak_stream_run_ne_i64_sc(
     n: u16,
 ) {
     unsafe {
-        let nw = ak_nw(n);
-        for w in 0..nw {
+        let out = opt_slice_mut(out, ak_nw(n));
+        let values = opt_slice(v, n as usize);
+        for (w, dst) in out.iter_mut().enumerate() {
             let (mut word, start) = (0u64, w * 64);
-            let end = (n as usize).min(start + 64);
+            let end = values.len().min(start + 64);
             for i in start..end {
                 let ne = if i == 0 {
                     true
                 } else if !valid.is_null() {
                     let vi = mask_row_bit(valid, i);
                     let vp = mask_row_bit(valid, i - 1);
-                    vi != vp || (vi && *v.add(i) != *v.add(i - 1))
+                    vi != vp || (vi && values[i] != values[i - 1])
                 } else {
-                    *v.add(i) != *v.add(i - 1)
+                    values[i] != values[i - 1]
                 };
                 word |= u64::from(ne) << (i & 63);
             }
-            *out.add(w) = word;
+            *dst = word;
         }
     }
 }
@@ -365,10 +367,10 @@ pub(crate) unsafe extern "C" fn ak_hash_strview_sc(
 }
 pub(crate) unsafe extern "C" fn ak_sum_i32_sc(v: *const i32, mask: *const u64, n: u16) -> i64 {
     let mut s = 0i64;
-    for i in 0..(n as usize) {
-        unsafe {
+    unsafe {
+        for (i, &x) in opt_slice(v, n as usize).iter().enumerate() {
             if mask_row_bit(mask, i) {
-                s = s.wrapping_add(i64::from(*v.add(i)));
+                s = s.wrapping_add(i64::from(x));
             }
         }
     }
@@ -404,10 +406,10 @@ pub(crate) unsafe extern "C" fn ak_sum_i128_sc(
     init: SiftI128,
 ) -> SiftI128 {
     let mut s = i128_of(init);
-    for i in 0..(n as usize) {
-        unsafe {
+    unsafe {
+        for (i, &x) in opt_slice(v, n as usize).iter().enumerate() {
             if mask_row_bit(mask, i) {
-                s = s.wrapping_add(i128_of(*v.add(i)));
+                s = s.wrapping_add(i128_of(x));
             }
         }
     }
@@ -421,6 +423,25 @@ pub(crate) unsafe extern "C" fn ak_sum_f64_fast_sc(
 ) -> f64 {
     unsafe { call_sum_f64(v, mask, n, init, sum_f64_scalar) }
 }
+#[inline]
+fn minmax_masked<T: Copy, U: Copy + Ord>(
+    values: &[T],
+    mask: &[u64],
+    decode: impl Fn(T) -> U,
+) -> Option<(U, U)> {
+    let mut acc: Option<(U, U)> = None;
+    for (i, &val) in values.iter().enumerate() {
+        let keep = mask.is_empty() || ((mask[i >> 6] >> (i & 63)) & 1) != 0;
+        if keep {
+            let x = decode(val);
+            acc = Some(match acc {
+                Some((lo, hi)) => (lo.min(x), hi.max(x)),
+                None => (x, x),
+            });
+        }
+    }
+    acc
+}
 pub(crate) unsafe extern "C" fn ak_minmax_i32_sc(
     mn: *mut i32,
     mx: *mut i32,
@@ -429,24 +450,18 @@ pub(crate) unsafe extern "C" fn ak_minmax_i32_sc(
     n: u16,
 ) -> bool {
     unsafe {
-        let (mut any, mut lo, mut hi) = (false, 0i32, 0i32);
-        for i in 0..(n as usize) {
-            if mask_row_bit(mask, i) {
-                let x = *v.add(i);
-                if !any || x < lo {
-                    lo = x;
-                }
-                if !any || x > hi {
-                    hi = x;
-                }
-                any = true;
-            }
-        }
-        if any {
+        let m = if mask.is_null() {
+            &[]
+        } else {
+            opt_slice(mask, ak_nw(n))
+        };
+        if let Some((lo, hi)) = minmax_masked(opt_slice(v, n as usize), m, |x| x) {
             *mn = lo;
             *mx = hi;
+            true
+        } else {
+            false
         }
-        any
     }
 }
 pub(crate) unsafe extern "C" fn ak_minmax_i64_sc(
@@ -466,24 +481,18 @@ pub(crate) unsafe extern "C" fn ak_minmax_i128_sc(
     n: u16,
 ) -> bool {
     unsafe {
-        let (mut any, mut lo, mut hi) = (false, 0i128, 0i128);
-        for i in 0..(n as usize) {
-            if mask_row_bit(mask, i) {
-                let x = i128_of(*v.add(i));
-                if !any || x < lo {
-                    lo = x;
-                }
-                if !any || x > hi {
-                    hi = x;
-                }
-                any = true;
-            }
-        }
-        if any {
+        let m = if mask.is_null() {
+            &[]
+        } else {
+            opt_slice(mask, ak_nw(n))
+        };
+        if let Some((lo, hi)) = minmax_masked(opt_slice(v, n as usize), m, i128_of) {
             *mn = sift_i128_of(lo);
             *mx = sift_i128_of(hi);
+            true
+        } else {
+            false
         }
-        any
     }
 }
 pub(crate) unsafe extern "C" fn ak_minmax_f64_sc(
@@ -629,11 +638,14 @@ pub(crate) unsafe extern "C" fn ak_lin_i64_sc(
     n: u16,
 ) {
     let (ka64, kb64) = (i64::from(ka) as u64, i64::from(kb) as u64);
-    for i in 0..(n as usize) {
-        unsafe {
-            let av = (*a.add(i) as u64).wrapping_mul(ka64);
-            let bv = (*b.add(i) as u64).wrapping_mul(kb64);
-            *dst.add(i) = av.wrapping_add(bv) as i64;
+    unsafe {
+        let dst = opt_slice_mut(dst, n as usize);
+        let a = opt_slice(a, n as usize);
+        let b = opt_slice(b, n as usize);
+        for ((out, &av_raw), &bv_raw) in dst.iter_mut().zip(a).zip(b) {
+            let av = (av_raw as u64).wrapping_mul(ka64);
+            let bv = (bv_raw as u64).wrapping_mul(kb64);
+            *out = av.wrapping_add(bv) as i64;
         }
     }
 }
@@ -643,8 +655,13 @@ pub(crate) unsafe extern "C" fn ak_mulw_i64_sc(
     b: *const i64,
     n: u16,
 ) {
-    for i in 0..(n as usize) {
-        unsafe { *dst.add(i) = (*a.add(i) as u64).wrapping_mul(*b.add(i) as u64) as i64 };
+    unsafe {
+        let dst = opt_slice_mut(dst, n as usize);
+        let a = opt_slice(a, n as usize);
+        let b = opt_slice(b, n as usize);
+        for ((out, &av), &bv) in dst.iter_mut().zip(a).zip(b) {
+            *out = (av as u64).wrapping_mul(bv as u64) as i64;
+        }
     }
 }
 pub(crate) unsafe extern "C" fn ak_dict_pair_gid_sc(

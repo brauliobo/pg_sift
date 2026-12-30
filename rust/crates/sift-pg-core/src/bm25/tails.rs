@@ -3,10 +3,12 @@ use crate::bm25::simd::{
     SIFT_LIST_BLOCK, SIFT_VEC_PRED_AND, SIFT_VEC_PRED_OR, nbits64, st8,
 };
 use core::ffi::c_int;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 #[inline(always)]
 pub(crate) unsafe fn max_off_tail(t: *const u64, i: u32, n: u32, mut m: u32) -> u32 {
-    for idx in i..n {
-        let o = (unsafe { *t.add(idx as usize) } & 0xFFFF) as u32;
+    let slice = unsafe { opt_slice(t, n as usize) };
+    for &v in slice.get(i as usize..).unwrap_or(&[]) {
+        let o = (v & 0xFFFF) as u32;
         if o > m {
             m = o;
         }
@@ -23,8 +25,9 @@ pub(crate) unsafe fn grp_scan_tail(
     out: GrpScanOut,
 ) {
     unsafe {
-        for idx in j..n {
-            let v = *t.add(idx as usize);
+        let slice = opt_slice(t, n as usize);
+        for (offset, &v) in slice.get(j as usize..).unwrap_or(&[]).iter().enumerate() {
+            let idx = j + offset as u32;
             if ((v >> (16 + SIFT_GROUP_SHIFT)) as u32) != gid {
                 break;
             }
@@ -80,8 +83,9 @@ pub(crate) fn ef_pack_tail(
 ) {
     unsafe {
         let mask = (1u64 << args.l) - 1;
-        for idx in k..args.cnt {
-            let tk = *args.t.add(idx as usize);
+        let t_slice = opt_slice(args.t, args.cnt as usize);
+        for (offset, &tk) in t_slice.get(k as usize..).unwrap_or(&[]).iter().enumerate() {
+            let idx = k + offset as u32;
             let blk = (tk >> 16) as u32;
             let off = (tk & 0xFFFF) as u32;
             let v = ((u64::from(blk) << args.ob) | u64::from(off - 1)).wrapping_sub(args.x0);
@@ -106,8 +110,9 @@ pub(crate) unsafe fn om_scan_tail(
     maxbit: *mut u32,
 ) {
     unsafe {
-        for idx in k..nwords {
-            let w = *om.add(idx as usize);
+        let om_slice = opt_slice(om, nwords as usize);
+        for (offset, &w) in om_slice.get(k as usize..).unwrap_or(&[]).iter().enumerate() {
+            let idx = k + offset as u32;
             if w != 0 {
                 let top = (idx & 7) * 64 + nbits64(w);
                 c += w.count_ones();
@@ -130,9 +135,14 @@ pub(crate) unsafe fn finish_postw_stats(
     out: PostwOut,
 ) {
     unsafe {
-        for idx in i as usize..n as usize {
-            let b = *bound.add(idx);
-            let t = *tf.add(idx);
+        let bound_s = opt_slice(bound, n as usize);
+        let tf_s = opt_slice(tf, n as usize);
+        for (&b, &t) in bound_s
+            .get(i as usize..)
+            .unwrap_or(&[])
+            .iter()
+            .zip(tf_s.get(i as usize..).unwrap_or(&[]))
+        {
             if b > mb {
                 mb = b;
             }
@@ -154,8 +164,8 @@ pub(crate) unsafe fn bmw_minmax_tail(
     out: BmwMinMaxOut,
 ) {
     unsafe {
-        for i in i_tf as usize..n as usize {
-            let v = *tf.add(i);
+        let tf_s = opt_slice(tf, n as usize);
+        for &v in tf_s.get(i_tf as usize..).unwrap_or(&[]) {
             if v > mtf {
                 mtf = v;
             }
@@ -165,8 +175,8 @@ pub(crate) unsafe fn bmw_minmax_tail(
             *out.min_dl = 0;
             return;
         }
-        for i in i_dl as usize..n as usize {
-            let v = *dl.add(i);
+        let dl_s = opt_slice(dl, n as usize);
+        for &v in dl_s.get(i_dl as usize..).unwrap_or(&[]) {
             if v < mdl {
                 mdl = v;
             }
@@ -184,20 +194,29 @@ pub(crate) unsafe fn vop_tail_inline(
     op: c_int,
 ) {
     unsafe {
+        let out = opt_slice_mut(o, n);
+        let sa = opt_slice(a, n);
+        let sb = opt_slice(b, n);
+        let iter = out
+            .get_mut(start..)
+            .unwrap_or(&mut [])
+            .iter_mut()
+            .zip(sa.get(start..).unwrap_or(&[]))
+            .zip(sb.get(start..).unwrap_or(&[]));
         match op {
             SIFT_VEC_PRED_AND => {
-                for i in start..n {
-                    *o.add(i) = *a.add(i) & *b.add(i);
+                for ((dst, &av), &bv) in iter {
+                    *dst = av & bv;
                 }
             }
             SIFT_VEC_PRED_OR => {
-                for i in start..n {
-                    *o.add(i) = *a.add(i) | *b.add(i);
+                for ((dst, &av), &bv) in iter {
+                    *dst = av | bv;
                 }
             }
             _ => {
-                for i in start..n {
-                    *o.add(i) = *a.add(i) & !*b.add(i);
+                for ((dst, &av), &bv) in iter {
+                    *dst = av & !bv;
                 }
             }
         }

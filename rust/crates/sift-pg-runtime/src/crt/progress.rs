@@ -92,11 +92,11 @@ sift_pg_base::pg_backend_local! {
 }
 #[inline]
 pub(crate) fn slot_version(s: *mut CProgressSlot) -> &'static AtomicU64 {
-    unsafe { &*(&raw const (*s).data.version).cast::<AtomicU64>() }
+    unsafe { &*(&raw const (&*s).data.version).cast::<AtomicU64>() }
 }
 #[inline]
 pub(crate) fn header_loss(p: *mut CProgressShm) -> &'static AtomicU64 {
-    unsafe { &*(&raw const (*p).header.data.loss).cast::<AtomicU64>() }
+    unsafe { &*(&raw const (&*p).header.data.loss).cast::<AtomicU64>() }
 }
 fn write_begin(s: *mut CProgressSlot) {
     slot_version(s).fetch_add(1, Ordering::Relaxed);
@@ -126,13 +126,14 @@ pub(crate) fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
             f.row.participants[f.ordinal].loss = PROGRESS_UNAVAILABLE;
             return;
         }
-        f.row.handle.epoch = (*p).header.data.epoch;
-        sift_r3_host_spin_lock(&raw mut (*p).header.data.lock);
-        if (*p).header.data.generation < i64::MAX as u64 {
-            (*p).header.data.generation += 1;
-            f.row.handle.generation = (*p).header.data.generation;
+        let shm = &mut *p;
+        f.row.handle.epoch = shm.header.data.epoch;
+        sift_r3_host_spin_lock(&raw mut shm.header.data.lock);
+        if shm.header.data.generation < i64::MAX as u64 {
+            shm.header.data.generation += 1;
+            f.row.handle.generation = shm.header.data.generation;
         }
-        sift_r3_host_spin_unlock(&raw mut (*p).header.data.lock);
+        sift_r3_host_spin_unlock(&raw mut shm.header.data.lock);
         if f.row.handle.generation == 0 {
             f.row.participants[f.ordinal].loss = PROGRESS_OVERFLOW;
             return;
@@ -140,16 +141,17 @@ pub(crate) fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
         let pid = sift_r3_host_my_pid() as usize;
         for k in 0..n {
             let i = (pid + k) % n;
-            let s = &raw mut (*p).slots[i];
-            sift_r3_host_spin_lock(&raw mut (*s).data.lock);
-            if (*s).data.row.handle.generation == 0 {
+            let s_ptr = &raw mut shm.slots[i];
+            let slot = &mut *s_ptr;
+            sift_r3_host_spin_lock(&raw mut slot.data.lock);
+            if slot.data.row.handle.generation == 0 {
                 f.row.handle.slot = i as i32;
-                f.slot = s;
-                write_begin(s);
-                (*s).data.row = f.row;
-                write_end(s);
+                f.slot = s_ptr;
+                write_begin(s_ptr);
+                slot.data.row = f.row;
+                write_end(s_ptr);
             }
-            sift_r3_host_spin_unlock(&raw mut (*s).data.lock);
+            sift_r3_host_spin_unlock(&raw mut slot.data.lock);
             if !f.slot.is_null() {
                 return;
             }
@@ -161,19 +163,21 @@ pub(crate) fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
 fn snapshot_slot(p: *mut CProgressShm, s: *mut CProgressSlot, row: &mut CProgressRow) -> bool {
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressSnapshot as i32);
+        let slot = &*s;
+        let epoch = (&*p).header.data.epoch;
         for _ in 0..PROGRESS_ATTEMPTS {
             let version = slot_version(s).load(Ordering::Relaxed);
             if (version & 1) != 0 {
                 continue;
             }
             fence(Ordering::Acquire);
-            let occupied = (*s).data.row.handle.generation != 0;
+            let occupied = slot.data.row.handle.generation != 0;
             if occupied {
-                *row = (*s).data.row;
+                *row = slot.data.row;
             }
             fence(Ordering::Acquire);
             if version == slot_version(s).load(Ordering::Relaxed) {
-                return occupied && row.handle.epoch == (*p).header.data.epoch;
+                return occupied && row.handle.epoch == epoch;
             }
         }
         header_loss(p).fetch_add(1, Ordering::Relaxed);
@@ -197,18 +201,19 @@ pub unsafe fn sift_progress_visit(
         if p.is_null() || (epoch.is_null() && size != core::mem::size_of::<CProgressShm>()) {
             return;
         }
+        let shm = &mut *p;
         let my_db = sift_r3_host_my_db();
         let mut row = CProgressRow::default();
         if let Some(vfn) = visit {
             for i in 0..PROGRESS_SLOTS {
-                let s = &raw mut (*p).slots[i];
+                let s = &raw mut shm.slots[i];
                 if snapshot_slot(p, s, &mut row) && row.db == my_db {
                     vfn(&row, arg);
                 }
             }
         }
         if !epoch.is_null() {
-            *epoch = (*p).header.data.epoch;
+            *epoch = shm.header.data.epoch;
             *loss = header_loss(p).load(Ordering::Relaxed);
         }
     }
@@ -231,8 +236,9 @@ pub(crate) fn publish_frame(f: &mut Frame, mode: PublishMode) {
                 *slot = f.row.participants[f.ordinal].io[i].wrapping_sub(f.published.io[i]);
             }
         }
-        sift_r3_host_spin_lock(&raw mut (*s).data.lock);
-        let r = &mut (*s).data.row;
+        let slot = &mut *s;
+        sift_r3_host_spin_lock(&raw mut slot.data.lock);
+        let r = &mut slot.data.row;
         if f.ordinal != 0 && r.phase_seq != f.row.phase_seq && same_operation(r, f.row.handle) {
             f.row.phase_seq = r.phase_seq;
             f.row.label = r.label;
@@ -270,7 +276,7 @@ pub(crate) fn publish_frame(f: &mut Frame, mode: PublishMode) {
             }
             write_end(s);
         }
-        sift_r3_host_spin_unlock(&raw mut (*s).data.lock);
+        sift_r3_host_spin_unlock(&raw mut slot.data.lock);
     }
 }
 #[inline]

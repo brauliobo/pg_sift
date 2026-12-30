@@ -5,7 +5,6 @@ use core::sync::atomic::Ordering;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::write_error;
-use sift_pg_base::host_result;
 pub use sift_pg_table::types::SiftDsmInitFn;
 use sift_shm::SIFT_DSM_CODE_ID_BYTES;
 use sift_shm::dsmreg::{
@@ -89,7 +88,7 @@ pub(crate) unsafe fn sift_rs_dsm_dir_init(dir: *mut DsmDir) {
     if dir.is_null() {
         return;
     }
-    unsafe { (*dir).init() };
+    unsafe { (&mut *dir).init() };
 }
 pub(crate) unsafe fn sift_rs_dsm_test_fails(name: *const c_char) -> bool {
     unsafe {
@@ -122,17 +121,9 @@ fn dir_segment_get() -> Result<*mut DsmDir, SiftError> {
     if !cached.is_null() {
         return Ok(cached);
     }
-    let mut out_dir = ptr::null_mut();
     let mut why_buf = [0u8; 256];
-    let mut shortage = false;
-    unsafe {
-        host_result!(sift_dsm_host_dir_segment(
-            &mut out_dir,
-            why_buf.as_mut_ptr() as *mut c_char,
-            why_buf.len(),
-            &mut shortage,
-        ))?;
-    }
+    let (out_dir, shortage) =
+        unsafe { sift_dsm_host_dir_segment(why_buf.as_mut_ptr() as *mut c_char, why_buf.len())? };
     if shortage || out_dir.is_null() {
         DSM_LOCAL.with(|c| {
             c.borrow_mut()
@@ -148,7 +139,7 @@ fn dir_get() -> Result<*mut DsmDir, SiftError> {
     if d.is_null() {
         return Ok(ptr::null_mut());
     }
-    if unsafe { (*d).magic } == DSM_DIR_MAGIC {
+    if unsafe { &*d }.magic == DSM_DIR_MAGIC {
         return Ok(d);
     }
     DSM_LOCAL.with(|c| {
@@ -157,14 +148,12 @@ fn dir_get() -> Result<*mut DsmDir, SiftError> {
     Ok(ptr::null_mut())
 }
 fn dir_reap_locked(
-    d: *mut DsmDir,
+    dir: &mut DsmDir,
     name: &[u8],
     build: &[u8],
     size: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        let dir = &mut *d;
         for i in 0..DSM_DIR_ENTRIES {
             let handle = dir.ent[i].handle;
             let users = dir.ent[i].users.load(Ordering::Relaxed);
@@ -181,10 +170,7 @@ fn dir_reap_locked(
                     if let Some(n) = dir.collect_idle_warm_build(tb, &mut indices)
                         && n > 0
                     {
-                        let st = sift_dsm_host_reap_warm(d, indices.as_ptr(), n, err);
-                        if !st.is_ok() {
-                            return st;
-                        }
+                        sift_dsm_host_reap_warm(dir, &indices[..n])?;
                     }
                 }
                 continue;
@@ -194,7 +180,7 @@ fn dir_reap_locked(
                 dir.ent[i].handle = DSM_HANDLE_INVALID;
             }
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 fn dsm_try_impl(
@@ -203,108 +189,94 @@ fn dsm_try_impl(
     init: SiftDsmInitFn,
     first_size: bool,
     retention: u32,
-    out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut c_void, SiftError> {
     unsafe {
-        *out_ptr = ptr::null_mut();
-        let d = match dir_get() {
-            Ok(ptr) if ptr.is_null() => return SiftStatus::Ok,
-            Ok(ptr) => ptr,
-            Err(e) => return write_error(err, &e),
-        };
+        let d_ptr = dir_get()?;
+        if d_ptr.is_null() {
+            return Ok(ptr::null_mut());
+        }
+        let dir = &mut *d_ptr;
         let build_ptr = sift_dsm_host_code_id();
         let (name_bytes, build_bytes) = (cstr_bytes(name), cstr_bytes(build_ptr));
         if name_bytes.len() >= DSM_NAME_LEN || build_bytes.len() >= SIFT_DSM_CODE_ID_BYTES {
             const MSG: &[u8] = b"sift: the name or the build of the shared table %s is too long\0";
-            return sift_dsm_host_raise_invariant(MSG.as_ptr() as *const c_char, name, &mut *err);
+            sift_dsm_host_raise_invariant(MSG.as_ptr() as *const c_char, name)?;
+            return Ok(ptr::null_mut());
         }
         let limit = sift_dsm_host_shared_tables_limit().min(DSM_DIR_ENTRIES);
         let match_size = if first_size { 0u64 } else { size as u64 };
         sift_dsm_host_addin_lock(false);
-        let mut found_idx = (*d).find_index(name_bytes, build_bytes, match_size, limit);
+        let mut found_idx = dir.find_index(name_bytes, build_bytes, match_size, limit);
         let exclusive = match found_idx {
             None => true,
             Some(idx) => {
-                let h = (*d).ent[idx].handle;
+                let h = dir.ent[idx].handle;
                 sift_dsm_host_find_mapping(h).is_null()
             }
         };
         if exclusive {
             sift_dsm_host_addin_unlock();
             sift_dsm_host_addin_lock(true);
-            found_idx = (*d).find_index(name_bytes, build_bytes, match_size, limit);
+            found_idx = dir.find_index(name_bytes, build_bytes, match_size, limit);
         }
-        let mut seg = ptr::null_mut();
-        let mut ret_st: SiftStatus;
-        if let Some(idx) = found_idx {
-            let ent_ptr = &mut (*d).ent[idx] as *mut DsmDirEnt;
-            let ent_size = (*ent_ptr).size;
-            ret_st = sift_dsm_host_map_entry(ent_ptr, &mut seg, &mut *err);
-            if ret_st == SiftStatus::Ok {
+        let res: Result<*mut sift_abi::handles::DsmSegment, SiftError> = (|| {
+            if let Some(idx) = found_idx {
+                let ent_size = dir.ent[idx].size;
+                let seg = sift_dsm_host_map_entry(&mut dir.ent[idx])?;
+                let ent_ptr = &raw mut dir.ent[idx];
                 DSM_LOCAL.with(|c| c.borrow_mut().last_held = ent_ptr);
                 if exclusive {
-                    ret_st = dir_reap_locked(d, name_bytes, build_bytes, ent_size, &mut *err);
+                    dir_reap_locked(dir, name_bytes, build_bytes, ent_size)?;
                 }
+                return Ok(seg);
             }
-        } else {
-            ret_st = dir_reap_locked(d, name_bytes, build_bytes, size as u64, &mut *err);
-            if ret_st == SiftStatus::Ok {
-                match (*d).claim_slot(limit) {
-                    None => {
-                        DSM_LOCAL.with(|c| {
-                            c.borrow_mut()
-                                .set_why(cbuf_bytes(WHY_DIR_FULL), Some(cbuf_bytes(HINT_DIR_FULL)));
-                        });
-                    }
-                    Some((idx, evicted_handle)) => {
-                        if let Some(eh) = evicted_handle {
-                            sift_dsm_host_unpin_segment(eh);
-                            (*d).ent[idx].handle = DSM_HANDLE_INVALID;
-                        }
-                        let ent_ptr = &mut (*d).ent[idx] as *mut DsmDirEnt;
-                        let mut why_buf = [0u8; 256];
-                        let mut shortage = false;
-                        ret_st = sift_dsm_host_create_entry(
-                            ent_ptr,
-                            name,
-                            size,
-                            init,
-                            &mut seg,
-                            why_buf.as_mut_ptr() as *mut c_char,
-                            why_buf.len(),
-                            &mut shortage,
-                            &mut *err,
-                        );
-                        if ret_st == SiftStatus::Ok {
-                            if shortage || seg.is_null() {
-                                DSM_LOCAL.with(|c| {
-                                    c.borrow_mut().set_why(
-                                        cbuf_bytes(&why_buf),
-                                        Some(cbuf_bytes(HINT_SHORTAGE)),
-                                    );
-                                });
-                            } else {
-                                let ent = &mut *ent_ptr;
-                                if retention != 0 {
-                                    ent.users.fetch_or(retention, Ordering::AcqRel);
-                                }
-                                cbuf_copy(&mut ent.name, name_bytes);
-                                cbuf_copy(&mut ent.build, build_bytes);
-                                ent.size = size as u64;
-                                ent.handle = sift_dsm_host_seg_handle(seg);
-                                DSM_LOCAL.with(|c| c.borrow_mut().last_held = ent_ptr);
-                            }
-                        }
-                    }
-                }
+            dir_reap_locked(dir, name_bytes, build_bytes, size as u64)?;
+            let Some((idx, evicted_handle)) = dir.claim_slot(limit) else {
+                DSM_LOCAL.with(|c| {
+                    c.borrow_mut()
+                        .set_why(cbuf_bytes(WHY_DIR_FULL), Some(cbuf_bytes(HINT_DIR_FULL)));
+                });
+                return Ok(ptr::null_mut());
+            };
+            if let Some(eh) = evicted_handle {
+                sift_dsm_host_unpin_segment(eh);
+                dir.ent[idx].handle = DSM_HANDLE_INVALID;
             }
-        }
+            let mut why_buf = [0u8; 256];
+            let (seg, shortage) = sift_dsm_host_create_entry(
+                &mut dir.ent[idx],
+                name,
+                size,
+                init,
+                why_buf.as_mut_ptr() as *mut c_char,
+                why_buf.len(),
+            )?;
+            if shortage || seg.is_null() {
+                DSM_LOCAL.with(|c| {
+                    c.borrow_mut()
+                        .set_why(cbuf_bytes(&why_buf), Some(cbuf_bytes(HINT_SHORTAGE)));
+                });
+                return Ok(ptr::null_mut());
+            }
+            let ent = &mut dir.ent[idx];
+            if retention != 0 {
+                ent.users.fetch_or(retention, Ordering::AcqRel);
+            }
+            cbuf_copy(&mut ent.name, name_bytes);
+            cbuf_copy(&mut ent.build, build_bytes);
+            ent.size = size as u64;
+            ent.handle = sift_dsm_host_seg_handle(seg);
+            let ent_ptr: *mut DsmDirEnt = ent;
+            DSM_LOCAL.with(|c| c.borrow_mut().last_held = ent_ptr);
+            Ok(seg)
+        })();
         sift_dsm_host_addin_unlock();
-        if ret_st == SiftStatus::Ok && !seg.is_null() {
-            *out_ptr = sift_dsm_host_seg_addr(seg);
+        let seg = res?;
+        if !seg.is_null() {
+            Ok(sift_dsm_host_seg_addr(seg))
+        } else {
+            Ok(ptr::null_mut())
         }
-        ret_st
     }
 }
 pub unsafe fn sift_rs_dsm_try(
@@ -316,12 +288,19 @@ pub unsafe fn sift_rs_dsm_try(
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    unsafe { *out_ptr = ptr::null_mut() };
     let retention = match warm_mode {
         1 => DSM_DIR_WARM_LEDGER,
         2 => DSM_DIR_WARM_DSA,
         _ => 0,
     };
-    dsm_try_impl(name, size, init, first_size, retention, out_ptr, err)
+    match dsm_try_impl(name, size, init, first_size, retention) {
+        Ok(p) => {
+            unsafe { *out_ptr = p };
+            SiftStatus::Ok
+        }
+        Err(e) => unsafe { write_error(err, &e) },
+    }
 }
 pub unsafe fn sift_rs_dsm_unmap(
     name: *const c_char,
@@ -331,15 +310,15 @@ pub unsafe fn sift_rs_dsm_unmap(
     unsafe {
         let d = match dir_get() {
             Ok(ptr) if ptr.is_null() => return SiftStatus::Ok,
-            Ok(ptr) => ptr,
+            Ok(ptr) => &mut *ptr,
             Err(e) => return write_error(err, &e),
         };
         let build_ptr = sift_dsm_host_code_id();
         let (name_bytes, build_bytes) = (cstr_bytes(name), cstr_bytes(build_ptr));
         let limit = sift_dsm_host_shared_tables_limit().min(DSM_DIR_ENTRIES);
         sift_dsm_host_addin_lock(true);
-        if let Some(idx) = (*d).find_index(name_bytes, build_bytes, size as u64, limit) {
-            let ent = &mut (*d).ent[idx];
+        if let Some(idx) = d.find_index(name_bytes, build_bytes, size as u64, limit) {
+            let ent = &mut d.ent[idx];
             let h = ent.handle;
             let seg = sift_dsm_host_find_mapping(h);
             if !seg.is_null() {
@@ -361,32 +340,45 @@ pub unsafe fn sift_rs_dsm_find_build(
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *out_ptr = ptr::null_mut();
-        let d = match dir_get() {
-            Ok(ptr) if ptr.is_null() => return SiftStatus::Ok,
-            Ok(ptr) => ptr,
-            Err(e) => return write_error(err, &e),
-        };
+    let res: Result<*mut c_void, SiftError> = (|| unsafe {
+        let d_ptr = dir_get()?;
+        if d_ptr.is_null() {
+            return Ok(ptr::null_mut());
+        }
+        let dir = &mut *d_ptr;
         let (name_bytes, build_bytes) = (cstr_bytes(name), cstr_bytes(build));
         sift_dsm_host_addin_lock(false);
-        let found = (*d).find_index(name_bytes, build_bytes, 0, DSM_DIR_ENTRIES);
-        let mut seg = ptr::null_mut();
-        let mut ret_st = SiftStatus::Ok;
-        if let Some(idx) = found {
-            let ent_ptr = &mut (*d).ent[idx] as *mut DsmDirEnt;
-            let ent_size = (*ent_ptr).size as usize;
-            ret_st = sift_dsm_host_map_entry(ent_ptr, &mut seg, &mut *err);
-            if ret_st == SiftStatus::Ok {
-                DSM_LOCAL.with(|c| c.borrow_mut().last_held = ent_ptr);
-                sift_pg_base::guard::write_opt(size_out, ent_size);
+        let found = dir.find_index(name_bytes, build_bytes, 0, DSM_DIR_ENTRIES);
+        let seg_res = match found {
+            Some(idx) => {
+                let ent_size = dir.ent[idx].size as usize;
+                let r = sift_dsm_host_map_entry(&mut dir.ent[idx]);
+                if r.is_ok() {
+                    let ent_ptr = &raw mut dir.ent[idx];
+                    DSM_LOCAL.with(|c| c.borrow_mut().last_held = ent_ptr);
+                    sift_pg_base::guard::write_opt(size_out, ent_size);
+                }
+                r
             }
-        }
+            None => Ok(ptr::null_mut()),
+        };
         sift_dsm_host_addin_unlock();
-        if ret_st == SiftStatus::Ok && !seg.is_null() {
-            *out_ptr = sift_dsm_host_seg_addr(seg);
+        let seg = seg_res?;
+        if !seg.is_null() {
+            Ok(sift_dsm_host_seg_addr(seg))
+        } else {
+            Ok(ptr::null_mut())
         }
-        ret_st
+    })();
+    match res {
+        Ok(p) => {
+            unsafe { *out_ptr = p };
+            SiftStatus::Ok
+        }
+        Err(e) => {
+            unsafe { *out_ptr = ptr::null_mut() };
+            unsafe { write_error(err, &e) }
+        }
     }
 }
 fn dyn_table_get() -> *mut [DsmDynBytes; DSM_DYN_MAX] {
@@ -458,7 +450,7 @@ pub(crate) unsafe fn sift_rs_dsm_list(
         let mut copied_name = [0u8; DSM_NAME_LEN];
         let mut entry_size = 0u64;
         sift_dsm_host_addin_lock(false);
-        let ent = &(*d).ent[idx];
+        let ent = &(&*d).ent[idx];
         if ent.handle != DSM_HANDLE_INVALID && cbuf_bytes(&ent.build) == build_bytes {
             cbuf_copy(&mut copied_name, cbuf_bytes(&ent.name));
             entry_size = ent.size;
@@ -494,39 +486,33 @@ pub unsafe fn sift_rs_dsm_attach(
     out_ptr: &'_ mut *mut c_void,
     err: &'_ mut SiftErrBuf,
 ) -> SiftStatus {
-    (|| unsafe {
-        *out_ptr = ptr::null_mut();
+    let res: Result<*mut c_void, SiftError> = (|| unsafe {
         if !sift_dsm_host_in_tx_non_parallel() {
-            dsm_try_impl(name, size, init, false, 0, out_ptr, err).into_result()?;
-            if (*out_ptr).is_null() {
+            let p = dsm_try_impl(name, size, init, false, 0)?;
+            if p.is_null() {
                 *failed = true;
                 sift_dsm_host_log_shortage(name, what, guc, sift_dsm_why(), sift_rs_dsm_why_hint());
             }
-            return Ok(());
+            return Ok(p);
         }
         if sift_dsm_host_col_writing() {
             sift_dsm_host_deferred_note(name);
-            return Ok(());
+            return Ok(ptr::null_mut());
         }
-        let mut sub_failed = false;
         let mut msg_buf = [0u8; 256];
         let mut hint_buf = [0u8; 256];
-        sift_dsm_host_run_attach_subxact(
+        let (p, sub_failed) = sift_dsm_host_run_attach_subxact(
             name,
             size,
             init,
             what,
             test_fail,
             false,
-            out_ptr,
-            &mut sub_failed,
             msg_buf.as_mut_ptr() as *mut c_char,
             msg_buf.len(),
             hint_buf.as_mut_ptr() as *mut c_char,
             hint_buf.len(),
-            err,
-        )
-        .into_result()?;
+        )?;
         if sub_failed {
             let hint_ptr = if hint_buf[0] != 0 {
                 hint_buf.as_ptr() as *const c_char
@@ -541,12 +527,20 @@ pub unsafe fn sift_rs_dsm_attach(
                 msg_buf.as_ptr() as *const c_char,
                 hint_ptr,
             );
-            *out_ptr = ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
-        Ok(())
-    })()
-    .err()
-    .unwrap_or(SiftStatus::Ok)
+        Ok(p)
+    })();
+    match res {
+        Ok(p) => {
+            *out_ptr = p;
+            SiftStatus::Ok
+        }
+        Err(e) => {
+            *out_ptr = ptr::null_mut();
+            unsafe { write_error(err, &e) }
+        }
+    }
 }
 
 pub unsafe fn sift_rs_dsm_entry(
@@ -567,7 +561,7 @@ pub unsafe fn sift_rs_dsm_entry(
             Ok(None) => return SiftStatus::Ok,
             Err(e) => return write_error(err, &e),
         };
-        let ent = &(*d).ent[idx];
+        let ent = &(&*d).ent[idx];
         let handle = ent.handle;
         let mut users = ent.users.load(Ordering::Relaxed) & !DSM_DIR_WARM_BITS;
         if others_only
@@ -592,7 +586,7 @@ pub(crate) fn sift_rs_dsm_test_leak_user() -> bool {
     if last.is_null() {
         return false;
     }
-    unsafe { (*last).users.fetch_add(1, Ordering::Relaxed) };
+    unsafe { &*last }.users.fetch_add(1, Ordering::Relaxed);
     true
 }
 pub(crate) unsafe fn sift_rs_dsm_test_magic(
@@ -608,8 +602,9 @@ pub(crate) unsafe fn sift_rs_dsm_test_magic(
         Err(e) => return unsafe { write_error(err, &e) },
     };
     unsafe {
-        *was_out = (*d).magic;
-        (*d).magic = magic;
+        let dir = &mut *d;
+        *was_out = dir.magic;
+        dir.magic = magic;
         *ok_out = true;
     }
     SiftStatus::Ok

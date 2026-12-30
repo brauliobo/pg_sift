@@ -192,17 +192,12 @@ unsafe fn create_seg_raw(
     Err(sift_pg_base::guard::err_from_buf(st, &eb))
 }
 pub(crate) unsafe fn dsm_host_dir_segment(
-    out_dir: &mut *mut DsmDir,
     why_out: *mut c_char,
     why_cap: usize,
-    shortage_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(*mut DsmDir, bool), sift_host::SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        *out_dir = ptr::null_mut();
-        *shortage_out = false;
-
+        let mut shortage = false;
         let made = DIR_MADE.with(|c| {
             let (tried, ptr_m) = c.get();
             if tried {
@@ -213,7 +208,7 @@ pub(crate) unsafe fn dsm_host_dir_segment(
             let res = shmem_try_locked(c"pg_sift_dsm_dir_made", 4, &mut found);
             if let Ok(p) = res {
                 if !p.is_null() && !found {
-                    (*p.cast::<AtomicU32>()).store(0, Ordering::Relaxed);
+                    (&*p.cast::<AtomicU32>()).store(0, Ordering::Relaxed);
                 }
                 c.set((true, p.cast()));
             } else {
@@ -221,35 +216,28 @@ pub(crate) unsafe fn dsm_host_dir_segment(
             }
             dsm_host_addin_unlock();
             res.map(|p| p.cast::<AtomicU32>())
-        });
-        let made = match made {
-            Ok(m) => m,
-            Err(e) => return sift_pg_base::guard::write_error(err, &e),
-        };
-        if made.is_null() || (*made).load(Ordering::Relaxed) == 0 {
-            match create_seg_raw(
+        })?;
+        if made.is_null() || (&*made).load(Ordering::Relaxed) == 0 {
+            let seg = create_seg_raw(
                 c"pg_sift_dsm_dir".as_ptr(),
                 core::mem::size_of::<DsmDir>(),
                 why_out,
                 why_cap,
-                &mut *(shortage_out),
-            ) {
-                Ok(p) if p.is_null() => return SiftStatus::Ok,
-                Ok(p) => dsm_detach(p),
-                Err(e) => return sift_pg_base::guard::write_error(err, &e),
+                &mut shortage,
+            )?;
+            if seg.is_null() {
+                return Ok((ptr::null_mut(), shortage));
             }
+            dsm_detach(seg);
         }
         let mut r = EntryNamedSegment::default();
         r.p0 = c"pg_sift_dsm_dir".as_ptr().cast_mut().cast();
         r.u64s_0 = core::mem::size_of::<DsmDir>() as u64;
-        let st = r.call(err);
-        if st == SiftStatus::Ok {
-            *out_dir = r.p2.cast();
-            if !made.is_null() {
-                (*made).store(1, Ordering::Relaxed);
-            }
+        r.try_call()?;
+        if !made.is_null() {
+            (&*made).store(1, Ordering::Relaxed);
         }
-        st
+        Ok((r.p2.cast(), shortage))
     }
 }
 pub unsafe fn dsm_host_code_id() -> *const c_char {
@@ -293,115 +281,94 @@ pub(crate) fn dsm_host_unpin_segment(handle: u32) {
     unsafe { dsm_unpin_segment(handle) };
 }
 pub(crate) unsafe fn dsm_host_map_entry(
-    e: *mut DsmDirEnt,
-    out_seg: *mut *mut DsmSegment,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { *out_seg = ptr::null_mut() };
-    let handle = unsafe { (*e).handle };
+    e: &mut DsmDirEnt,
+) -> Result<*mut DsmSegment, sift_host::SiftError> {
+    let handle = e.handle;
     let existing = unsafe { dsm_find_mapping(handle) };
     if !existing.is_null() {
-        unsafe { *out_seg = existing };
-        return SiftStatus::Ok;
+        return Ok(existing);
     }
     let mut r = EntrySegmentOpen::default();
     r.b0 = true;
     r.i32s_0 = 0;
     r.u32s_0 = handle;
-    r.p0 = unsafe { (*e).name.as_ptr().cast_mut().cast() };
-    let st = unsafe { r.call(err) };
-    if st != SiftStatus::Ok {
+    r.p0 = e.name.as_ptr().cast_mut().cast();
+    if let Err(err) = unsafe { r.try_call() } {
         let partial = unsafe { dsm_find_mapping(handle) };
         if !partial.is_null() {
             unsafe { dsm_detach(partial) };
         }
-        return st;
+        return Err(err);
     }
-    let mut r = EntrySegmentPin {
+    let mut pin = EntrySegmentPin {
         b0: true,
         p4: r.p4.cast(),
-        users: unsafe { &raw mut (*e).users },
+        users: &raw mut e.users,
         ..Default::default()
     };
-    let st2 = unsafe { r.call(err) };
-    if st2 != SiftStatus::Ok {
+    if let Err(err) = unsafe { pin.try_call() } {
         let partial = unsafe { dsm_find_mapping(handle) };
         if !partial.is_null() {
             unsafe { dsm_detach(partial) };
         }
-        return st2;
+        return Err(err);
     }
-    unsafe { *out_seg = r.p4 };
-    SiftStatus::Ok
+    Ok(pin.p4)
 }
 
 pub(crate) unsafe fn dsm_host_create_entry(
-    e: *mut DsmDirEnt,
+    e: &mut DsmDirEnt,
     name: *const c_char,
     size: usize,
     init: SiftDsmInitFn,
-    out_seg: *mut *mut DsmSegment,
     why_out: *mut c_char,
     why_cap: usize,
-    shortage_out: &'_ mut bool,
-    err: &'_ mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { *out_seg = ptr::null_mut() };
-    *shortage_out = false;
-
-    let seg = match unsafe { create_seg_raw(name, size, why_out, why_cap, &mut *(shortage_out)) } {
-        Ok(s) if s.is_null() => return SiftStatus::Ok,
-        Ok(s) => s,
-        Err(e) => return unsafe { sift_pg_base::guard::write_error(err, &e) },
-    };
+) -> Result<(*mut DsmSegment, bool), sift_host::SiftError> {
+    let mut shortage = false;
+    let seg = unsafe { create_seg_raw(name, size, why_out, why_cap, &mut shortage)? };
+    if seg.is_null() {
+        return Ok((ptr::null_mut(), shortage));
+    }
     let mut r = EntrySegmentPin::default();
     r.b0 = true;
     r.b1 = true;
     r.init = Some(init);
-    r.users = unsafe { &raw mut (*e).users };
+    r.users = &raw mut e.users;
     r.p4 = seg;
-    let st = unsafe { r.call(err) };
-    if st != SiftStatus::Ok {
+    if let Err(err) = unsafe { r.try_call() } {
         unsafe { dsm_detach(seg) };
-        return st;
+        return Err(err);
     }
-    unsafe { *out_seg = seg };
-    SiftStatus::Ok
+    Ok((seg, shortage))
 }
 pub(crate) unsafe fn dsm_host_reap_warm(
-    d: *mut DsmDir,
-    indices: *const usize,
-    n: usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+    d: &mut DsmDir,
+    indices: &[usize],
+) -> Result<(), sift_host::SiftError> {
     let mut areas = [ptr::null_mut::<sift_abi::PgDsaArea>(); DSM_DIR_ENTRIES];
-    let mut st = SiftStatus::Ok;
-    for (i, &idx) in unsafe { sift_pg_base::guard::opt_slice(indices, n) }
-        .iter()
-        .enumerate()
-    {
-        let e = unsafe { &mut (*d).ent[idx] };
+    let mut res: Result<(), sift_host::SiftError> = Ok(());
+    for (i, &idx) in indices.iter().enumerate() {
+        let e = &mut d.ent[idx];
         if e.users.load(Ordering::Relaxed) == DSM_DIR_WARM_DSA {
             let mut r = EntryAreaAttach::default();
             r.u32s_0 = e.handle;
-            st = unsafe { r.call(err) };
-            if st != SiftStatus::Ok {
-                break;
+            match unsafe { r.try_call() } {
+                Ok(()) => areas[i] = r.p0,
+                Err(err) => {
+                    res = Err(err);
+                    break;
+                }
             }
-            areas[i] = r.p0;
         }
     }
-    if st == SiftStatus::Ok {
-        for (i, &idx) in unsafe { sift_pg_base::guard::opt_slice(indices, n) }
-            .iter()
-            .enumerate()
-        {
-            let e = unsafe { &mut (*d).ent[idx] };
+    if res.is_ok() {
+        for (i, &idx) in indices.iter().enumerate() {
+            let e = &mut d.ent[idx];
             if !areas[i].is_null() {
                 let mut r = EntryAreaUnpin::default();
                 r.p0 = areas[i];
-                st = unsafe { r.call(err) };
-                if st != SiftStatus::Ok {
+                if let Err(err) = unsafe { r.try_call() } {
+                    res = Err(err);
                     break;
                 }
             }
@@ -410,13 +377,13 @@ pub(crate) unsafe fn dsm_host_reap_warm(
             e.users.store(0, Ordering::Relaxed);
         }
     }
-    for area in &areas[..n] {
+    for &area in &areas[..indices.len()] {
         if !area.is_null() {
-            unsafe { sift_shm_host_dsa_detach(*area) };
+            unsafe { sift_shm_host_dsa_detach(area) };
         }
     }
     let _ = PG_CACHE_LINE_SIZE;
-    st
+    res
 }
 pub(crate) fn dsm_host_dyn_table() -> *mut DsmDynBytes {
     dsm_host_addin_lock(true);
@@ -446,12 +413,11 @@ pub(crate) unsafe fn dsm_host_deferred_note(name: *const c_char) {
     unsafe {
         let nm = sift_pg_base::cstr::cstr_bytes(name);
         let base = (&raw mut sift_dsm_deferred).cast::<CSiftDsmDeferred>();
-        for i in 0..8 {
-            let slot = base.add(i);
-            let existing = CStr::from_ptr((*slot).name.as_ptr()).to_bytes();
-            if (*slot).n == 0 || existing == nm {
-                copy_c_msg((*slot).name.as_mut_ptr(), (*slot).name.len(), nm);
-                (*slot).n += 1;
+        for slot in sift_pg_base::guard::opt_slice_mut(base, 8) {
+            let existing = CStr::from_ptr(slot.name.as_ptr()).to_bytes();
+            if slot.n == 0 || existing == nm {
+                copy_c_msg(slot.name.as_mut_ptr(), slot.name.len(), nm);
+                slot.n += 1;
                 return;
             }
         }
@@ -537,18 +503,13 @@ pub(crate) unsafe fn dsm_host_run_attach_subxact(
     what: *const c_char,
     test_fail: bool,
     _first_size: bool,
-    out_ptr: &'_ mut *mut c_void,
-    failed_out: &'_ mut bool,
     msg_out: *mut c_char,
     msg_cap: usize,
     hint_out: *mut c_char,
     hint_cap: usize,
-    err: &'_ mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(*mut c_void, bool), sift_host::SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        *out_ptr = ptr::null_mut();
-        *failed_out = false;
         if msg_cap > 0 {
             *msg_out = 0;
         }
@@ -571,14 +532,9 @@ pub(crate) unsafe fn dsm_host_run_attach_subxact(
         r.p7 = (&raw mut ctx).cast();
         r.u64s_1 = msg_cap as u64;
         r.u64s_2 = hint_cap as u64;
-        let st = r.call(err);
-        if st == SiftStatus::Ok {
-            *failed_out = r.b2;
-            if !r.b2 {
-                *out_ptr = ctx.result;
-            }
-        }
-        st
+        r.try_call()?;
+        let ptr = if r.b2 { ptr::null_mut() } else { ctx.result };
+        Ok((ptr, r.b2))
     }
 }
 pub(crate) fn dsm_host_is_bgworker() -> bool {
@@ -598,13 +554,12 @@ pub(crate) fn dsm_host_test_fail_spec() -> *const c_char {
 pub(crate) unsafe fn dsm_host_raise_invariant(
     msg: *const c_char,
     name: *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut r = EntryInitLock::default();
     r.i32s_0 = 2;
     r.p0 = msg.cast_mut().cast();
     r.p1 = name.cast_mut().cast();
-    unsafe { r.call(err) }
+    unsafe { r.try_call() }
 }
 /* ---- Direct C-ABI exports moved from shm_dsmreg_pg.c ---- */
 pub unsafe extern "C" fn sift_dsm_code_id() -> *const c_char {

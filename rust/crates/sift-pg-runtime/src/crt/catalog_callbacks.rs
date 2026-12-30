@@ -150,6 +150,7 @@ pub unsafe extern "C" fn sift_rs_amoptions(reloptions: u64, validate: bool) -> *
         let mut new_given = false;
         let n = r.i32s_0;
         let dl = r.p1;
+        let opts_ref = &mut *o;
         for i in 0..n {
             let mut dr = EntryOptionName::default();
             dr.p0 = dl;
@@ -157,7 +158,7 @@ pub unsafe extern "C" fn sift_rs_amoptions(reloptions: u64, validate: bool) -> *
             pg_global::call(|err| dr.call(err));
             let nm = sift_pg_base::cstr::cstr_bytes(dr.p1.cast());
             if nm == b"accent_folding" {
-                (*o).accent_folding_set = true;
+                opts_ref.accent_folding_set = true;
             } else if nm == b"write_buffer_limit" {
                 new_given = true;
             } else if nm == b"mutable_limit" {
@@ -171,13 +172,13 @@ pub unsafe extern "C" fn sift_rs_amoptions(reloptions: u64, validate: bool) -> *
             }
         }
         if alias_given && !new_given {
-            (*o).write_buffer_limit = (*o).mutable_limit;
+            opts_ref.write_buffer_limit = opts_ref.mutable_limit;
         }
         let pmax = core_limits()[1] as i32;
-        if validate && (*o).prefix_index > pmax {
+        if validate && opts_ref.prefix_index > pmax {
             let msg = CString::new(format!(
                 "invalid prefix_index option \"{}\": must be between 0 and {pmax}",
-                (*o).prefix_index
+                opts_ref.prefix_index
             ))
             .unwrap_or_default();
             core_ereport(PG_ERROR, ERRCODE_INVALID_PARAM_VAL, &msg, None, None);
@@ -196,7 +197,7 @@ pub unsafe extern "C" fn sift_index_options(index: *mut HostRel) -> *const CSift
             return r.p1.cast();
         }
         DEFAULT_OPTS.with(|cell| {
-            (*cell.get()).write_buffer_limit = core_limits()[0] as i32;
+            (&mut *cell.get()).write_buffer_limit = core_limits()[0] as i32;
             cell.get()
         })
     }
@@ -204,7 +205,7 @@ pub unsafe extern "C" fn sift_index_options(index: *mut HostRel) -> *const CSift
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_options_stemmer(opts: *const CSiftOptions) -> *const c_char {
     unsafe {
-        let off = (*opts).stemmer;
+        let off = (&*opts).stemmer;
         if off != 0 {
             opts.cast::<c_char>().offset(off as isize)
         } else {
@@ -215,7 +216,7 @@ pub unsafe extern "C" fn sift_options_stemmer(opts: *const CSiftOptions) -> *con
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_options_fields(opts: *const CSiftOptions) -> *const c_char {
     unsafe {
-        let off = (*opts).fields;
+        let off = (&*opts).fields;
         if off != 0 {
             opts.cast::<c_char>().offset(off as isize)
         } else {
@@ -537,18 +538,17 @@ pub(crate) unsafe fn pg_snap_read(
     out: &mut crate::root::vis_snapkey::PgSnapFields,
 ) {
     let mut r = EntrySnapshot::default();
-    let mut eb = SiftErrBuf::default();
     r.p0 = snap.cast_mut().cast();
-    let _ = unsafe { r.call(&mut eb) };
-    (*out).mvcc = r.b0;
-    (*out).suboverflowed = r.b1;
-    (*out).recovery = r.b2;
-    (*out).xmin = r.u32s_0;
-    (*out).xmax = r.u32s_1;
-    (*out).xcnt = r.u32s_2;
-    (*out).subxcnt = r.i32s_0;
-    (*out).xip = r.p1.cast();
-    (*out).subxip = r.p2.cast();
+    let _ = unsafe { r.try_call() };
+    out.mvcc = r.b0;
+    out.suboverflowed = r.b1;
+    out.recovery = r.b2;
+    out.xmin = r.u32s_0;
+    out.xmax = r.u32s_1;
+    out.xcnt = r.u32s_2;
+    out.subxcnt = r.i32s_0;
+    out.xip = r.p1.cast();
+    out.subxip = r.p2.cast();
 }
 pub(crate) unsafe fn tz_is_utc(tz: *const u8) -> bool {
     let mut off: c_long = 0;
@@ -615,8 +615,7 @@ pub unsafe fn cache_create_context(name: *const c_char) -> *mut HostMemCtx {
     out
 }
 pub(crate) unsafe fn cache_destroy_hash(htab: *mut u8) {
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe { sift_rs_r3_cache_destroy_hash(htab.cast(), &mut eb) };
+    let _ = unsafe { sift_rs_r3_cache_destroy_hash(htab) };
 }
 pub(crate) unsafe fn hash_create(
     name: *const c_char,
@@ -626,14 +625,13 @@ pub(crate) unsafe fn hash_create(
     hcxt: *mut HostMemCtx,
 ) -> *mut u8 {
     let mut r = EntryHash::default();
-    let mut eb = SiftErrBuf::default();
     r.i32s_0 = 0;
     r.p0 = name.cast_mut().cast();
     r.p1 = hcxt.cast();
     r.u64s_0 = nelem as u64;
     r.u64s_1 = keysize as u64;
     r.u64s_2 = entrysize as u64;
-    let _ = unsafe { r.call(&mut eb) };
+    let _ = unsafe { r.try_call() };
     r.p2.cast()
 }
 pub(crate) unsafe fn hash_search(
@@ -643,13 +641,12 @@ pub(crate) unsafe fn hash_search(
     found: *mut bool,
 ) -> *mut u8 {
     let mut r = EntryHash::default();
-    let mut eb = SiftErrBuf::default();
     r.i32s_0 = 1;
     r.i32s_1 = action;
     r.p0 = htab.cast();
     r.p1 = key.cast_mut().cast();
     r.p3 = found.cast();
-    let _ = unsafe { r.call(&mut eb) };
+    let _ = unsafe { r.try_call() };
     r.p2.cast()
 }
 pub unsafe fn mcxt_register_cb(
@@ -659,15 +656,15 @@ pub unsafe fn mcxt_register_cb(
     arg: *mut u8,
 ) {
     unsafe {
-        (*cb).func = Some(func);
-        (*cb).arg = arg.cast();
-        (*cb).next = ptr::null_mut();
+        let cb_ref = &mut *cb;
+        cb_ref.func = Some(func);
+        cb_ref.arg = arg.cast();
+        cb_ref.next = ptr::null_mut();
         let mut r = EntryHash::default();
-        let mut eb = SiftErrBuf::default();
         r.i32s_0 = 2;
         r.p0 = cx.cast();
         r.p1 = cb.cast();
-        let _ = r.call(&mut eb);
+        let _ = r.try_call();
     }
 }
 /* ---- Reloption registration ---- */

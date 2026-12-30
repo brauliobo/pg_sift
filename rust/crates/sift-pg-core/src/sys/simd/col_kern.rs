@@ -235,9 +235,8 @@ pub(crate) unsafe fn expand_parents_vec<V: Copy, const STEP: usize>(
 ) {
     unsafe {
         let mut i = 0u32;
-        for p in 0..np {
-            let v = splat(p);
-            let e = *end.add(p as usize);
+        for (p, &e) in opt_slice(end, np as usize).iter().enumerate() {
+            let v = splat(p as u32);
             for pos in (i..e).step_by(STEP) {
                 store(parent.add(pos as usize), v);
             }
@@ -309,17 +308,18 @@ pub(crate) unsafe fn anc_match_vec<T: Copy, const STEP: usize>(
 ) {
     unsafe {
         let nw = (n as usize).div_ceil(64);
-        if nw > 0 {
-            sift_pg_base::guard::opt_slice_mut(bits, nw).fill(0);
-        }
+        let bits_s = opt_slice_mut(bits, nw);
+        bits_s.fill(0);
         let mut i = 0u32;
         while i + (STEP as u32) <= n {
-            *bits.add((i >> 6) as usize) |= step_mask(a.add(i as usize)) << (i & 63);
+            bits_s[(i >> 6) as usize] |= step_mask(a.add(i as usize)) << (i & 63);
             i += STEP as u32;
         }
-        for idx in i..n {
-            if one(*a.add(idx as usize)) {
-                *bits.add((idx >> 6) as usize) |= 1u64 << (idx & 63);
+        let a_s = opt_slice(a, n as usize);
+        for (offset, &val) in a_s.get(i as usize..).unwrap_or(&[]).iter().enumerate() {
+            let idx = (i as usize) + offset;
+            if one(val) {
+                bits_s[idx >> 6] |= 1u64 << (idx & 63);
             }
         }
     }
@@ -468,18 +468,20 @@ pub(crate) unsafe extern "C" fn colk_zone_set_sc(
         return;
     }
     unsafe {
-        let p = [*probe, *probe.add(1), *probe.add(2), *probe.add(3)];
+        let p = opt_slice(probe, 4);
+        if p.len() < 4 {
+            return;
+        }
         let nw = n.div_ceil(64);
-        for w in 0..nw {
+        let sets = opt_slice(set, n as usize);
+        let keep_s = opt_slice_mut(keep, nw as usize);
+        for (w, (k_word, chunk)) in keep_s.iter_mut().zip(sets.chunks(64)).enumerate() {
             let mut m = 0u64;
-            let start = (w * 64) as usize;
-            let end = (n as usize).min(start + 64);
-            for i in start..end {
-                let s = *set.add(i);
+            for (bit, s) in chunk.iter().enumerate() {
                 let any = (s[0] & p[0]) | (s[1] & p[1]) | (s[2] & p[2]) | (s[3] & p[3]);
-                m |= u64::from(any != 0) << (i & 63);
+                m |= u64::from(any != 0) << bit;
             }
-            *keep.add(w as usize) &= m | !colk_tail(n, w);
+            *k_word &= m | !colk_tail(n, w as u32);
         }
     }
 }
@@ -498,10 +500,11 @@ pub(crate) unsafe extern "C" fn colk_unpack_sc(src: *const u8, bits: u32, n: u32
         } else {
             (1u32 << bits) - 1
         };
-        for i in 0..(n as usize) {
+        let out = opt_slice_mut(dst, n as usize);
+        for (i, slot) in out.iter_mut().enumerate() {
             let pos = (i as u64) * u64::from(bits);
             let raw = ptr::read_unaligned(src.add((pos >> 3) as usize).cast::<u64>());
-            *dst.add(i) = ((raw >> (pos & 7)) as u32) & mask;
+            *slot = ((raw >> (pos & 7)) as u32) & mask;
         }
     }
 }
@@ -528,8 +531,11 @@ pub(crate) unsafe extern "C" fn colk_int_stats_sc(
         *mn = lo;
         *mx = hi;
         *sum = s as i64;
-        *sq = q0;
-        *sq.add(1) = q1;
+        let sq_s = opt_slice_mut(sq, 2);
+        if sq_s.len() >= 2 {
+            sq_s[0] = q0;
+            sq_s[1] = q1;
+        }
     }
 }
 pub(crate) unsafe extern "C" fn colk_gather_stats_sc(
@@ -544,8 +550,8 @@ pub(crate) unsafe extern "C" fn colk_gather_stats_sc(
         let mut s = 0u64;
         let mut lo = i64::MAX;
         let mut hi = i64::MIN;
-        for k in 0..(n as usize) {
-            let v = *a.add(*idx.add(k) as usize);
+        for &ix in opt_slice(idx, n as usize) {
+            let v = *a.add(ix as usize);
             s = s.wrapping_add(v as u64);
             lo = lo.min(v);
             hi = hi.max(v);

@@ -17,8 +17,8 @@ use crate::crt::{CLockRelId, pg_rs_call};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgErrorData, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
-use sift_pg_f2_storage::storage::common::pg_rs_call_out;
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
 super::host_fns! {
     pub fn sift_r3_host_maint_is_autovacuum() -> bool => crate::crt::host::leaf::q_rt::maint_autovac() != 0;
     pub(crate) fn sift_r3_host_guc_maint_work_mem() -> i32 => unsafe { super::pg_syms::maintenance_work_mem };
@@ -144,8 +144,9 @@ pub unsafe fn sift_r3_host_pstrdup_in_cur(s: *const c_char, err: *mut SiftErrBuf
 }
 pub unsafe extern "C" fn sift_errctx_name(relid: u32) -> *mut c_char {
     unsafe {
-        pg_global::call_out(ptr::null_mut(), |out, eb| {
-            sift_rs_r3_errctx_name(relid, out, eb)
+        pg_global::result_out(ptr::null_mut(), |out| {
+            *out = sift_rs_r3_errctx_name(relid)?;
+            Ok(())
         })
     }
 }
@@ -166,11 +167,11 @@ pub unsafe extern "C" fn sift_test_check_disk_full(nblocks: u32) {
         }
     }
 }
-pub(crate) unsafe fn sift_r3_host_test_disk_full(nblocks: u32, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { super::write_res(err, pg::sift_crt_pg_disk_limit(u64::from(nblocks))) }
+pub(crate) unsafe fn sift_r3_host_test_disk_full(nblocks: u32) -> Result<(), SiftError> {
+    unsafe { pg::sift_crt_pg_disk_limit(u64::from(nblocks)) }
 }
-pub(crate) unsafe fn sift_r3_host_catalog_prime(err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { super::write_res(err, pg::sift_crt_pg_init_catalog()) }
+pub(crate) unsafe fn sift_r3_host_catalog_prime() -> Result<(), SiftError> {
+    unsafe { pg::sift_crt_pg_init_catalog() }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_host_unlock_rel_ext(rel: *mut HostRel) {
@@ -189,7 +190,7 @@ pub unsafe fn sift_r3_host_maint_ring() -> *mut u8 {
     unsafe { super::pg_syms::sift_maint_ring.cast() }
 }
 pub unsafe extern "C" fn sift_extension_prepare(rel: *mut HostRel) {
-    unsafe { pg_rs_call(rel, |eb| sift_rs_r3_extension_prepare(rel, eb)) };
+    unsafe { pg_result(rel, || sift_rs_r3_extension_prepare(rel)) };
 }
 pub unsafe extern "C" fn sift_extension_lock(rel: *mut HostRel) {
     unsafe { pg_rs_call(rel, |eb| sift_rs_r3_extension_lock(rel, eb)) };
@@ -200,15 +201,17 @@ pub unsafe extern "C" fn sift_extend_zeroed_to_bas(
     bas: *mut c_void,
 ) -> c_int {
     unsafe {
-        pg_rs_call_out(rel, 0, |out, eb| {
-            sift_rs_r3_extend_zeroed_to_bas(rel, nblocks, bas, out, eb)
+        pg_result_out(rel, 0, |out| {
+            *out = sift_rs_r3_extend_zeroed_to_bas(rel, nblocks, bas.cast())?;
+            Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_extend_zeroed_to(rel: *mut HostRel, nblocks: u32) -> c_int {
     unsafe {
-        pg_rs_call_out(rel, 0, |out, eb| {
-            sift_rs_r3_extend_zeroed_to(rel, nblocks, out, eb)
+        pg_result_out(rel, 0, |out| {
+            *out = sift_rs_r3_extend_zeroed_to(rel, nblocks)?;
+            Ok(())
         })
     }
 }
@@ -218,8 +221,9 @@ pub unsafe extern "C" fn sift_extend_zeroed_locked_to(
     nblocks: u32,
 ) -> u32 {
     unsafe {
-        pg_rs_call_out(rel, eof, |out, eb| {
-            sift_rs_r3_extend_zeroed_locked_to(rel, eof, nblocks, out, eb)
+        pg_result_out(rel, eof, |out| {
+            *out = sift_rs_r3_extend_zeroed_locked_to(rel, eof, nblocks)?;
+            Ok(())
         })
     }
 }
@@ -233,14 +237,11 @@ pub unsafe extern "C" fn sift_subxact_must_rethrow(e: *const PgErrorData) -> boo
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_subxact_rethrow(e: *mut PgErrorData) {
     unsafe {
-        pg_global::call(|eb| {
+        pg_global::result(|| {
             if crate::crt::host::leaf::q_rt::subxact_must_rethrow(ptr::null()) != 0 {
-                let st = sift_r3_host_check_interrupts(eb);
-                if !st.is_ok() {
-                    return st;
-                }
+                sift_pg_base::host_result!(sift_r3_host_check_interrupts())?;
             }
-            sift_r3_host_check_rethrow_edata(e, eb)
+            sift_r3_host_check_rethrow_edata(e)
         });
     }
 }
@@ -268,30 +269,32 @@ pub(crate) unsafe fn sift_crt_check_one(
     max_problems: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let st = unsafe { sift_rs_r3_check_validate_max(max_problems, &mut *err) };
-    if !st.is_ok() {
-        return st;
-    }
     unsafe {
         super::write_res(
             err,
-            op_rt::check_one_exec(
-                fcinfo.cast(),
-                u64::from(relid),
-                u64::from(heapallindexed),
-                i64::from(max_problems),
-            ),
+            sift_rs_r3_check_validate_max(max_problems).and_then(|()| {
+                op_rt::check_one_exec(
+                    fcinfo.cast(),
+                    u64::from(relid),
+                    u64::from(heapallindexed),
+                    i64::from(max_problems),
+                )
+            }),
         )
     }
 }
 super::host_fns! { unsafe
     pub(crate) fn sift_r3_host_errctx_report(what: *const c_char, name: *const c_char, segmented: bool, seg: u64) => pg::sift_crt_pg_error_context(what, name, segmented, seg);
-    pub(crate) fn sift_r3_host_lock_rel_ext(rel: *mut HostRel, err: &mut SiftErrBuf) -> SiftStatus => super::write_res(err, pg::sift_crt_pg_lock_extension(rel.cast()));
-    pub(crate) fn sift_r3_host_extend_zeroed_to_bas(rel: *mut HostRel, nblocks: u32, bas: *mut u8, out_buf: *mut i32, err: &mut SiftErrBuf) -> SiftStatus => super::write_out_res(out_buf, err, pg::sift_crt_pg_extend_zeroed(rel.cast(), bas.cast(), u64::from(nblocks)).map(|v| v as i32));
-    pub(crate) fn sift_r3_host_extend_by_batch(rel: *mut HostRel, want: u32, out_got: &mut u32, err: &mut SiftErrBuf) -> SiftStatus => super::write_out_res(out_got, err, pg::sift_crt_pg_extend_batch(rel.cast(), u64::from(want)).map(|v| v as u32));
-    pub(crate) fn sift_r3_host_check_run_direct(step: CCheckStepFn, arg: *mut u8, err: &mut SiftErrBuf) -> SiftStatus => super::write_res(err, pg::sift_crt_pg_check_direct(step, arg.cast()));
-    pub(crate) fn sift_r3_host_check_run_subxact(step: CCheckStepFn, arg: *mut u8, err_cx: *mut HostMemCtx, out_edata: *mut *mut PgErrorData, out_sqlerrcode: *mut i32, err: &mut SiftErrBuf) -> SiftStatus => super::write_res(err, pg::sift_crt_pg_run_step(step, arg.cast(), err_cx.cast(), out_edata, out_sqlerrcode));
-    pub(crate) fn sift_r3_host_check_put_problem_and_free(ck: *mut CCheck, segment: u64, edata: *mut PgErrorData, err: &mut SiftErrBuf) -> SiftStatus => super::write_res(err, op_rt::check_put_prob(ck.cast(), edata, segment));
-    pub(crate) fn sift_r3_host_check_rethrow_edata(edata: *mut PgErrorData, err: &mut SiftErrBuf) -> SiftStatus => super::write_res(err, pg::sift_crt_pg_rethrow(edata));
+    pub(crate) fn sift_r3_host_lock_rel_ext(rel: *mut HostRel) -> Result<(), SiftError> => pg::sift_crt_pg_lock_extension(rel.cast());
+    pub(crate) fn sift_r3_host_extend_zeroed_to_bas(rel: *mut HostRel, nblocks: u32, bas: *mut u8) -> Result<i32, SiftError> => pg::sift_crt_pg_extend_zeroed(rel.cast(), bas.cast(), u64::from(nblocks)).map(|v| v as i32);
+    pub(crate) fn sift_r3_host_extend_by_batch(rel: *mut HostRel, want: u32) -> Result<u32, SiftError> => pg::sift_crt_pg_extend_batch(rel.cast(), u64::from(want)).map(|v| v as u32);
+    pub(crate) fn sift_r3_host_check_run_direct(step: CCheckStepFn, arg: *mut u8) -> Result<(), SiftError> => pg::sift_crt_pg_check_direct(step, arg.cast());
+    pub(crate) fn sift_r3_host_check_run_subxact(step: CCheckStepFn, arg: *mut u8, err_cx: *mut HostMemCtx) -> Result<(*mut PgErrorData, i32), SiftError> => {
+        let (mut edata, mut sqlerrcode) = (ptr::null_mut(), 0i32);
+        pg::sift_crt_pg_run_step(step, arg.cast(), err_cx.cast(), &mut edata, &mut sqlerrcode)?;
+        Ok((edata, sqlerrcode))
+    };
+    pub(crate) fn sift_r3_host_check_put_problem_and_free(ck: *mut CCheck, segment: u64, edata: *mut PgErrorData) -> Result<(), SiftError> => op_rt::check_put_prob(ck.cast(), edata, segment);
+    pub(crate) fn sift_r3_host_check_rethrow_edata(edata: *mut PgErrorData) -> Result<(), SiftError> => pg::sift_crt_pg_rethrow(edata);
     pub(crate) fn sift_r3_host_check_dispatch_rel(ck: *mut CCheck, relid: u32, heapallindexed: bool, err: &mut SiftErrBuf) -> SiftStatus => super::write_res(err, op_rt::check_dispatch_rel(ck.cast(), u64::from(relid), u64::from(heapallindexed)));
 }

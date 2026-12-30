@@ -13,37 +13,43 @@ pub(super) use crate::crt::entry::{
 #[inline]
 pub(super) unsafe fn dlist_init(head: *mut DListHead) {
     unsafe {
-        let h = ptr::addr_of_mut!((*head).head);
-        (*h).next = h;
-        (*h).prev = h;
+        let h = &mut (&mut *head).head;
+        let h_ptr: *mut DListNode = h;
+        h.next = h_ptr;
+        h.prev = h_ptr;
     }
 }
 #[inline]
 pub(super) unsafe fn dlist_is_empty(head: *const DListHead) -> bool {
     unsafe {
-        let h = ptr::addr_of!((*head).head);
-        let next = (*h).next;
+        let h = &(&*head).head;
+        let next = h.next;
         next.is_null() || core::ptr::eq(next, h)
     }
 }
 #[inline]
 pub(super) unsafe fn dlist_push_tail(head: *mut DListHead, node: *mut DListNode) {
     unsafe {
-        let h = ptr::addr_of_mut!((*head).head);
-        if (*h).next.is_null() {
+        let h = &mut (&mut *head).head;
+        if h.next.is_null() {
             dlist_init(head);
         }
-        (*node).next = h;
-        (*node).prev = (*h).prev;
-        (*(*h).prev).next = node;
-        (*h).prev = node;
+        let h_ptr: *mut DListNode = h;
+        let prev_ptr = h.prev;
+        let n = &mut *node;
+        n.next = h_ptr;
+        n.prev = prev_ptr;
+        (&mut *prev_ptr).next = node;
+        h.prev = node;
     }
 }
 #[inline]
 pub(super) unsafe fn dlist_delete(node: *mut DListNode) {
     unsafe {
-        (*(*node).prev).next = (*node).next;
-        (*(*node).next).prev = (*node).prev;
+        let n = &*node;
+        let (prev, next) = (n.prev, n.next);
+        (&mut *prev).next = next;
+        (&mut *next).prev = prev;
     }
 }
 #[inline]
@@ -72,7 +78,7 @@ fn lru_victim(c: &mut SiftCacheLru) -> *mut c_void {
         }
         let head_node = dlist_head_node(&mut c.lru);
         let entry = entry_of(c, head_node);
-        let used = (*node_of(c, entry)).used;
+        let used = (&*node_of(c, entry)).used;
         if c.hold_in_xact && crate::crt::cachebudget_evict::sift_cache_used_in_xact(used) {
             ptr::null_mut()
         } else {
@@ -101,9 +107,9 @@ pub unsafe extern "C" fn sift_cache_lru_touch(c: *mut SiftCacheLru, entry: *mut 
         if entry.is_null() {
             return;
         }
-        let n = node_of(c, entry);
-        (*n).used = crate::crt::cachebudget_evict::sift_cache_tick();
-        dlist_move_tail(&mut c.lru, ptr::addr_of_mut!((*n).lru));
+        let n = &mut *node_of(c, entry);
+        n.used = crate::crt::cachebudget_evict::sift_cache_tick();
+        dlist_move_tail(&mut c.lru, &raw mut n.lru);
     }
 }
 pub unsafe extern "C" fn sift_cache_lru_context(c: *mut SiftCacheLru) -> *mut HostMemCtx {
@@ -148,7 +154,7 @@ pub unsafe extern "C" fn sift_cache_lru_enter(
             if let Some(drop_fn) = c.drop_fn {
                 drop_fn(entry.cast());
             }
-            dlist_delete(ptr::addr_of_mut!((*node_of(c, entry.cast())).lru));
+            dlist_delete(&raw mut (&mut *node_of(c, entry.cast())).lru);
         }
         if c.entrysize > c.keysize {
             sift_pg_base::zero::zero_slice(
@@ -156,9 +162,9 @@ pub unsafe extern "C" fn sift_cache_lru_enter(
                 c.entrysize - c.keysize,
             );
         }
-        let n = node_of(c, entry.cast());
-        dlist_push_tail(&mut c.lru, ptr::addr_of_mut!((*n).lru));
-        (*n).used = crate::crt::cachebudget_evict::sift_cache_tick();
+        let n = &mut *node_of(c, entry.cast());
+        dlist_push_tail(&mut c.lru, &raw mut n.lru);
+        n.used = crate::crt::cachebudget_evict::sift_cache_tick();
         entry.cast()
     }
 }
@@ -173,7 +179,7 @@ pub unsafe extern "C" fn sift_cache_lru_remove(c: *mut SiftCacheLru, entry: *mut
         if let Some(drop_fn) = c.drop_fn {
             drop_fn(entry);
         }
-        dlist_delete(ptr::addr_of_mut!((*node_of(c, entry)).lru));
+        dlist_delete(&raw mut (&mut *node_of(c, entry)).lru);
         hash_search(c.htab.cast(), entry.cast(), HASH_REMOVE, ptr::null_mut());
         if dlist_is_empty(&c.lru) {
             cache_destroy_hash(c.htab.cast());
@@ -191,7 +197,7 @@ pub unsafe extern "C" fn sift_cache_lru_oldest(ctx: *mut c_void) -> u64 {
         if entry.is_null() {
             u64::MAX
         } else {
-            (*node_of(c, entry)).used
+            (&*node_of(c, entry)).used
         }
     }
 }

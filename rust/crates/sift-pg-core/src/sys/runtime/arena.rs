@@ -113,30 +113,32 @@ pub unsafe fn arena_bump_zero(a: *mut CShmArena, n: usize, align: usize) -> *mut
 pub unsafe fn fill_arena_full(err: *mut CShmErr, arena: &CShmArena, n: usize) {
     unsafe {
         let rem = arena.cap.saturating_sub(arena.used);
-        *err = sift_pg_base::zero::FromZeros::new_zeroed();
-        (*err).code = SIFT_ERR_ARENA_FULL;
-        (*err).arg0 = n.min(u32::MAX as usize) as u32;
-        (*err).arg1 = rem.min(u32::MAX as usize) as u32;
-        (*err).hint = ptr::null();
+        let e = &mut *err;
+        *e = sift_pg_base::zero::FromZeros::new_zeroed();
+        e.code = SIFT_ERR_ARENA_FULL;
+        e.arg0 = n.min(u32::MAX as usize) as u32;
+        e.arg1 = rem.min(u32::MAX as usize) as u32;
+        e.hint = ptr::null();
         let mut fmt = StackFmt::<96>::new();
         let _ = write!(
             fmt,
             "sift: the scratch arena of {} bytes is full",
             arena.cap
         );
-        fmt.copy_into(&mut (*err).msg);
+        fmt.copy_into(&mut e.msg);
     }
 }
 #[inline]
 unsafe fn scoped_alloc_impl(sc: *mut CSiftScope, n: usize, align: usize, zero: bool) -> *mut u8 {
     unsafe {
+        let scope = &*sc;
         let p = if zero {
-            arena_bump_zero((*sc).arena, n, align)
+            arena_bump_zero(scope.arena, n, align)
         } else {
-            arena_bump((*sc).arena, n, align)
+            arena_bump(scope.arena, n, align)
         };
         if p.is_null() {
-            fill_arena_full((*sc).err, &*(*sc).arena, n);
+            fill_arena_full(scope.err, &*scope.arena, n);
             sift_util_scope_longjmp(sc);
         }
         p.cast()
@@ -172,10 +174,11 @@ pub unsafe extern "C" fn sift_arena_create(
             sift_util_raise(ptr::null_mut(), eff, &eb);
         }
         let a = slab.cast::<CShmArena>();
-        (*a).base = slab.cast::<u8>().add(SIFT_ARENA_ALIGN);
-        (*a).cap = cap;
-        (*a).used = 0;
-        (*a).high_water = 0;
+        let arena = &mut *a;
+        arena.base = slab.cast::<u8>().add(SIFT_ARENA_ALIGN);
+        arena.cap = cap;
+        arena.used = 0;
+        arena.high_water = 0;
         a
     }
 }
@@ -214,12 +217,13 @@ pub unsafe extern "C" fn sift_free(p: *mut c_void) {
         let addr = p as usize;
         let mut sc = sift_util_scope_get();
         while !sc.is_null() {
-            let a = &*(*sc).arena;
+            let scope = &*sc;
+            let a = &*scope.arena;
             let base = a.base as usize;
             if addr >= base && addr <= base.wrapping_add(a.cap) {
                 return;
             }
-            sc = (*sc).prev;
+            sc = scope.prev;
         }
         sift_host_free(p);
     }

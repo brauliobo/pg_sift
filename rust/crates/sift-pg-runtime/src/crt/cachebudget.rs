@@ -14,7 +14,6 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use std::collections::{HashMap, HashSet};
 pub const SIFT_CACHE_MAX_KINDS: usize = 128;
 pub const CACHE_MAX_CONTAINERS: usize = SIFT_CACHE_MAX_KINDS + 16;
@@ -157,7 +156,7 @@ impl CacheState {
     }
     pub(crate) fn find_container_raw(&self, cx: *mut HostMemCtx) -> *mut CContainerSlot {
         let c = self.container_lookup(cx);
-        if !c.is_null() && !unsafe { (*c).cx }.is_null() {
+        if !c.is_null() && !unsafe { &*c }.cx.is_null() {
             c
         } else {
             core::ptr::null_mut()
@@ -176,7 +175,7 @@ impl CacheState {
     }
     pub(crate) fn find_tracked_entry(&self, cx: *mut HostMemCtx) -> *mut CEntrySlot {
         let te = self.find_any_tracked_entry(cx);
-        if !te.is_null() && !unsafe { (*te).detached } {
+        if !te.is_null() && !unsafe { &*te }.detached {
             te
         } else {
             core::ptr::null_mut()
@@ -231,20 +230,15 @@ pub(crate) fn alloc_tracking_slot<T>() -> Result<*mut T, SiftError> {
         let size = tracking_slot_size();
         let mut track_cx = CACHE.with(|c| c.borrow().track_cx);
         if track_cx.is_null() {
-            let mut hdr = 0usize;
-            host_result!(sift_r3_host_cache_create_slab(
-                size,
-                &mut track_cx,
-                &mut hdr
-            ))?;
+            let (cx, hdr) = sift_r3_host_cache_create_slab(size)?;
+            track_cx = cx;
             CACHE.with(|c| {
                 let mut s = c.borrow_mut();
                 s.track_cx = track_cx;
                 s.track_header = hdr;
             });
         }
-        let mut ptr = core::ptr::null_mut();
-        host_result!(sift_r3_host_cache_slab_alloc(track_cx, size, &mut ptr))?;
+        let ptr = sift_r3_host_cache_slab_alloc(track_cx, size)?;
         CACHE.with(|c| c.borrow_mut().live_slots += 1);
         Ok(ptr.cast())
     }
@@ -256,7 +250,7 @@ pub(crate) fn free_tracking_slot(slot: *mut sift_abi::HostSlot) {
 fn release_tracking_entry(te: *mut CEntrySlot) {
     CACHE.with(|c| {
         let mut s = c.borrow_mut();
-        let cx = unsafe { (*te).cx };
+        let cx = unsafe { &*te }.cx;
         s.entry_by_cx.remove(&(cx as usize));
         s.active_entries.remove(&(te as usize));
     });
@@ -264,7 +258,7 @@ fn release_tracking_entry(te: *mut CEntrySlot) {
 }
 pub(crate) fn free_container(c: *mut CContainerSlot) {
     unsafe {
-        if (*c).is_overflow {
+        if (&*c).is_overflow {
             free_tracking_slot(c.cast());
         } else {
             *c = <CContainerSlot as sift_pg_base::zero::FromZeros>::new_zeroed();
@@ -274,7 +268,8 @@ pub(crate) fn free_container(c: *mut CContainerSlot) {
 fn unlink_container(s: &mut CacheState, c: *mut CContainerSlot) {
     let (cx, reset_cx) = unsafe {
         sift_r3_host_phase_visit(PhaseVisit::CacheReleaseContainerSlot as i32);
-        ((*c).cx, (*c).reset_cx)
+        let slot = &*c;
+        (slot.cx, slot.reset_cx)
     };
     for key in [cx, reset_cx] {
         if !key.is_null() {
@@ -285,37 +280,41 @@ fn unlink_container(s: &mut CacheState, c: *mut CContainerSlot) {
 }
 pub(crate) fn release_container_slot(s: &mut CacheState, c: *mut CContainerSlot) -> bool {
     unlink_container(s, c);
-    unsafe {
-        (*c).detached = !(*c).cx.is_null();
-        !(*c).detached
-    }
+    let slot = unsafe { &mut *c };
+    slot.detached = !slot.cx.is_null();
+    !slot.detached
 }
 pub(crate) fn detach_tracked_entry(s: &mut CacheState, te: *mut CEntrySlot) {
     unsafe {
-        if (*te).detached {
+        let entry = &mut *te;
+        if entry.detached {
             return;
         }
-        let (owner, cx) = ((*te).owner, (*te).cx);
-        if !owner.is_null() && !(*owner).cx.is_null() && (*owner).last_head == cx {
-            (*owner).last_head = if sift_r3_host_mcxt_parent(cx) == (*owner).cx {
-                sift_r3_host_mcxt_nextchild(cx)
-            } else {
-                core::ptr::null_mut()
-            };
+        let (owner, cx) = (entry.owner, entry.cx);
+        if !owner.is_null() {
+            let own = &mut *owner;
+            if !own.cx.is_null() && own.last_head == cx {
+                own.last_head = if sift_r3_host_mcxt_parent(cx) == own.cx {
+                    sift_r3_host_mcxt_nextchild(cx)
+                } else {
+                    core::ptr::null_mut()
+                };
+            }
         }
-        s.tracked_bytes = s.tracked_bytes.saturating_sub((*te).accounted);
+        s.tracked_bytes = s.tracked_bytes.saturating_sub(entry.accounted);
         s.active_entries.remove(&(te as usize));
-        (*te).owner = core::ptr::null_mut();
-        (*te).accounted = 0;
-        (*te).detached = true;
+        entry.owner = core::ptr::null_mut();
+        entry.accounted = 0;
+        entry.detached = true;
     }
 }
 pub(crate) fn resync_entry(s: &mut CacheState, te: *mut CEntrySlot) -> usize {
     unsafe {
-        let cur = sift_r3_host_mcxt_allocated((*te).cx, true);
-        let gained = cur.saturating_sub((*te).accounted);
-        s.apply_delta((*te).accounted, cur);
-        (*te).accounted = cur;
+        let entry = &mut *te;
+        let cur = sift_r3_host_mcxt_allocated(entry.cx, true);
+        let gained = cur.saturating_sub(entry.accounted);
+        s.apply_delta(entry.accounted, cur);
+        entry.accounted = cur;
         gained
     }
 }
@@ -325,32 +324,35 @@ unsafe extern "C" fn entry_reset_cb(arg: *mut c_void) {
     CACHE.with(|cell| {
         let mut s = cell.borrow_mut();
         unsafe {
-            let cx = (*te).cx;
-            if (*te).detached {
+            let entry = &mut *te;
+            let cx = entry.cx;
+            if entry.detached {
                 should_release = true;
                 return;
             }
-            let owner = (*te).owner;
-            if !owner.is_null() && !(*owner).cx.is_null() && (*owner).last_head == cx {
-                (*owner).last_head = if sift_r3_host_mcxt_parent(cx) == (*owner).cx {
-                    sift_r3_host_mcxt_nextchild(cx)
-                } else {
-                    core::ptr::null_mut()
-                };
-            }
-            s.tracked_bytes = s.tracked_bytes.saturating_sub((*te).accounted);
+            let owner = entry.owner;
+            let owner_cx = if !owner.is_null() {
+                let own = &mut *owner;
+                if !own.cx.is_null() && own.last_head == cx {
+                    own.last_head = if sift_r3_host_mcxt_parent(cx) == own.cx {
+                        sift_r3_host_mcxt_nextchild(cx)
+                    } else {
+                        core::ptr::null_mut()
+                    };
+                }
+                own.cx
+            } else {
+                core::ptr::null_mut()
+            };
+            s.tracked_bytes = s.tracked_bytes.saturating_sub(entry.accounted);
             s.update_total();
             s.active_entries.remove(&(te as usize));
-            (*te).accounted = 0;
+            entry.accounted = 0;
             if s.is_under_deleting(cx) {
                 should_release = true;
             } else {
-                (*te).reset_parent = if owner.is_null() {
-                    core::ptr::null_mut()
-                } else {
-                    (*owner).cx
-                };
-                (*te).owner = core::ptr::null_mut();
+                entry.reset_parent = owner_cx;
+                entry.owner = core::ptr::null_mut();
                 s.pending_entry_resets.push(te);
                 s.has_pending_resets = true;
             }
@@ -367,17 +369,19 @@ unsafe extern "C" fn container_reset_cb(arg: *mut c_void) {
         CACHE.with(|cell| {
             let mut s = cell.borrow_mut();
             unsafe {
-                let cx = (*c).cx;
-                if (*c).detached {
+                let (cx, detached, last_self) = {
+                    let slot = &*c;
+                    (slot.cx, slot.detached, slot.last_self)
+                };
+                if detached {
                     should_free = true;
                     return;
                 }
-                s.tracked_bytes = s.tracked_bytes.saturating_sub((*c).last_self);
+                s.tracked_bytes = s.tracked_bytes.saturating_sub(last_self);
                 s.update_total();
-                let root_slot = &raw mut s.inline_containers[0];
-                if cx != s.cache_root && !(*root_slot).cx.is_null() && (*root_slot).last_head == cx
-                {
-                    (*root_slot).last_head = if sift_r3_host_mcxt_parent(cx) == (*root_slot).cx {
+                let root_slot = &mut s.inline_containers[0];
+                if cx != s.cache_root && !root_slot.cx.is_null() && root_slot.last_head == cx {
+                    root_slot.last_head = if sift_r3_host_mcxt_parent(cx) == root_slot.cx {
                         sift_r3_host_mcxt_nextchild(cx)
                     } else {
                         core::ptr::null_mut()
@@ -391,12 +395,13 @@ unsafe extern "C" fn container_reset_cb(arg: *mut c_void) {
                     should_free = true;
                     return;
                 }
-                (*c).reset_cx = cx;
-                (*c).parent_cx = sift_r3_host_mcxt_parent(cx);
-                (*c).cx = core::ptr::null_mut();
-                (*c).last_head = core::ptr::null_mut();
-                (*c).last_self = 0;
-                (*c).pending_reset = true;
+                let slot = &mut *c;
+                slot.reset_cx = cx;
+                slot.parent_cx = sift_r3_host_mcxt_parent(cx);
+                slot.cx = core::ptr::null_mut();
+                slot.last_head = core::ptr::null_mut();
+                slot.last_self = 0;
+                slot.pending_reset = true;
                 s.has_pending_resets = true;
             }
         });
@@ -412,11 +417,17 @@ fn mark_children(s: &mut CacheState, parent: *mut HostMemCtx) {
         while !ch.is_null() {
             let c = s.container_lookup(ch);
             let te = s.find_any_tracked_entry(ch);
-            if !c.is_null() && (*c).parent_cx == parent {
-                (*c).present = true;
+            if !c.is_null() {
+                let slot = &mut *c;
+                if slot.parent_cx == parent {
+                    slot.present = true;
+                }
             }
-            if !te.is_null() && (*te).reset_parent == parent {
-                (*te).present = true;
+            if !te.is_null() {
+                let entry = &mut *te;
+                if entry.reset_parent == parent {
+                    entry.present = true;
+                }
             }
             ch = sift_r3_host_mcxt_nextchild(ch);
         }
@@ -424,25 +435,37 @@ fn mark_children(s: &mut CacheState, parent: *mut HostMemCtx) {
 }
 fn resolve_container_reset(s: &mut CacheState, c: *mut CContainerSlot) {
     unsafe {
-        let parent = s.container_lookup((*c).parent_cx);
-        if !parent.is_null() && (*parent).pending_reset {
+        let parent_cx = (&*c).parent_cx;
+        let parent = s.container_lookup(parent_cx);
+        if !parent.is_null() && (&*parent).pending_reset {
             resolve_container_reset(s, parent);
         }
-        if !parent.is_null() && !(*parent).cx.is_null() && !(*parent).scan_children {
-            mark_children(s, (*parent).cx);
-            (*parent).scan_children = true;
+        if !parent.is_null() {
+            let scan_cx = {
+                let p = &mut *parent;
+                if !p.cx.is_null() && !p.scan_children {
+                    p.scan_children = true;
+                    p.cx
+                } else {
+                    core::ptr::null_mut()
+                }
+            };
+            if !scan_cx.is_null() {
+                mark_children(s, scan_cx);
+            }
         }
-        (*c).pending_reset = false;
-        if !(*c).present {
+        let slot = &mut *c;
+        slot.pending_reset = false;
+        if !slot.present {
             return;
         }
-        (*c).present = false;
-        (*c).cx = (*c).reset_cx;
-        (*c).reset_cx = core::ptr::null_mut();
-        (*c).parent_cx = core::ptr::null_mut();
-        (*c).last_self = sift_r3_host_mcxt_allocated((*c).cx, false);
-        sift_r3_host_mcxt_register_cb((*c).cx, &raw mut (*c).cb);
-        s.tracked_bytes += (*c).last_self;
+        slot.present = false;
+        slot.cx = slot.reset_cx;
+        slot.reset_cx = core::ptr::null_mut();
+        slot.parent_cx = core::ptr::null_mut();
+        slot.last_self = sift_r3_host_mcxt_allocated(slot.cx, false);
+        sift_r3_host_mcxt_register_cb(slot.cx, &raw mut slot.cb);
+        s.tracked_bytes += slot.last_self;
     }
 }
 pub(crate) fn resolve_resets() {
@@ -463,24 +486,38 @@ pub(crate) fn resolve_resets() {
                 }
             }
             let all_snap = s.all_containers.clone();
-            for c in &all_snap {
-                if (**c).pending_reset {
-                    resolve_container_reset(&mut s, *c);
+            for &c in &all_snap {
+                if (&*c).pending_reset {
+                    resolve_container_reset(&mut s, c);
                 }
             }
             let pending_entries = core::mem::take(&mut s.pending_entry_resets);
             for &te in &pending_entries {
-                let c = s.find_container_raw((*te).reset_parent);
-                if !c.is_null() && !(*c).scan_children {
-                    mark_children(&mut s, (*c).cx);
-                    (*c).scan_children = true;
+                let c = s.find_container_raw((&*te).reset_parent);
+                if !c.is_null() {
+                    let scan_cx = {
+                        let slot = &mut *c;
+                        if !slot.scan_children {
+                            slot.scan_children = true;
+                            slot.cx
+                        } else {
+                            core::ptr::null_mut()
+                        }
+                    };
+                    if !scan_cx.is_null() {
+                        mark_children(&mut s, scan_cx);
+                    }
                 }
             }
             let all_snap2 = s.all_containers.clone();
             for c in all_snap2 {
-                (*c).scan_children = false;
-                if (*c).cx.is_null() {
-                    if (*c).reset_cx == s.cache_root {
+                let (cx_is_null, reset_cx) = {
+                    let slot = &mut *c;
+                    slot.scan_children = false;
+                    (slot.cx.is_null(), slot.reset_cx)
+                };
+                if cx_is_null {
+                    if reset_cx == s.cache_root {
                         s.cache_root = core::ptr::null_mut();
                     }
                     if release_container_slot(&mut s, c) {
@@ -489,21 +526,22 @@ pub(crate) fn resolve_resets() {
                 }
             }
             for te in pending_entries {
-                if (*te).present {
-                    (*te).present = false;
-                    (*te).owner = s.find_container_raw((*te).reset_parent);
-                    (*te).reset_parent = core::ptr::null_mut();
-                    (*te).cb = CMemContextCallback {
+                let entry = &mut *te;
+                if entry.present {
+                    entry.present = false;
+                    entry.owner = s.find_container_raw(entry.reset_parent);
+                    entry.reset_parent = core::ptr::null_mut();
+                    entry.cb = CMemContextCallback {
                         func: Some(entry_reset_cb),
                         arg: te.cast(),
                         next: core::ptr::null_mut(),
                     };
-                    (*te).accounted = sift_r3_host_mcxt_allocated((*te).cx, true);
-                    sift_r3_host_mcxt_register_cb((*te).cx, &raw mut (*te).cb);
-                    s.tracked_bytes += (*te).accounted;
+                    entry.accounted = sift_r3_host_mcxt_allocated(entry.cx, true);
+                    sift_r3_host_mcxt_register_cb(entry.cx, &raw mut entry.cb);
+                    s.tracked_bytes += entry.accounted;
                     s.active_entries.insert(te as usize);
                 } else {
-                    s.entry_by_cx.remove(&((*te).cx as usize));
+                    s.entry_by_cx.remove(&(entry.cx as usize));
                     s.active_entries.remove(&(te as usize));
                     to_free_entries.push(te);
                 }
@@ -537,30 +575,31 @@ pub(crate) fn register_container(cx: *mut HostMemCtx) -> Result<*mut CContainerS
                 }
             }
         });
-        let slot = if !inline_slot.is_null() {
+        let slot_ptr = if !inline_slot.is_null() {
             inline_slot
         } else {
             let raw = alloc_tracking_slot::<CContainerSlot>()?;
-            (*raw).is_overflow = true;
+            (&mut *raw).is_overflow = true;
             raw
         };
         CACHE.with(|cell| {
             let mut s = cell.borrow_mut();
             let self_b = sift_r3_host_mcxt_allocated(cx, false);
-            (*slot).cx = cx;
-            (*slot).last_self = self_b;
-            (*slot).last_head = sift_r3_host_mcxt_firstchild(cx);
-            (*slot).cb = CMemContextCallback {
+            let slot = &mut *slot_ptr;
+            slot.cx = cx;
+            slot.last_self = self_b;
+            slot.last_head = sift_r3_host_mcxt_firstchild(cx);
+            slot.cb = CMemContextCallback {
                 func: Some(container_reset_cb),
-                arg: slot.cast(),
+                arg: slot_ptr.cast(),
                 next: core::ptr::null_mut(),
             };
-            s.container_by_cx.insert(cx as usize, slot);
-            s.all_containers.push(slot);
-            sift_r3_host_mcxt_register_cb(cx, &raw mut (*slot).cb);
+            s.container_by_cx.insert(cx as usize, slot_ptr);
+            s.all_containers.push(slot_ptr);
+            sift_r3_host_mcxt_register_cb(cx, &raw mut slot.cb);
             s.tracked_bytes += self_b;
         });
-        Ok(slot)
+        Ok(slot_ptr)
     }
 }
 pub(crate) fn track_entry(
@@ -583,10 +622,11 @@ pub(crate) fn track_entry(
         let te = match existing {
             Some((_, true)) => return Ok(0),
             Some((te, false)) => {
-                if !(*te).detached {
+                let entry = &mut *te;
+                if !entry.detached {
                     return Ok(0);
                 }
-                (*te).detached = false;
+                entry.detached = false;
                 te
             }
             None => {
@@ -596,37 +636,38 @@ pub(crate) fn track_entry(
                     s.reserved_entry = core::ptr::null_mut();
                     r
                 });
-                let slot = if !reserved.is_null() {
+                let slot_ptr = if !reserved.is_null() {
                     reserved
                 } else {
                     alloc_tracking_slot::<CEntrySlot>()?
                 };
-                CACHE.with(|cell| {
+                let cb_ptr = CACHE.with(|cell| {
                     let mut s = cell.borrow_mut();
-                    (*slot).cx = cx;
-                    s.entry_by_cx.insert(cx as usize, slot);
-                    (*slot).cb = CMemContextCallback {
+                    let slot = &mut *slot_ptr;
+                    slot.cx = cx;
+                    s.entry_by_cx.insert(cx as usize, slot_ptr);
+                    slot.cb = CMemContextCallback {
                         func: Some(entry_reset_cb),
-                        arg: slot.cast(),
+                        arg: slot_ptr.cast(),
                         next: core::ptr::null_mut(),
                     };
+                    &raw mut slot.cb
                 });
-                sift_r3_host_mcxt_register_cb(cx, &raw mut (*slot).cb);
-                slot
+                sift_r3_host_mcxt_register_cb(cx, cb_ptr);
+                slot_ptr
             }
         };
         let sz = CACHE.with(|cell| {
             let mut s = cell.borrow_mut();
-            {
-                let sz = sift_r3_host_mcxt_allocated(cx, true);
-                (*te).owner = owner;
-                (*te).accounted = sz;
-                s.tracked_bytes += sz;
-                s.unseen_commits = 0;
-                s.unseen_room = s.unseen_room.saturating_sub(sz);
-                s.active_entries.insert(te as usize);
-                sz
-            }
+            let entry = &mut *te;
+            let sz = sift_r3_host_mcxt_allocated(cx, true);
+            entry.owner = owner;
+            entry.accounted = sz;
+            s.tracked_bytes += sz;
+            s.unseen_commits = 0;
+            s.unseen_room = s.unseen_room.saturating_sub(sz);
+            s.active_entries.insert(te as usize);
+            sz
         });
         Ok(sz)
     }
@@ -644,14 +685,17 @@ fn sync_child_entry(
         let te = s.find_tracked_entry(ch);
         if !te.is_null() {
             unsafe {
-                let old_owner = (*te).owner;
-                if !old_owner.is_null() && old_owner != c && (*old_owner).last_head == ch {
-                    (*old_owner).last_head = core::ptr::null_mut();
+                let old_owner = (&*te).owner;
+                if !old_owner.is_null() && old_owner != c {
+                    let own = &mut *old_owner;
+                    if own.last_head == ch {
+                        own.last_head = core::ptr::null_mut();
+                    }
                 }
-                (*te).owner = c;
+                (&mut *te).owner = c;
                 let v = if exact_sum {
                     let a = sift_r3_host_mcxt_allocated(ch, true);
-                    (*te).accounted = a;
+                    (&mut *te).accounted = a;
                     a
                 } else {
                     resync_entry(&mut s, te)
@@ -673,29 +717,32 @@ pub(crate) fn cache_sync_container(c: *mut CContainerSlot) -> Result<usize, Sift
         let mut head_after: *mut HostMemCtx = core::ptr::null_mut();
         CACHE.with(|cell| {
             let mut s = cell.borrow_mut();
-            let cx = (*c).cx;
+            let slot = &mut *c;
+            let cx = slot.cx;
             if cx.is_null() {
                 return;
             }
             let self_b = sift_r3_host_mcxt_allocated(cx, false);
-            if self_b != (*c).last_self {
-                if self_b > (*c).last_self {
-                    gained += self_b - (*c).last_self;
+            if self_b != slot.last_self {
+                if self_b > slot.last_self {
+                    gained += self_b - slot.last_self;
                 }
-                s.apply_delta((*c).last_self, self_b);
-                (*c).last_self = self_b;
+                s.apply_delta(slot.last_self, self_b);
+                slot.last_self = self_b;
             }
-            if !(*c).last_head.is_null() && sift_r3_host_mcxt_parent((*c).last_head) != cx {
-                let moved = s.find_tracked_entry((*c).last_head);
-                if !moved.is_null() && !s.in_budget((*moved).cx) {
+            let mut last_head = slot.last_head;
+            if !last_head.is_null() && sift_r3_host_mcxt_parent(last_head) != cx {
+                let moved = s.find_tracked_entry(last_head);
+                if !moved.is_null() && !s.in_budget((&*moved).cx) {
                     detach_tracked_entry(&mut s, moved);
                 }
-                (*c).last_head = core::ptr::null_mut();
+                slot.last_head = core::ptr::null_mut();
+                last_head = core::ptr::null_mut();
             }
             let fc = sift_r3_host_mcxt_firstchild(cx);
-            if fc != (*c).last_head {
+            if fc != last_head {
                 let mut ch = fc;
-                while !ch.is_null() && ch != (*c).last_head {
+                while !ch.is_null() && ch != last_head {
                     new_children.push(ch);
                     ch = sift_r3_host_mcxt_nextchild(ch);
                 }
@@ -706,7 +753,7 @@ pub(crate) fn cache_sync_container(c: *mut CContainerSlot) -> Result<usize, Sift
             gained += sync_child_entry(c, ch, false)?;
         }
         if !head_after.is_null() {
-            (*c).last_head = head_after;
+            (&mut *c).last_head = head_after;
         }
         Ok(gained)
     }
@@ -726,7 +773,7 @@ pub(crate) fn cache_sync_fast() -> Result<usize, SiftError> {
     };
     let mut gained = 0usize;
     for c in list {
-        if !unsafe { (*c).cx }.is_null() {
+        if !unsafe { &*c }.cx.is_null() {
             gained += cache_sync_container(c)?;
         }
     }
@@ -752,7 +799,7 @@ pub(crate) fn cache_reconcile() -> Result<(), SiftError> {
                 .map(|&a| a as *mut CEntrySlot)
                 .collect();
             for te in entries {
-                let cx = (*te).cx;
+                let cx = (&*te).cx;
                 if cx.is_null() || !s.in_budget(cx) {
                     detach_tracked_entry(&mut s, te);
                 }
@@ -761,29 +808,31 @@ pub(crate) fn cache_reconcile() -> Result<(), SiftError> {
             let mut live: Vec<(*mut CContainerSlot, Vec<*mut sift_abi::HostMemCtx>, usize)> =
                 Vec::new();
             for c in all {
-                {
-                    let cx = (*c).cx;
-                    if cx.is_null() {
-                        continue;
-                    }
-                    if cx != s.cache_root && !s.in_budget(cx) {
-                        s.tracked_bytes = s.tracked_bytes.saturating_sub((*c).last_self);
-                        if release_container_slot(&mut s, c) {
-                            free_list.push(c);
-                        }
-                        continue;
-                    }
-                    let self_b = sift_r3_host_mcxt_allocated(cx, false);
-                    (*c).last_self = self_b;
-                    let mut kids = Vec::new();
-                    let mut ch = sift_r3_host_mcxt_firstchild(cx);
-                    while !ch.is_null() {
-                        kids.push(ch);
-                        ch = sift_r3_host_mcxt_nextchild(ch);
-                    }
-                    (*c).last_head = sift_r3_host_mcxt_firstchild(cx);
-                    live.push((c, kids, self_b));
+                let (cx, last_self) = {
+                    let slot = &*c;
+                    (slot.cx, slot.last_self)
+                };
+                if cx.is_null() {
+                    continue;
                 }
+                if cx != s.cache_root && !s.in_budget(cx) {
+                    s.tracked_bytes = s.tracked_bytes.saturating_sub(last_self);
+                    if release_container_slot(&mut s, c) {
+                        free_list.push(c);
+                    }
+                    continue;
+                }
+                let self_b = sift_r3_host_mcxt_allocated(cx, false);
+                let mut kids = Vec::new();
+                let mut ch = sift_r3_host_mcxt_firstchild(cx);
+                while !ch.is_null() {
+                    kids.push(ch);
+                    ch = sift_r3_host_mcxt_nextchild(ch);
+                }
+                let slot = &mut *c;
+                slot.last_self = self_b;
+                slot.last_head = sift_r3_host_mcxt_firstchild(cx);
+                live.push((c, kids, self_b));
             }
             Some(live)
         });
