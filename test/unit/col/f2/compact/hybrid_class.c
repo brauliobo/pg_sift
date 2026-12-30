@@ -247,9 +247,9 @@ close_ms(SiftHybClassItem *items, uint32 n, uint32 *rewritten)
 	struct timespec t0,
 				t1;
 
-	clock_gettime(CLOCK_MONOTONIC, &t0);
+	clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t0);
 	sift_hyb_class_close(items, n, KB);
-	clock_gettime(CLOCK_MONOTONIC, &t1);
+	clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t1);
 	*rewritten = 0;
 	for (uint32 i = 0; i < n; i++)
 		*rewritten += items[i].rewrite;

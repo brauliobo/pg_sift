@@ -22,7 +22,9 @@ use crate::scan::zones::ext_preds::scan_set_ext_impl;
 use crate::scan::zones::{CSiftColPrune, scan_set_zones_impl};
 use crate::source::pred::CColView;
 use crate::source::qual_dim::sift_r3_rs_agg_scan_set_dyn;
-use crate::stats::colstat::{colstat_offer_impl, sift_agg_vis_part, sift_agg_vis_part_visible};
+use crate::stats::colstat::{
+    colstat_offer_impl, sift_agg_vis_part, sift_agg_vis_part_settled, sift_agg_vis_part_visible,
+};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -196,7 +198,8 @@ pub unsafe extern "C" fn sift_f2_agg_batch_visible(
             return true;
         }
         if !b.is_null() && ((*b).batch_flags & super::abi::SIFT_BATCH_HAS_COL_DELTA) != 0 {
-            return false;
+            return !(*b).part.is_null()
+                && sift_agg_vis_part_settled(ptr::addr_of!((*s).vet).cast(), (*b).part.cast());
         }
         (*s).all_visible || (!(*b).part.is_null() && (*b).part == (*s).visible_part)
     }

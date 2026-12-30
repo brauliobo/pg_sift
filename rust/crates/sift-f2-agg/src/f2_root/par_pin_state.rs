@@ -17,8 +17,9 @@ pub const fn plan_window_bytes(
 /// Computes `SIFT_PAR_PART_ALL_VISIBLE | SIFT_PAR_PART_HAS_PEND_DEL` flags for a part unit.
 ///
 /// Clean granules in a settled, delete-free partition remain all-visible even when `has_col_delta`
-/// is true; dirty granules (`!gm.is_null()`) carry `SIFT_BATCH_HAS_COL_DELTA` and keep
-/// `SIFT_VET_COL_DELTA` strictly active.
+/// is true; dirty granules (`!gm.is_null()`) carry `SIFT_BATCH_HAS_COL_DELTA` and stay heap-free
+/// when the partition is settled (`sift_agg_vis_part_settled`), falling back to `SIFT_VET_COL_DELTA`
+/// otherwise.
 #[inline]
 pub const fn par_part_flags(
     inserts_settled: bool,

@@ -1,6 +1,6 @@
 -- Fast synthetic regression test for Wave 2 delta optimizations:
 -- 1) Parallel sift_col scan with 1 dirty col_delta granule out of many clean granules:
---    clean granules skip TID decoding & heap vetting, while dirty granule keeps SIFT_VET_COL_DELTA active.
+--    settled track_changes partition stays heap-free across clean and dirty granules, while clean granules skip TID decoding.
 -- 2) MVCC correctness under concurrent uncommitted col_delta update (dblink) and own-txn rollback.
 -- 3) sift_table multi-granule unmaintained col_delta (1..20 updated rows) parity for serial & parallel
 --    scans across unpatched dictionary-coded columns and patched columns.
@@ -69,17 +69,17 @@ SELECT
  t                  | t
 (1 row)
 
--- Verify parallel Sift Aggregate node AND SIFT_VET_COL_DELTA active on dirty granule (only ~1 heap block vetted, not full heap)
+-- Verify parallel Sift Aggregate node AND settled track_changes partition stays heap-free (no heap vetting)
 WITH plan AS (
     SELECT line FROM dcfp_explain_lines('SELECT grp, count(*), sum(val) FROM dcfp_col GROUP BY grp') AS line
 )
 SELECT
     bool_or(line LIKE '%Parallel Custom Scan (Sift Aggregate)%') AS uses_par_agg,
     (current_setting('server_version_num')::int < 180000
-        OR bool_or(line LIKE '%rows checked against heap%col_delta=%')) AS has_col_delta_vet
+        OR NOT bool_or(line LIKE '%rows checked against heap%')) AS heap_free_col_delta
 FROM plan;
- uses_par_agg | has_col_delta_vet 
---------------+-------------------
+ uses_par_agg | heap_free_col_delta 
+--------------+---------------------
  t            | t
 (1 row)
 
