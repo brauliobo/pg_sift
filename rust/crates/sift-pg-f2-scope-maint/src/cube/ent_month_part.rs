@@ -522,6 +522,9 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
                 }
                 for p in 0..(ar.nparts as usize) {
                     pfree(ar.parts[p].frame.data.cast::<u8>());
+                    ar.parts[p].frame.data = ptr::null_mut();
+                    ar.parts[p].frame.len = 0;
+                    ar.parts[p].frame.maxlen = 0;
                     *ar.pend.add(ar.npend as usize) = ar.parts[p];
                     ar.npend += 1;
                 }

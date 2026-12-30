@@ -82,6 +82,8 @@ fn ht_build(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, want: u32) {
         }
         if !d.ht.is_null() {
             pfree(d.ht);
+            d.ht = ptr::null_mut();
+            d.ht_cap = 0;
         }
         d.ht = palloc((cap as usize) * size_of::<u16>(), true).cast::<u16>();
         d.ht_cap = cap;

@@ -4,7 +4,9 @@ use crate::map::abi::{
     CMapCombineSpan, CMapLazyStored, CMapPreagg, CMapPreaggPart, CMapPreaggStored,
 };
 use crate::map::bind::{map_bind_payload_rs, sift_pg_map_list_append, sift_pg_map_stored_open};
-use crate::map::bound::{map_apply_bound_rs, map_try_bound_rs, sift_pg_map_note_elem_hit};
+use crate::map::bound::{
+    map_apply_bound_rs, map_try_bound_rs, sift_agg_map_release_bound, sift_pg_map_note_elem_hit,
+};
 use crate::map::dim::{map_dim_gran_ok_rs, sift_pg_map_list_nth};
 use crate::map::emit::{
     map_budget_rec_rejects_rs, map_part_cache_at_rs, map_preopen_budget_rejects_rs,
@@ -567,6 +569,8 @@ unsafe fn try_combine_range_month_day_rs(
             false
         };
         if err_failed(err) {
+            sift_agg_map_release_bound(m, &mut saved[0]);
+            sift_agg_map_release_bound(m, &mut saved[1]);
             (*(*mr.u).pipe).dim[mr.range_dim as usize] = orig_rdim;
             mr.preds_checked = false;
             return false;
@@ -577,7 +581,12 @@ unsafe fn try_combine_range_month_day_rs(
         (*(*mr.u).pipe).dim[mr.range_dim as usize] = orig_rdim;
         mr.preds_checked = false;
         let _ = map_apply_bound_rs(m, o, &mut saved[0], err);
-        return_on_error!(err, false);
+        if err_failed(err) {
+            if !raw_day {
+                sift_agg_map_release_bound(m, &mut saved[1]);
+            }
+            return false;
+        }
         if !saved[0].pb.stored.is_null() {
             sift_preagg_stored_scan(saved[0].pb.stored.cast());
         }

@@ -461,9 +461,9 @@ pub(crate) unsafe fn map_apply_bound_rs(
                             true,
                             err,
                         );
-                        return_on_error!(err, Ok(()));
                     }
                     sift_agg_map_release_bound(m, sp);
+                    return_on_error!(err, Ok(()));
                 }
                 Ok(())
             };
@@ -611,6 +611,8 @@ pub(crate) unsafe fn map_try_bound_rs(
                             spr.pb = mr.pb;
                             spr.gran = gran;
                             spr.gran.span = ptr::null_mut();
+                            spr.gran.cells = ptr::null_mut();
+                            spr.gran.ncells = 0;
                             spr.nmatch = nmatch;
                             spr.need_live = need_live;
                             spr.whole = whole;
@@ -643,6 +645,32 @@ pub(crate) unsafe fn map_try_bound_rs(
                                 {
                                     set_miss(miss_reason, miss_fixable, SLUG_DIST_OVERFLOW, false);
                                 } else if !sp.is_null() {
+                                    let match_rows =
+                                        if mr.range_dim >= 0 && !mr.use_month_cells && nmatch > 0 {
+                                            let p = host_alloc_in(
+                                                mr.gcx.cast(),
+                                                (nmatch as usize) * 4,
+                                                4,
+                                                false,
+                                            )
+                                            .cast::<u32>();
+                                            if p.is_null() {
+                                                budget_release(
+                                                    ((*mr.u).budget).cast(),
+                                                    SPILL_MEMORY_CLASS as usize,
+                                                    plan.reserved,
+                                                );
+                                                return Ok(());
+                                            }
+                                            sift_pg_base::guard::copy_opt(
+                                                mr.match_rows,
+                                                p,
+                                                nmatch as usize,
+                                            );
+                                            p
+                                        } else {
+                                            ptr::null_mut()
+                                        };
                                     let spr = &mut *sp;
                                     save_span_flags(mr, spr);
                                     spr.gran = gran;
@@ -651,26 +679,9 @@ pub(crate) unsafe fn map_try_bound_rs(
                                     spr.need_live = need_live;
                                     spr.whole = whole;
                                     spr.has_plan = true;
+                                    spr.match_rows = match_rows;
                                     if !spr.gran.span.is_null() {
                                         sift_pg_map_span_ref(spr.gran.span);
-                                    }
-                                    if mr.range_dim >= 0 && !mr.use_month_cells && nmatch > 0 {
-                                        let p = host_alloc_in(
-                                            mr.gcx.cast(),
-                                            (nmatch as usize) * 4,
-                                            4,
-                                            false,
-                                        )
-                                        .cast::<u32>();
-                                        if p.is_null() {
-                                            return Ok(());
-                                        }
-                                        sift_pg_base::guard::copy_opt(
-                                            mr.match_rows,
-                                            p,
-                                            nmatch as usize,
-                                        );
-                                        spr.match_rows = p;
                                     }
                                     done = true;
                                 } else {

@@ -345,7 +345,12 @@ pub(crate) unsafe fn try_combine_month_day_rs(
                     sift_preagg_stored_scan(saved[s].pb.stored.cast());
                 }
             }
-            return_on_error!(err, false);
+            if err_failed(err) {
+                for rem in saved.iter_mut().take(nspans).skip(s + 1) {
+                    sift_agg_map_release_bound(m, rem);
+                }
+                return false;
+            }
         }
         sift_pg_map_note_elem_hit(
             saved[0].pb.stored,

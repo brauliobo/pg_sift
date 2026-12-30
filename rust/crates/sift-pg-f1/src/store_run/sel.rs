@@ -109,8 +109,11 @@ fn compact_idx(a: &mut SiftSrcSelC) -> Result<(), SiftError> {
         let need = a.sel.count + (SIFT_COL_IDXPAD as u32);
         if a.idxcap < need {
             pg_free(a.idx);
-            a.idxcap = need.max(1024);
-            a.idx = pg_alloc(a.mcxt, (a.idxcap as usize) * size_of::<u32>(), 8, false)?.cast();
+            a.idx = ptr::null_mut();
+            a.idxcap = 0;
+            let new_cap = need.max(1024);
+            a.idx = pg_alloc(a.mcxt, (new_cap as usize) * size_of::<u32>(), 8, false)?.cast();
+            a.idxcap = new_cap;
         }
         sift_col_sel_idx(&a.sel, a.idx);
         Ok(())
@@ -314,10 +317,15 @@ pub(crate) unsafe fn srcsel_leaf_buf_impl(
         pg_free(b.data);
         pg_free(b.isnull);
         pg_free(b.ovf);
-        b.cap = need.max(4096);
-        b.data = pg_alloc(cxt, b.cap * 8, 8, false)?.cast();
-        b.isnull = pg_alloc(cxt, b.cap, 8, false)?.cast();
-        b.ovf = pg_alloc(cxt, col_nwords(b.cap) * size_of::<u64>(), 8, false)?.cast();
+        b.data = ptr::null_mut();
+        b.isnull = ptr::null_mut();
+        b.ovf = ptr::null_mut();
+        b.cap = 0;
+        let new_cap = need.max(4096);
+        b.data = pg_alloc(cxt, new_cap * 8, 8, false)?.cast();
+        b.isnull = pg_alloc(cxt, new_cap, 8, false)?.cast();
+        b.ovf = pg_alloc(cxt, col_nwords(new_cap) * size_of::<u64>(), 8, false)?.cast();
+        b.cap = new_cap;
         Ok(())
     }
 }

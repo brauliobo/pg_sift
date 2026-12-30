@@ -638,6 +638,8 @@ pub(crate) unsafe fn two_preagg_batch_add(
             Ok(())
         })();
         if let Err(e) = alloc_res {
+            // Caller owns `gran_cx` while it is active and returns it after restoring `CurrentMemoryContext`.
+            f.cx = ptr::null_mut();
             release_gran(&mut *batch_ptr, Box::into_raw(f));
             return Err(e);
         }

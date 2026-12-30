@@ -603,26 +603,29 @@ unsafe fn stream_release_rs(
             return Ok(());
         }
         let st = &mut *st_ptr;
+        st.started = false;
+        st.done = false;
         if !st.run.is_null() {
-            sift_stream_free(&raw mut (*st.run).se);
-            crate::c::sift_host_free(st.run);
+            let run = st.run;
+            st.run = ptr::null_mut();
+            sift_stream_free(&raw mut (*run).se);
+            crate::c::sift_host_free(run);
         }
         if !st.src.is_null() {
+            let src = st.src;
+            st.src = ptr::null_mut();
             let mut ca = SiftCoreBArgs {
-                p0: st.src,
+                p0: src,
                 u0: 1,
                 ..SiftCoreBArgs::default()
             };
             stream_close_source(&mut ca)?;
         }
         if !st.cx.is_null() {
-            sift_pg_base::host_result!(sift_host_pg_mcxt_delete(st.cx.cast()))?;
+            let cx = st.cx;
+            st.cx = ptr::null_mut();
+            sift_pg_base::host_result!(sift_host_pg_mcxt_delete(cx.cast()))?;
         }
-        st.run = ptr::null_mut();
-        st.src = ptr::null_mut();
-        st.cx = ptr::null_mut();
-        st.started = false;
-        st.done = false;
         let mut a2 = SiftCoreBArgs {
             p0: node.cast(),
             p1: (&raw mut st.fifo).cast::<c_void>(),

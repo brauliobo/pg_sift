@@ -538,6 +538,9 @@ pub(super) fn gran_read_stored(
                 r.span.is_null() || (*r.span).refs > 1 || (*r.span).cap < PREAGG_SPAN_BYTES;
             if need_span {
                 span_unref(r.span);
+                r.span = ptr::null_mut();
+                r.from = 0;
+                r.to = 0;
                 let read_cx = sift_r3_chunk_ctx(pp.read.cast());
                 let raw = pg_alloc_in(
                     read_cx.cast(),
@@ -568,6 +571,8 @@ pub(super) fn gran_read_stored(
                     end = next;
                 }
             }
+            r.from = 0;
+            r.to = 0;
             let data_ptr = r.span.cast::<u8>().add(size_of::<CPreaggSpan>());
             preagg_read_bytes(rel, pp, from, end - from, data_ptr)?;
             r.from = from;
@@ -769,6 +774,7 @@ pub(super) fn gran_read_filled(
             }
             out.ncells = 0;
             out.cells = ptr::null_mut();
+            out.span = ptr::null_mut();
             out.pruned_all = stored.pruned_all && full.pruned_all;
             out.borrowed = borrow;
             return Ok(());
@@ -806,6 +812,9 @@ pub(super) fn gran_read_filled(
             sift_host_free(stored.cells);
         }
         if merged == u32::MAX {
+            out.ncells = 0;
+            out.cells = ptr::null_mut();
+            out.span = ptr::null_mut();
             return Err(corrupt("the cells of a granule of a rollup"));
         }
         out.ncells = merged;

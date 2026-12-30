@@ -227,7 +227,9 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
             let h = &mut *pg_handles;
             if op == 0 {
                 if !h.kcx.is_null() {
-                    MemoryContextDelete(h.kcx);
+                    let old_kcx = h.kcx;
+                    h.kcx = ptr::null_mut();
+                    MemoryContextDelete(old_kcx);
                 }
                 h.kcx = sift_mem_allocset_create(h.cxt, c"sift keyed".as_ptr()).cast();
                 let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(h.kcx);

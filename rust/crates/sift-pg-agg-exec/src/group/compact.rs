@@ -260,22 +260,24 @@ unsafe fn codes_of_part(
     }
     if kd.d.n > c.code_cap {
         let cx = g.cx;
-        c.code_cap = kd.d.n.max(1024).max(c.code_cap.saturating_mul(2));
+        let new_cap = kd.d.n.max(1024).max(c.code_cap.saturating_mul(2));
         unsafe {
             if !c.code_id.is_null() {
                 sift_host_free(c.code_id);
+                c.code_id = ptr::null_mut();
             }
             if !c.code_ent.is_null() {
                 sift_host_free(c.code_ent);
+                c.code_ent = ptr::null_mut();
             }
         }
+        c.code_cap = 0;
         if c.strm {
-            c.code_id = ptr::null_mut();
-            c.code_ent = unsafe { pg_alloc_bytes(cx, (c.code_cap as usize) * 8, 8, false)? }.cast();
+            c.code_ent = unsafe { pg_alloc_bytes(cx, (new_cap as usize) * 8, 8, false)? }.cast();
         } else {
-            c.code_ent = ptr::null_mut();
-            c.code_id = unsafe { pg_alloc_bytes(cx, (c.code_cap as usize) * 4, 8, false)? }.cast();
+            c.code_id = unsafe { pg_alloc_bytes(cx, (new_cap as usize) * 4, 8, false)? }.cast();
         }
+        c.code_cap = new_cap;
     }
     if c.strm {
         unsafe {

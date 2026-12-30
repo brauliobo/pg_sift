@@ -307,6 +307,12 @@ unsafe fn prune_point_tids(
                 pg_free(c.pc_tids);
                 pg_free(c.pc_keys);
                 pg_free(c.pc_keep);
+                c.pc_tids = ptr::null_mut();
+                c.pc_keys = ptr::null_mut();
+                c.pc_keep = ptr::null_mut();
+                c.pc_gen = 0;
+                c.pc_nkeys = 0;
+                c.pc_n = 0;
                 c.pc_keys = pg_alloc(
                     ptr::null_mut(),
                     keys.len().max(1) * size_of::<i64>(),

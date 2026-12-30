@@ -437,6 +437,9 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 (*ce).part = ptr::null();
                 (*ce).counts = ptr::null_mut();
                 (*ce).part_gen_cached = 0;
+                (*ce).derived_gen = 0;
+                (*ce).usable = false;
+                (*ce).pb.pp = ptr::null();
             }
             _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pay_cx.cast());
             part = if !record.is_null() {

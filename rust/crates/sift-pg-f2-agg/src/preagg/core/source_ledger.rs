@@ -397,12 +397,20 @@ pub(crate) unsafe fn stored_close_inner(stored: *mut CSiftPreaggStored) -> Resul
         let Some(sr) = stored.as_mut() else {
             return Ok(());
         };
-        if sr.index.is_null() {
+        let index = sr.index;
+        if index.is_null() {
             return Ok(());
         }
-        host_free_ptr(sr.cursor);
+        let cursor = sr.cursor;
+        let dv_cx = sr.dv_cx;
+        let cd_cx = sr.cd_cx;
+        sr.index = ptr::null_mut();
+        sr.cursor = ptr::null_mut();
+        sr.dv_cx = ptr::null_mut();
+        sr.cd_cx = ptr::null_mut();
+        host_free_ptr(cursor);
         let mut first_err = None;
-        for cx in [sr.dv_cx, sr.cd_cx] {
+        for cx in [dv_cx, cd_cx] {
             if !cx.is_null()
                 && let Err(e) = pg_try(|eb| sift_host_pg_mcxt_delete(cx, eb))
                 && first_err.is_none()
@@ -410,8 +418,8 @@ pub(crate) unsafe fn stored_close_inner(stored: *mut CSiftPreaggStored) -> Resul
                 first_err = Some(e);
             }
         }
-        (crate::host().sift_horizon_read_unguard)(sr.index, sr.guarded);
-        let close_res = call_eb(|eb| pp_index_close(sr.index, ACCESS_SHARE_LOCK, eb));
+        (crate::host().sift_horizon_read_unguard)(index, sr.guarded);
+        let close_res = call_eb(|eb| pp_index_close(index, ACCESS_SHARE_LOCK, eb));
         match first_err {
             Some(e) => Err(e),
             None => close_res,

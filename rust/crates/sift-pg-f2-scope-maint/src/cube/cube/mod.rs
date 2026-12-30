@@ -412,6 +412,7 @@ pub(crate) unsafe fn sift_scube_clear(a: *mut SiftScopeCubeAccC) {
         if mm_any(ar.null_leaves) || ar.leaf.is_null() {
             if !ar.leaf.is_null() {
                 pfree(ar.leaf);
+                ar.leaf = ptr::null_mut();
             }
             {
                 let _ = scube_init_group_inner(a, shape);

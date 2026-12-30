@@ -22,10 +22,14 @@ fn rows_room(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
         }
         pg_free(w.codes);
         pg_free(w.isnull);
-        w.cap = n.max(1024);
-        let cap = w.cap as usize;
+        w.codes = core::ptr::null_mut();
+        w.isnull = core::ptr::null_mut();
+        w.cap = 0;
+        let new_cap = n.max(1024);
+        let cap = new_cap as usize;
         w.codes = pg_alloc(w.cxt, cap * size_of::<u32>(), 8, false)?.cast();
         w.isnull = pg_alloc(w.cxt, cap, 8, false)?.cast();
+        w.cap = new_cap;
         Ok(())
     }
 }
@@ -38,8 +42,10 @@ fn wide_reset(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
             .max(64);
         if w.nslot < nslot {
             pg_free(w.slot);
-            w.nslot = nslot;
+            w.slot = core::ptr::null_mut();
+            w.nslot = 0;
             w.slot = pg_alloc(w.cxt, (nslot as usize) * size_of::<u32>(), 8, false)?.cast();
+            w.nslot = nslot;
         }
         sift_pg_base::zero::zero_slice(w.slot, w.nslot as usize);
         w.nd = 0;

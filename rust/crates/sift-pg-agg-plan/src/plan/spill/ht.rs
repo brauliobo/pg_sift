@@ -352,12 +352,12 @@ pub fn gspill_iter_begin_res(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let cxt = unsafe { gspill_cxt_inner(sp.cast()) };
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt) };
-    let res = unsafe { gspill_iter_begin_inner(sp.cast(), budget, consume) };
-    if let Ok(it) = res
-        && let Ok(slot) = own_in_cx(cxt, it.cast(), drop_gspill_iter_cb)
-    {
+    let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
+        let it = unsafe { gspill_iter_begin_inner(sp.cast(), budget, consume) }?;
+        let slot = own_in_cx(cxt, it.cast(), drop_gspill_iter_cb)?;
         unsafe { gspill_iter_set_owned_inner(it.cast(), slot.cast()) };
-    }
+        Ok(it)
+    })();
     drop(_old_mcxt);
     res
 }

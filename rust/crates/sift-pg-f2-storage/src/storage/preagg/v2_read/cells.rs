@@ -66,7 +66,6 @@ pub(super) fn borrow_cell_span(
                 owned: ptr::null_mut(),
             });
             r.cell_span = raw;
-            r.cell_used = 0;
         }
         let dst = r
             .cell_span
@@ -120,6 +119,34 @@ fn unpack_soa_only(
     })
 }
 
+fn finish_byte_cells_out(
+    out: &mut CPreaggGran,
+    dst: *mut u8,
+    ncells: Option<usize>,
+    borrow: bool,
+) -> bool {
+    let Some(ncells) = ncells else {
+        if !borrow && !dst.is_null() {
+            unsafe { sift_host_free(dst) };
+        }
+        out.span = ptr::null_mut();
+        out.cells = ptr::null_mut();
+        out.ncells = 0;
+        return false;
+    };
+    out.ncells = ncells as u32;
+    out.cells = if ncells > 0 {
+        dst.cast()
+    } else {
+        if !borrow && !dst.is_null() {
+            unsafe { sift_host_free(dst) };
+        }
+        out.span = ptr::null_mut();
+        ptr::null_mut()
+    };
+    true
+}
+
 fn unpack_byte_cells(
     cd: &SiftPreaggCubeDesc,
     layout: u32,
@@ -148,24 +175,7 @@ fn unpack_byte_cells(
         compact_gran_unpack_into(cd, raw, alloc).ok()
     };
     let dst = dst?;
-    let Some(ncells) = ncells else {
-        if !borrow && !dst.is_null() {
-            unsafe { sift_host_free(dst) };
-        }
-        out.span = ptr::null_mut();
-        return Ok(false);
-    };
-    out.ncells = ncells as u32;
-    out.cells = if ncells > 0 {
-        dst.cast()
-    } else {
-        if !borrow && !dst.is_null() {
-            unsafe { sift_host_free(dst) };
-        }
-        out.span = ptr::null_mut();
-        ptr::null_mut()
-    };
-    Ok(true)
+    Ok(finish_byte_cells_out(out, dst, ncells, borrow))
 }
 fn unpack_soa_slice<'a>(
     c_cd: &SiftPreaggCubeDesc,
@@ -425,6 +435,8 @@ fn decode_and_materialize_soa(
         if res.budget_exceeded || res.ncells == 0 {
             out.ncells = 0;
             out.cells = ptr::null_mut();
+            out.soa = ptr::null_mut();
+            out.span = ptr::null_mut();
             return Ok(true);
         }
         materialize_soa_gran(cd, soa, r, read_cx, borrow, out)?;
@@ -505,10 +517,7 @@ pub(super) fn unpack_planned_soa_into(
     let res = soa_decode_planned_blocks_into(cd, plan, blocks, Some(r_spec), alloc).ok();
     let dst = dst?;
     let Some(res) = res else {
-        if !borrow && !dst.is_null() {
-            unsafe { sift_host_free(dst) };
-        }
-        out.span = ptr::null_mut();
+        finish_byte_cells_out(out, dst, None, borrow);
         return Ok(false);
     };
     finish_planned_decode(
@@ -521,16 +530,7 @@ pub(super) fn unpack_planned_soa_into(
         &res.stats,
         out,
     );
-    out.ncells = res.ncells as u32;
-    out.cells = if res.ncells > 0 {
-        dst.cast()
-    } else {
-        if !borrow && !dst.is_null() {
-            unsafe { sift_host_free(dst) };
-        }
-        out.span = ptr::null_mut();
-        ptr::null_mut()
-    };
+    finish_byte_cells_out(out, dst, Some(res.ncells), borrow);
     out.borrowed = borrow;
     #[cfg(feature = "testing")]
     if !borrow || !out.cells.is_null() {

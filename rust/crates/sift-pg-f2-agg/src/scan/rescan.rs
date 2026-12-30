@@ -737,7 +737,9 @@ pub(crate) unsafe fn rescan_granule_impl(
                 gr_copy = gr_val;
             } else {
                 if !rp.slot[slot_idx].cx.is_null() {
-                    sift_r3_pg_cache_delete_context(rp.slot[slot_idx].cx, err);
+                    let old_cx = rp.slot[slot_idx].cx;
+                    rp.slot[slot_idx].cx = ptr::null_mut();
+                    sift_r3_pg_cache_delete_context(old_cx, err);
                     if err_failed(err) {
                         sift_host_pg_mcxt_delete(gr_val.cx, err);
                         return;

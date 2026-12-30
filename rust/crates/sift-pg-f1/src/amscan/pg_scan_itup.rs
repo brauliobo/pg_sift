@@ -668,6 +668,7 @@ pub(crate) unsafe fn emit_tuple_pg_try(
                         }
                         if !(*so).itup.is_null() {
                             pfree((*so).itup);
+                            (*so).itup = ptr::null_mut();
                         }
                         let (t, _, _) =
                             form_index_tuple(desc.cast(), vals.as_ptr(), nulls.as_ptr())?;
@@ -688,6 +689,7 @@ pub(crate) unsafe fn emit_tuple_pg_try(
                 } else {
                     if !(*so).itup.is_null() {
                         pfree((*so).itup);
+                        (*so).itup = ptr::null_mut();
                     }
                     let off = (*so).pos as usize * (*so).natts as usize;
                     let (t, _, _) =

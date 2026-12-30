@@ -623,6 +623,7 @@ pub(crate) fn shrink_to(t: &mut CSiftSaltedHT, min_slots: u32) -> Result<(), Sif
         }
         sift_host_free(t.ctrl);
         sift_host_free(t.slots);
+        (t.ctrl, t.slots, t.capacity, t.mask) = (ptr::null_mut(), ptr::null_mut(), 0, 0);
         ht_alloc(t, cap)
     }
 }
