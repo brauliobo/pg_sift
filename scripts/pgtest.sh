@@ -264,6 +264,7 @@ stop() {
 run() {
 	local rc=0
 	export SIFT_PORT=$((PORT + 1))
+	PORT=$SIFT_PORT
 	"$0" start || return 1
 	if (( $# >= 1 )) && [[ -f "${SIFT_REGRESS_DIR:-$REPO/test}/sql/$1.sql" ]] && ! command -v "$1" >/dev/null 2>&1; then
 		"$0" regress "$@" || rc=$?
