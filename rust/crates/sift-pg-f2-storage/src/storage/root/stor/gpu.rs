@@ -433,7 +433,7 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
                 *walk_out = w.cast();
                 *manifest_out = ver;
                 *npartitions_out = plan_npartitions(view);
-                *xmin_out = si.value;
+                *xmin_out = crate::f2::storage::part::vis::sift_vis_snap_xmin(snap);
             }
             Ok(())
         })();
