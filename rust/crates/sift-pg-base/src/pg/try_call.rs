@@ -4,9 +4,6 @@
 //! than per-call, and omit `pg_try_call` entirely for non-throwing PG functions and
 //! `sift_pg_sys` struct field reads/writes.
 
-use crate::callback::Callback;
-use core::ffi::c_void as RawTryArg;
-
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
@@ -14,46 +11,15 @@ use sift_host::SiftError;
 ///
 /// If any PostgreSQL C function called inside `f` raises `ereport(ERROR)`, the C
 /// `PG_CATCH` block captures it into `SiftErrBuf` and returns `Err(SiftError)`
-/// instead of `siglongjmp`-ing across Rust frames.
+/// instead of `siglongjmp`-ing across Rust frames. A panic in `f` returns `Err` as well.
 ///
 /// # Safety
 /// Code inside `f` must not hold live Rust values whose `Drop` impls must run if
 /// PostgreSQL `siglongjmp`s on `ereport(ERROR)` (use plain data or PostgreSQL
 /// memory-context allocations inside `f`).
 pub unsafe fn pg_try_call<T, F: FnOnce() -> T>(f: F) -> Result<T, SiftError> {
-    struct PgTryCallState<T, F> {
-        func: Option<F>,
-        out: Option<T>,
-    }
-    unsafe extern "C" fn tramp<T, F: FnOnce() -> T>(arg: *mut RawTryArg) {
-        // SAFETY: `arg` addresses the caller's live stack `PgTryCallState<T, F>` for the
-        // duration of `sift_host_try_thunk`.
-        unsafe {
-            Callback::<PgTryCallState<T, F>>::invoke(arg, |state| {
-                if let Some(func) = state.func.take() {
-                    state.out = Some(func());
-                }
-            })
-        }
-    }
-    let mut state = PgTryCallState {
-        func: Some(f),
-        out: None,
-    };
-    crate::guard::call_host(|eb| {
-        // SAFETY: `tramp` consumes `state.func` at most once and writes `state.out`
-        // before returning to `sift_host_try_thunk`.
-        unsafe {
-            crate::pg::externs::sift_host_try_thunk(
-                tramp::<T, F>,
-                Callback::new(&mut state).as_arg(),
-                eb as *mut SiftErrBuf,
-            )
-        }
-    })?;
-    state
-        .out
-        .ok_or_else(|| SiftError::invariant("pg_try_call completed without output"))
+    // SAFETY: `sift_host_try_thunk` calls its trampoline once; the caller upholds the rest.
+    unsafe { crate::guard::try_result(crate::pg::externs::sift_host_try_thunk, f) }
 }
 
 /// Executes `f` inside a single PostgreSQL `PG_TRY()` / `PG_CATCH()` frame,
@@ -64,15 +30,8 @@ pub unsafe fn pg_try_call<T, F: FnOnce() -> T>(f: F) -> Result<T, SiftError> {
 /// across a throwing PG call, and `err` must be a valid writable `SiftErrBuf`.
 #[inline]
 pub unsafe fn pg_try_eb<F: FnOnce()>(err: *mut SiftErrBuf, f: F) -> sift_abi::SiftStatus {
-    unsafe extern "C" fn tramp<F: FnOnce()>(arg: *mut RawTryArg) {
-        // SAFETY: `arg` addresses the caller's live stack `Option<F>` during `sift_host_try_thunk`.
-        if let Some(func) = unsafe { &mut *arg.cast::<Option<F>>() }.take() {
-            func();
-        }
-    }
-    let mut slot = Some(f);
-    // SAFETY: `sift_host_try_thunk` invokes `tramp` inside `PG_TRY`/`PG_CATCH` and writes `err`.
-    unsafe { crate::pg::externs::sift_host_try_thunk(tramp::<F>, (&raw mut slot).cast(), err) }
+    // SAFETY: as `pg_try_call`, with the caller's `err`.
+    unsafe { crate::guard::try_in_frame(crate::pg::externs::sift_host_try_thunk, err, f).0 }
 }
 
 /// Executes `f` inside `PG_TRY()` / `PG_CATCH()`, returning `(SiftStatus, T)` with `default` on error.
@@ -85,17 +44,10 @@ pub unsafe fn pg_try_eb_or<T, F: FnOnce() -> T>(
     default: T,
     f: F,
 ) -> (sift_abi::SiftStatus, T) {
-    let mut out: Option<T> = None;
-    let st = unsafe {
-        pg_try_eb(err, || {
-            out = Some(f());
-        })
-    };
-    if st == sift_abi::SiftStatus::Ok {
-        (st, out.unwrap_or(default))
-    } else {
-        (st, default)
-    }
+    // SAFETY: as `pg_try_eb`.
+    let (st, out) =
+        unsafe { crate::guard::try_in_frame(crate::pg::externs::sift_host_try_thunk, err, f) };
+    (st, out.unwrap_or(default))
 }
 
 /// Switches `CurrentMemoryContext` to `cx` (when non-null), runs `f` inside `PG_TRY()`,

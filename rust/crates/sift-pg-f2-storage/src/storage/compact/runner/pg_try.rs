@@ -161,12 +161,6 @@ const _: () = assert!(core::mem::size_of::<CSiftCompactIn>() == 416);
 const _: () = assert!(core::mem::size_of::<CSiftCompactSlice>() == 40);
 const _: () = assert!(core::mem::size_of::<CSiftCompactChunk>() == 296);
 unsafe extern "C" {
-    #[link_name = "sift_pg_try_call"]
-    fn sift_f2c_call_try(
-        func: unsafe extern "C" fn(*mut c_void),
-        arg: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub(crate) fn sift_maint_par_commit_lock() -> bool;
     pub(crate) fn sift_maint_par_commit_unlock(holdoff: u32);
 }
@@ -303,12 +297,7 @@ pub unsafe fn pg_try_into_err<F: Copy + FnOnce()>(err: &mut SiftErrBuf, f: F) ->
     const {
         assert!(!needs_drop::<F>());
     }
-    unsafe extern "C" fn tramp<F: Copy + FnOnce()>(arg: *mut c_void) {
-        let func = unsafe { *arg.cast::<F>() };
-        func();
-    }
-    let mut f = f;
-    unsafe { sift_f2c_call_try(tramp::<F>, (&raw mut f).cast(), err) }
+    unsafe { sift_pg_base::pg::pg_try_eb(err, f) }
 }
 pub unsafe fn pg_try<R, F>(f: F) -> Result<R, SiftError>
 where
@@ -319,26 +308,7 @@ where
         assert!(!needs_drop::<F>());
         assert!(!needs_drop::<R>());
     }
-    struct State<R, F> {
-        f: F,
-        out: Option<R>,
-    }
-    unsafe extern "C" fn tramp<R: Copy, F: Copy + FnOnce() -> R>(arg: *mut c_void) {
-        let st = unsafe { &mut *arg.cast::<State<R, F>>() };
-        let func = st.f;
-        st.out = Some(func());
-    }
-    let mut state = State { f, out: None };
-    unsafe {
-        sift_pg_base::guard::call_try_raw(
-            sift_f2c_call_try,
-            tramp::<R, F>,
-            (&raw mut state).cast(),
-        )?;
-    }
-    state
-        .out
-        .ok_or_else(|| SiftError::invalid("pg_try trampoline did not produce a value"))
+    unsafe { sift_pg_base::pg::pg_try_call(f) }
 }
 #[inline]
 pub fn pg_try_void<F: Copy + FnOnce()>(f: F) -> Result<(), SiftError> {

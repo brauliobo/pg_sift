@@ -35,12 +35,42 @@ pub unsafe extern "C" fn sift_rs_selftest_roundtrip(
         run_ffi(err, f)
     }
 }
+fn panic_with(text: &str) {
+    let _guard = UnwindGuard;
+    panic!("{text}");
+}
+/// Panics directly (0) or inside each helper that runs a closure in a C try frame; other kinds raise a PostgreSQL error there.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_selftest_panic(err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_selftest_panic(kind: i32, err: *mut SiftErrBuf) -> SiftStatus {
+    use sift_pg_base::pg::{pg_try_call, pg_try_eb};
+    use sift_pg_f2_storage::storage::compact::runner::pg_try::pg_try as compact_try;
+    let drops = UNWIND_DROPS.load(Ordering::Relaxed);
+    let raise = || panic_with("intentional panic in a try frame");
+    // SAFETY: every closure keeps its values below its own panic, and `err` is the caller's buffer.
     unsafe {
         run_ffi(err, || {
-            let _guard = UnwindGuard;
-            panic!("intentional phase 0 selftest panic");
+            let result = match kind {
+                0 => {
+                    panic_with("intentional phase 0 selftest panic");
+                    Ok(())
+                }
+                1 => pg_try_call(raise),
+                2 => sift_pg_base::guard::call_host(|eb| pg_try_eb(eb, raise)),
+                3 => compact_try(raise),
+                4 => sift_pg_bm25::dispatch::host_try(raise),
+                _ => {
+                    return pg_try_call(|| {
+                        let cx = sift_pg_base::pg::mcxt_current();
+                        sift_pg_base::pg::server::MemoryContextAlloc(cx, usize::MAX);
+                    });
+                }
+            };
+            if UNWIND_DROPS.load(Ordering::Relaxed) != drops + 1 {
+                return Err(sift_host::SiftError::invariant(
+                    "the panic did not drop its values",
+                ));
+            }
+            result
         })
     }
 }

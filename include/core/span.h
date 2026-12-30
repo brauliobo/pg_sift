@@ -135,7 +135,7 @@ void		sift_rs_cpu_rebind(const SiftRsCpu *cpu);
 void		sift_rs_register_host(void);
 void		sift_rs_agg_exec_install(void);
 SiftStatus	sift_rs_selftest_roundtrip(uint64_t x, uint64_t *out, SiftErrBuf *err);
-SiftStatus	sift_rs_selftest_panic(SiftErrBuf *err);
+SiftStatus	sift_rs_selftest_panic(int32_t kind, SiftErrBuf *err);
 SiftStatus	sift_rs_selftest_host_err(HostRel *rel, uint32_t bad_blkno, SiftErrBuf *err);
 void	   *sift_rs_selftest_handle_new(uint64_t tag, SiftErrBuf *err);
 void		sift_rs_selftest_handle_drop(void *ptr);

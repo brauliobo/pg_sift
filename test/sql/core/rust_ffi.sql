@@ -29,6 +29,30 @@ EXCEPTION WHEN internal_error THEN
     RAISE NOTICE 'panic_caught: %', SQLSTATE;
 END $$;
 
+-- A panic inside each helper that runs a Rust closure in a C try frame is an ordinary error: the values of the closure are dropped, the transaction can go on after a savepoint, and
+-- the session answers its next query. A PostgreSQL error through the same helper keeps its own message.
+CREATE FUNCTION pg_temp.try_error(kind int) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM sift._test_rs_panic(kind);
+    RETURN 'no error';
+EXCEPTION WHEN OTHERS THEN
+    RETURN SQLSTATE || ' ' || substring(SQLERRM FROM 'intentional .*|invalid memory alloc request size');
+END $$;
+SELECT kind, pg_temp.try_error(kind) FROM generate_series(0, 5) kind ORDER BY kind;
+SELECT pg_backend_pid() AS pid \gset
+\set VERBOSITY sqlstate
+BEGIN;
+CREATE TABLE rust_ffi_kept (id int);
+SAVEPOINT before_panic;
+SELECT sift._test_rs_panic(1);
+ROLLBACK TO before_panic;
+INSERT INTO rust_ffi_kept VALUES (1);
+COMMIT;
+SELECT sift._test_rs_panic(3);
+\set VERBOSITY default
+SELECT count(*) AS kept_rows, pg_backend_pid() = :pid AS same_backend FROM rust_ffi_kept;
+DROP TABLE rust_ffi_kept;
+
 -- 3. PG error inside sift_host_buf_read caught by SIFT_HOST_TRY, unwound through Rust,
 --    and rethrown with exact original PG ErrorData
 CREATE TABLE rust_ffi_tbl (id int);

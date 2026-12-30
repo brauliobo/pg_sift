@@ -38,47 +38,25 @@ unsafe extern "C" {
     pub fn rs_disarm_drop_handle(handle: *mut c_void);
 }
 #[inline]
-pub(crate) unsafe fn host_try_val<T, F: FnMut() -> T>(
+pub(crate) unsafe fn host_try_val<T, F: FnOnce() -> T>(
     err: *mut SiftErrBuf,
     f: F,
 ) -> (SiftStatus, Option<T>) {
-    unsafe {
-        struct TryValCtx<F, T> {
-            f: F,
-            out: Option<T>,
-        }
-        unsafe extern "C" fn tramp<F: FnMut() -> T, T>(p: *mut c_void) {
-            let c = unsafe { &mut *(p.cast::<TryValCtx<F, T>>()) };
-            c.out = Some((c.f)());
-        }
-        let mut ctx = TryValCtx { f, out: None };
-        let st = pg_try(tramp::<F, T>, (&raw mut ctx).cast(), err);
-        if st == SiftStatus::Ok {
-            (st, ctx.out)
-        } else {
-            (st, None)
-        }
-    }
+    unsafe { sift_pg_base::guard::try_in_frame(pg_try, err, f) }
 }
 #[inline]
-pub(crate) unsafe fn host_try<T, F: FnMut() -> T>(f: F) -> Result<T, sift_host::SiftError> {
-    let mut out: Option<T> = None;
-    sift_pg_base::guard::call_host(|eb| {
-        let (st, val) = unsafe { host_try_val(eb, f) };
-        out = val;
-        st
-    })?;
-    out.ok_or_else(|| sift_host::SiftError::invariant("host_try completed without output"))
+pub unsafe fn host_try<T, F: FnOnce() -> T>(f: F) -> Result<T, sift_host::SiftError> {
+    unsafe { sift_pg_base::guard::try_result(pg_try, f) }
 }
 #[inline]
-pub(crate) unsafe fn host_try_void(err: *mut SiftErrBuf, mut f: impl FnMut()) -> SiftStatus {
-    unsafe { host_try_val(err, || f()).0 }
+pub(crate) unsafe fn host_try_void(err: *mut SiftErrBuf, f: impl FnOnce()) -> SiftStatus {
+    unsafe { host_try_val(err, f).0 }
 }
 #[inline]
 pub(crate) unsafe fn host_try_out<T>(
     out: *mut T,
     err: *mut SiftErrBuf,
-    f: impl FnMut() -> T,
+    f: impl FnOnce() -> T,
 ) -> SiftStatus {
     unsafe {
         let (st, val) = host_try_val(err, f);

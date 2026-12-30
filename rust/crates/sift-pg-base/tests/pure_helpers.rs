@@ -6,35 +6,95 @@ use sift_pg_base::abi::{SiftGranuleDict, engine::CSiftDirSnapshot};
 use sift_pg_base::backend_cell::{PgBackendCell, PgBackendLazy};
 use sift_pg_base::{guard, pg};
 
+unsafe extern "C" fn enter_ok(
+    tramp: unsafe extern "C" fn(*mut c_void),
+    arg: *mut c_void,
+    _err: *mut SiftErrBuf,
+) -> SiftStatus {
+    // SAFETY: the trampoline and its argument are paired.
+    unsafe { tramp(arg) };
+    SiftStatus::Ok
+}
+
+unsafe extern "C" fn enter_failing(
+    tramp: unsafe extern "C" fn(*mut c_void),
+    arg: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    // SAFETY: as `enter_ok`, with an exclusively leased buffer.
+    unsafe {
+        tramp(arg);
+        (*err).set_args(7, 2);
+    }
+    SiftStatus::ErrArenaFull
+}
+
+unsafe extern "C" fn enter_without_call(
+    _tramp: unsafe extern "C" fn(*mut c_void),
+    _arg: *mut c_void,
+    _err: *mut SiftErrBuf,
+) -> SiftStatus {
+    SiftStatus::Ok
+}
+
 #[test]
-fn raw_try_invokes_the_callback_once_and_forwards_the_error() -> Result<(), sift_host::SiftError> {
-    unsafe extern "C" fn increment(arg: *mut c_void) {
-        // SAFETY: the caller lends this counter exclusively for the call.
-        unsafe { *arg.cast::<u32>() += 1 };
-    }
-    unsafe extern "C" fn invoke(
-        f: unsafe extern "C" fn(*mut c_void),
-        arg: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
-        // SAFETY: the callback and argument are paired and the lease is exclusive.
-        unsafe {
-            f(arg);
-            (*err).set_args(7, 2);
-        }
-        SiftStatus::ErrArenaFull
-    }
-    let mut count = 0u32;
-    assert!(guard::require_cb::<fn()>(None, "increment").is_err());
-    let cb = guard::require_cb(Some(increment), "increment")?;
-    // SAFETY: invoke consumes the callback once before returning.
-    let result = unsafe { guard::call_try_raw(invoke, cb, (&raw mut count).cast()) };
-    assert_eq!(count, 1);
-    assert_eq!(
-        result.err().as_ref().map(sift_host::SiftError::kind),
-        Some(sift_host::SiftError::arena_full(7, 2).kind())
+fn a_try_frame_runs_its_closure_once_and_returns_the_value() {
+    let mut calls = 0;
+    // SAFETY: `enter_ok` calls the trampoline once.
+    let value = unsafe {
+        guard::try_result(enter_ok, || {
+            calls += 1;
+            "value".to_owned()
+        })
+    };
+    assert_eq!((value.ok().as_deref(), calls), (Some("value"), 1));
+}
+
+#[test]
+fn a_panic_in_a_try_frame_drops_its_values_and_becomes_an_error() {
+    guard::install_panic_hook();
+    let held = std::rc::Rc::new(());
+    let inner = std::rc::Rc::clone(&held);
+    // SAFETY: as above; the closure owns `inner`.
+    let result: Result<(), _> = unsafe {
+        guard::try_result(enter_ok, move || {
+            let _inner = inner;
+            panic!("closure panic")
+        })
+    };
+    let kind = result.err().map(|e| e.kind().clone());
+    assert!(
+        matches!(&kind, Some(sift_host::SiftErrorKind::Panic { msg }) if msg.contains("closure panic")),
+        "{kind:?}"
     );
-    Ok(())
+    assert_eq!(std::rc::Rc::strong_count(&held), 1);
+}
+
+#[test]
+fn a_host_error_is_kept_apart_from_a_panic() {
+    let expected = sift_host::SiftError::arena_full(7, 2);
+    // SAFETY: as above.
+    let (plain, panicking) = unsafe {
+        (
+            guard::try_result(enter_failing, || 1u8),
+            guard::try_result(enter_failing, || -> u8 {
+                panic!("hidden by the host error")
+            }),
+        )
+    };
+    for result in [plain, panicking] {
+        assert_eq!(
+            result.err().as_ref().map(sift_host::SiftError::kind),
+            Some(expected.kind())
+        );
+    }
+}
+
+#[test]
+fn a_try_frame_that_skips_its_closure_is_an_error() {
+    // SAFETY: the trampoline is never called.
+    assert!(unsafe { guard::try_result(enter_without_call, || ()) }.is_err());
+    assert!(guard::require_cb::<fn()>(None, "callback").is_err());
 }
 
 #[test]

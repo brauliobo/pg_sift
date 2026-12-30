@@ -19,7 +19,7 @@ mod f2_agg;
 mod f2_scope;
 #[cfg(feature = "host-pg")]
 mod f2_storage;
-#[cfg(feature = "testing")]
+#[cfg(all(feature = "host-pg", feature = "testing"))]
 pub mod selftest;
 #[cfg(feature = "host-pg")]
 mod table_bind;

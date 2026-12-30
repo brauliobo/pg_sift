@@ -5,11 +5,12 @@
 
 use core::any::Any;
 use core::cell::{Cell, RefCell, UnsafeCell};
-use core::ffi::{CStr, c_char};
+use core::ffi::{CStr, c_char, c_void};
 use core::panic::AssertUnwindSafe;
 use std::panic;
 use std::sync::Once;
 
+use crate::callback::{Callback, HostCallback};
 use sift_abi::SiftErrBuf;
 #[cfg(feature = "host-pg")]
 use sift_abi::SiftErrBufUninit;
@@ -96,23 +97,67 @@ where
     unsafe { run_ffi_raw(err_out, (&raw mut f).cast::<u8>(), invoke::<F>) }
 }
 
-/// Out-of-line core for `SIFT_HOST_TRY` wrappers (`c_try`, `pg_try`) that lease
-/// a pooled `SiftErrBuf` and invoke a C `try_fn(tramp, arg, err)` without
-/// inlining `HostErrPool` or `SiftErrBuf::zero()` into every call site.
+/// C function that calls `tramp(arg)` inside a `PG_TRY()` frame and stores a PostgreSQL error in `err`.
+pub type TryEntry = unsafe extern "C" fn(
+    tramp: HostCallback,
+    arg: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus;
+
+/// Runs `f` through the C try frame `enter`. A panic in `f` unwinds and drops its values below the
+/// `extern "C"` boundary, `enter` returns normally, and the panic becomes [`SiftStatus::ErrPanic`] in `err`.
 ///
 /// # Safety
-/// `try_fn` must invoke `tramp(arg)` at most once and only write errors to `err`.
-#[inline(never)]
-pub unsafe fn call_try_raw(
-    try_fn: unsafe extern "C" fn(
-        crate::callback::HostCallback,
-        *mut core::ffi::c_void,
-        *mut SiftErrBuf,
-    ) -> SiftStatus,
-    tramp: crate::callback::HostCallback,
-    arg: *mut core::ffi::c_void,
-) -> Result<(), SiftError> {
-    call_host(|eb| unsafe { try_fn(tramp, arg, eb as *mut SiftErrBuf) })
+/// `err` must be null or a valid, writable `SiftErrBuf`, and `enter` must call its trampoline at most once.
+/// `f` must not hold values that need `Drop` across a PostgreSQL call that can throw.
+pub unsafe fn try_in_frame<T, F: FnOnce() -> T>(
+    enter: TryEntry,
+    err: *mut SiftErrBuf,
+    f: F,
+) -> (SiftStatus, Option<T>) {
+    struct Call<T, F> {
+        func: Option<F>,
+        out: Option<std::thread::Result<T>>,
+    }
+    unsafe extern "C" fn tramp<T, F: FnOnce() -> T>(arg: *mut c_void) {
+        // SAFETY: `arg` is the `Call<T, F>` on the stack of `try_in_frame`, which outlives `enter`.
+        unsafe {
+            Callback::<Call<T, F>>::invoke(arg, |call| {
+                call.out = call
+                    .func
+                    .take()
+                    .map(|func| panic::catch_unwind(AssertUnwindSafe(func)));
+            });
+        }
+    }
+    let mut call = Call {
+        func: Some(f),
+        out: None,
+    };
+    // SAFETY: `tramp::<T, F>` matches `call`, and the caller upholds the contracts of `enter` and `err`.
+    unsafe {
+        let st = enter(tramp::<T, F>, Callback::new(&mut call).as_arg(), err);
+        match call.out {
+            Some(Ok(value)) if st.is_ok() => (st, Some(value)),
+            Some(Err(payload)) if st.is_ok() => (report_panic(err, payload), None),
+            _ => (st, None),
+        }
+    }
+}
+
+/// [`try_in_frame`] with a leased error buffer.
+///
+/// # Safety
+/// As [`try_in_frame`].
+pub unsafe fn try_result<T, F: FnOnce() -> T>(enter: TryEntry, f: F) -> Result<T, SiftError> {
+    let mut out = None;
+    call_host(|eb| {
+        // SAFETY: `eb` is leased for this call and the caller upholds the rest of the contract.
+        let (st, value) = unsafe { try_in_frame(enter, eb, f) };
+        out = value;
+        st
+    })?;
+    out.ok_or_else(|| SiftError::invariant("a try frame returned without calling its function"))
 }
 
 /// # Safety

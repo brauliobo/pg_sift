@@ -530,7 +530,7 @@ Datum sift_test_rs_roundtrip(PG_FUNCTION_ARGS) {
 	PG_RETURN_INT64((int64) out);
 }
 Datum sift_test_rs_panic(PG_FUNCTION_ARGS) {
-	SIFT_RS_CALL(NULL, sift_rs_selftest_panic(&_sift_eb));
+	SIFT_RS_CALL(NULL, sift_rs_selftest_panic(PG_GETARG_INT32(0), &_sift_eb));
 	PG_RETURN_VOID();
 }
 Datum sift_test_rs_host_err(PG_FUNCTION_ARGS) {
