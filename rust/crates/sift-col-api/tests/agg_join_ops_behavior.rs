@@ -377,3 +377,11 @@ fn host_ops_found_and_lookup_stats() {
     assert_eq!(batch_active_word(true, 0, 0, 1, 5), 0b11111);
     assert_eq!(batch_active_word(false, 0xaa, 0, 1, 5), 0xaa);
 }
+
+/// The same set as `IS_OUTER_JOIN` of PostgreSQL 17 and later: a pushed down clause of these joins is a filter above the join.
+#[test]
+fn outer_joins_are_the_ones_that_keep_unmatched_rows() {
+    let outer = [PG_JOIN_LEFT, PG_JOIN_FULL, PG_JOIN_RIGHT, PG_JOIN_ANTI, PG_JOIN_RIGHT_ANTI];
+    let kinds: Vec<i32> = (0..10).filter(|&kind| is_outer_join(kind)).collect();
+    assert_eq!(kinds, outer);
+}

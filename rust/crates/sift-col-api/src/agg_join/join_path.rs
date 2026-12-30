@@ -14,7 +14,6 @@ use crate::agg_join::host::PG_JOIN_ANTI;
 use crate::agg_join::host::PG_JOIN_FULL;
 use crate::agg_join::host::PG_JOIN_INNER;
 use crate::agg_join::host::PG_JOIN_LEFT;
-use crate::agg_join::host::PG_JOIN_RIGHT;
 use crate::agg_join::host::PG_JOIN_SEMI;
 use crate::agg_join::host::PIPE_MAX_COLS;
 use crate::agg_join::host::PTAG_CUSTOM;
@@ -30,6 +29,7 @@ use crate::agg_join::host::SSJ_LEFT;
 use crate::agg_join::host::SSJ_OTHER;
 use crate::agg_join::host::SSJ_RIGHT;
 use crate::agg_join::host::SSJ_SEMI;
+use crate::agg_join::host::{PG_JOIN_RIGHT, PG_JOIN_RIGHT_ANTI};
 use crate::agg_join::rels::join_expr_in_targets;
 use crate::agg_join::rels::target_has;
 use sift_abi::pg::FIRST_NORMAL_OID;
@@ -78,7 +78,7 @@ pub const fn key_family(t: u32) -> u32 {
 
 #[inline]
 pub const fn is_outer_join(jt: i32) -> bool {
-    matches!(jt, PG_JOIN_LEFT | PG_JOIN_FULL | PG_JOIN_RIGHT | PG_JOIN_ANTI)
+    matches!(jt, PG_JOIN_LEFT | PG_JOIN_FULL | PG_JOIN_RIGHT | PG_JOIN_ANTI | PG_JOIN_RIGHT_ANTI)
 }
 
 #[derive(Clone, Copy, Debug)]
