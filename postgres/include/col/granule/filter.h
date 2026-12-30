@@ -122,7 +122,6 @@ sift_cdi_snapshot_map(SiftDeltaPart part)
 }
 extern SiftCdRemapMap *sift_cdi_remap_load(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 snap_manifest_ver);
 #endif
-typedef void (*SiftCdLoadLeavesFn)(void *ctx, const int *leaves, int nleaves);
 extern uint64 *sift_cdi_read_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g, const SiftColDeltaGranMap *gm);
 static inline bool
 sift_cdi_gran_remaps(const SiftColDeltaGranMap *gm)

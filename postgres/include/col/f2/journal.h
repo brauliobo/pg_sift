@@ -692,7 +692,6 @@ typedef struct SiftHybClassItem
 #include "col/ffi.h"
 #define SIFT_KJ_SLOTS		16
 #define SIFT_KJ_SPEC_ENC_TAG			UINT64CONST(1)
-typedef struct SiftJournalDirty SiftJournalDirty;
 typedef struct SiftKeyJrnlHeader
 {
 	uint32		magic;
