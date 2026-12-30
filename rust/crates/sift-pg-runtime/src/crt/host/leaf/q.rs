@@ -171,7 +171,7 @@ pub(crate) fn prog_am_op(i0: i64) -> *mut u8 {
         } else {
             c"sift".as_ptr()
         };
-        s.cast_mut().cast()
+        crate::ffi_ptr(s)
     }
 }
 pub(crate) fn prog_res_phase(i0: i64) -> u64 {

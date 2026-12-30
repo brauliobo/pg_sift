@@ -517,7 +517,7 @@ pub unsafe fn sift_maint_worker_unconnected(
         if why == SIFT_UNCONNECTED_DB_GONE {
             sift_maint_db_purge(m, db);
         } else if why == SIFT_UNCONNECTED_FAILED {
-            let now = (*host).now.map_or(0, |f| f());
+            let now = CMaintHost::now(host);
             sift_maint_db_connect_failed(m, now, db);
         }
         let p = fetch_shmem_ptrs(m);
@@ -570,7 +570,7 @@ pub unsafe extern "C" fn sift_maint_release_pid(
     pid: c_int,
     failed: bool,
 ) -> c_int {
-    let now = unsafe { (*host).now.map_or(0, |f| f()) };
+    let now = unsafe { CMaintHost::now(host) };
     let p = fetch_shmem_ptrs(m);
     let mut n: c_int = 0;
     unsafe {
@@ -615,7 +615,7 @@ pub unsafe extern "C" fn sift_maint_reap(
         if sift_maint_idle(m) && p[47].cast::<u32>().read_unaligned() == 0 {
             return 0;
         }
-        let now = (*host).now.map_or(0, |f| f());
+        let now = CMaintHost::now(host);
         let cap = SIFT_MAINT_SLOTS + SIFT_MAINT_MAX_WORKERS + SIFT_MAINT_REL_HOLDS;
         let mut owners = vec![0i32; cap];
         let mut dead = Vec::new();

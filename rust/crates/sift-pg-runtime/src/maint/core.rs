@@ -94,7 +94,7 @@ pub unsafe fn host_mops_is_index_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut v = 0u64;
-    let st = unsafe { pg::sift_pg_maint_is_index(ops.cast_mut().cast(), index, &mut v, err) };
+    let st = unsafe { pg::sift_pg_maint_is_index(crate::ffi_ptr(ops), index, &mut v, err) };
     if st.is_ok() {
         unsafe { *out = v != 0 };
     }
@@ -216,7 +216,7 @@ pub unsafe fn host_promote_next_try(
 ) -> SiftStatus {
     let (mut v0, mut v1) = (u64::from(propagate), 0u64);
     let st = unsafe {
-        pg::sift_pg_maint_promote_next(ops.cast_mut().cast(), index, &mut v0, &mut v1, err)
+        pg::sift_pg_maint_promote_next(crate::ffi_ptr(ops), index, &mut v0, &mut v1, err)
     };
     unsafe { step_result(st, v0, v1, &mut *(res_out), busy_out) }
 }
@@ -246,7 +246,7 @@ pub unsafe fn host_merge_next_try(
     let (mut v0, mut v2) = (u64::from(force), 0u64);
     let st = unsafe {
         pg::sift_pg_maint_merge_next(
-            ops.cast_mut().cast(),
+            crate::ffi_ptr(ops),
             index,
             i64::from(goal),
             &mut v0,
@@ -265,7 +265,7 @@ pub unsafe fn host_seal_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut v0 = u64::from(force);
-    let st = unsafe { pg::sift_pg_maint_seal(ops.cast_mut().cast(), index, &mut v0, err) };
+    let st = unsafe { pg::sift_pg_maint_seal(crate::ffi_ptr(ops), index, &mut v0, err) };
     if st.is_ok() {
         unsafe { *gen_out = v0 };
     }
@@ -355,8 +355,7 @@ pub unsafe fn host_rewrite_due_try(
 ) -> SiftStatus {
     unsafe {
         let (mut why, mut all) = (ptr::null(), 0u64);
-        let st =
-            pg::sift_pg_maint_rewrite_due(ops.cast_mut().cast(), index, &mut why, &mut all, err);
+        let st = pg::sift_pg_maint_rewrite_due(crate::ffi_ptr(ops), index, &mut why, &mut all, err);
         if st.is_ok() {
             *why_out = why;
             *all_out = all != 0;

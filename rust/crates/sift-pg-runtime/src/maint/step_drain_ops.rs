@@ -365,7 +365,7 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
                 loop {
                     let (mut step, mut busy) = (u64::from(force && n == 0), 0u64);
                     sift_pg_base::host_result!(pg::sift_pg_maint_merge_next(
-                        ops.cast_mut().cast(),
+                        crate::ffi_ptr(ops),
                         index.cast(),
                         i64::from(SIFT_GOAL_ANY),
                         &mut step,

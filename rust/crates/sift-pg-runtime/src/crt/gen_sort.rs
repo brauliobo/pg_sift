@@ -131,7 +131,7 @@ impl GenSortHost for SortRunHost<'_> {
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.s.cx.cast()) };
             self.s.raw_file = executor::spill_create()?.cast();
         }
-        self.write_samples(recs.as_ptr().cast_mut().cast(), recs.len())
+        self.write_samples(crate::ffi_ptr(recs.as_ptr()), recs.len())
     }
     fn raw_file_rewind(&mut self) -> Result<(), SiftError> {
         if executor::spill_seek(self.s.raw_file.cast(), 0, 0)? {
@@ -147,7 +147,7 @@ impl GenSortHost for SortRunHost<'_> {
         Ok(buf.len())
     }
     fn bsort_begin_raw(&mut self) -> Result<(), SiftError> {
-        let cmp = (gen_cmp_pct_f8 as *const ()).cast_mut().cast::<c_void>();
+        let cmp = (gen_cmp_pct_f8 as *const ()).cast::<c_void>().cast_mut();
         let desc_ptr = (&*self.s.pct_desc as *const bool)
             .cast_mut()
             .cast::<c_void>();
@@ -164,7 +164,7 @@ impl GenSortHost for SortRunHost<'_> {
         let _ = executor::sort_put_raw(
             self.s.ts.cast(),
             u64::from(rec.sid),
-            ((&rec as *const PctF8Rec).cast_mut().cast::<c_void>()).cast(),
+            crate::ffi_ptr(core::ptr::from_ref(&rec)),
             size_of::<PctF8Rec>() as u64,
         )?;
         Ok(())
@@ -374,10 +374,8 @@ impl GenSortHost for SortRunHost<'_> {
 pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> {
     unsafe {
         let ga_ptr: *mut CAggGenAggHead = ptr_from_u64(ga);
-        let scx = executor::small_context(
-            ptr_from_u64(cx),
-            c"sift agg sort".as_ptr().cast_mut().cast(),
-        )?;
+        let scx =
+            executor::small_context(ptr_from_u64(cx), crate::ffi_ptr(c"sift agg sort".as_ptr()))?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx.cast());
         let info = exec::sort_properties(ga_ptr.cast())?;
         let flags = info.0 as u32;
@@ -456,7 +454,7 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
             let _ = executor::init_attribute(
                 desc,
                 1,
-                c"sid".as_ptr().cast_mut().cast(),
+                crate::ffi_ptr(c"sid".as_ptr()),
                 u64::from(INT4OID),
                 -1,
             )?;
@@ -464,7 +462,7 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
                 let _ = executor::init_attribute(
                     desc,
                     2,
-                    c"count".as_ptr().cast_mut().cast(),
+                    crate::ffi_ptr(c"count".as_ptr()),
                     u64::from(INT8OID),
                     -1,
                 )?;
@@ -474,7 +472,7 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
                     let _ = executor::init_attribute(
                         desc,
                         (base + 1 + vcol[k]) as u64,
-                        c"a".as_ptr().cast_mut().cast(),
+                        crate::ffi_ptr(c"a".as_ptr()),
                         u64::from(typids[k]),
                         -1,
                     )?;
@@ -528,20 +526,20 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
                 }
             }
             let _ = executor::finish_tuple_desc(desc)?;
-            gs.pcx = executor::small_context(scx, c"sift agg distinct".as_ptr().cast_mut().cast())?
-                .cast();
-            gs.tcx = executor::small_context(scx, c"sift agg sort cmp".as_ptr().cast_mut().cast())?
-                .cast();
+            gs.pcx =
+                executor::small_context(scx, crate::ffi_ptr(c"sift agg distinct".as_ptr()))?.cast();
+            gs.tcx =
+                executor::small_context(scx, crate::ffi_ptr(c"sift agg sort cmp".as_ptr()))?.cast();
             gs.put = executor::single_slot(desc, 0)?.cast();
             gs.get = executor::single_slot(desc, 1)?.cast();
             gs.ts = (executor::begin_tuple_sort(
                 scx,
                 desc,
                 (nk as i64) | ((mem_bytes as i64) << 16),
-                att.as_ptr().cast_mut().cast(),
-                ops.as_ptr().cast_mut().cast(),
-                coll.as_ptr().cast_mut().cast(),
-                nf.as_ptr().cast_mut().cast(),
+                crate::ffi_ptr(att.as_ptr()),
+                crate::ffi_ptr(ops.as_ptr()),
+                crate::ffi_ptr(coll.as_ptr()),
+                crate::ffi_ptr(nf.as_ptr()),
             )?)
             .cast();
             gs.vcol = vcol;

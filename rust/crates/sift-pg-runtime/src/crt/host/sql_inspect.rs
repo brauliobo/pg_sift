@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_try_index_open_nowait(
 }
 pub unsafe extern "C" fn sift_require_writable(fn_name: *const c_char) {
     unsafe {
-        pg_global::result(|| pg::sift_crt_pg_prevent_write(fn_name.cast_mut().cast()));
+        pg_global::result(|| pg::sift_crt_pg_prevent_write(crate::ffi_ptr(fn_name)));
     }
 }
 pub unsafe extern "C" fn sift_may_inspect_rel(rel: u32) -> bool {
@@ -503,7 +503,7 @@ pub unsafe extern "C" fn sift_fsm_struct_reuse_log(rel: *mut HostRel, ext: *cons
         pg_result(rel, || {
             crate::crt::host::leaf::op_rt::fsm_reuse_log(
                 rel.cast(),
-                ext.cast_mut().cast(),
+                crate::ffi_ptr(ext),
                 u64::from(n),
             )
         });

@@ -274,7 +274,7 @@ pub(crate) fn handle_pairs_ext(
                     out[0] = u64_p((&*a.cast::<CSiftAggJoinShape>()).elem_nest);
                 } else {
                     let sx = &*b.cast::<CSiftAggExistsSplit>();
-                    let cx = join_host::complex::build_expr_copy(sx.cx.cast_mut().cast(), 0)?;
+                    let cx = join_host::complex::build_expr_copy(crate::ffi_ptr(sx.cx), 0)?;
                     let args = p_u64::<u8>(join_host::structs::case_expr(cx)?[0]);
                     let mut ok = true;
                     for w in super::super::list_iter::<c_void>(args.cast()) {
@@ -283,7 +283,7 @@ pub(crate) fn handle_pairs_ext(
                         );
                         let flag = join_host::ext::unnest_split_flag(
                             a.cast(),
-                            sx.sp.cast_mut().cast(),
+                            crate::ffi_ptr(sx.sp),
                             wres.cast(),
                         )? as i64 as i32;
                         if flag < 0 {
@@ -306,7 +306,7 @@ pub(crate) fn handle_pairs_ext(
                         let els = join_host::ext::exists_split_else(b.cast())?;
                         let flag = join_host::ext::unnest_split_flag(
                             a.cast(),
-                            sx.sp.cast_mut().cast(),
+                            crate::ffi_ptr(sx.sp),
                             els,
                         )? as i64 as i32;
                         if flag < 0 {

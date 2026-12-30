@@ -48,9 +48,12 @@ fn xid_fxid_at(next: u64, xid: u32) -> u64 {
 pub unsafe extern "C" fn sift_xid_cache_init(c: *mut CXidCache, snap: *mut sift_abi::HostSnap) {
     unsafe {
         sift_pg_base::zero::zero_slice(c, 1);
-        (*c).snap = snap;
-        (*c).is_mvcc = !snap.is_null() && sift_r3_host_snap_is_mvcc(snap);
-        (*c).has_own_xid = sift_r3_host_has_own_xid();
+        let is_mvcc = !snap.is_null() && sift_r3_host_snap_is_mvcc(snap);
+        let has_own_xid = sift_r3_host_has_own_xid();
+        let cache = &mut *c;
+        cache.snap = snap;
+        cache.is_mvcc = is_mvcc;
+        cache.has_own_xid = has_own_xid;
     }
 }
 pub unsafe extern "C" fn sift_xid_cache_status(c: *mut CXidCache, xid: u32) -> i32 {
@@ -77,10 +80,10 @@ pub unsafe extern "C" fn sift_xid_horizon_init(
 ) {
     unsafe {
         sift_pg_base::zero::zero_slice(c, 1);
-        (*c).next = CFullTransactionId {
-            value: sift_r3_host_read_next_fxid(),
-        };
-        (*c).horizon = horizon;
+        let value = sift_r3_host_read_next_fxid();
+        let cache = &mut *c;
+        cache.next = CFullTransactionId { value };
+        cache.horizon = horizon;
     }
 }
 pub unsafe extern "C" fn sift_xid_horizon_status(c: *mut CXidHorizonCache, xid: u32) -> i32 {

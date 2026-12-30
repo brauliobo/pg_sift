@@ -26,8 +26,7 @@ pub(crate) unsafe fn grp_scan_tail(
 ) {
     unsafe {
         let slice = opt_slice(t, n as usize);
-        for (offset, &v) in slice.get(j as usize..).unwrap_or(&[]).iter().enumerate() {
-            let idx = j + offset as u32;
+        for &v in slice.iter().skip(j as usize) {
             if ((v >> (16 + SIFT_GROUP_SHIFT)) as u32) != gid {
                 break;
             }
@@ -40,7 +39,7 @@ pub(crate) unsafe fn grp_scan_tail(
             if o > mo {
                 mo = o;
             }
-            j = idx + 1;
+            j += 1;
         }
         *out.cnt = j;
         *out.npages = np;

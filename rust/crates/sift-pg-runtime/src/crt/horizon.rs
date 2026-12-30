@@ -26,7 +26,10 @@ pub(crate) fn sift_rs_r3_horizon_xact_end() {
     HORIZON.with(|cell| cell.borrow_mut().clear_all());
 }
 pub(crate) fn sift_rs_r3_horizon_subxact(is_abort: bool, my_subid: u32, parent_subid: u32) {
-    HORIZON.with(|cell| cell.borrow_mut().on_subxact(is_abort, my_subid, parent_subid));
+    HORIZON.with(|cell| {
+        cell.borrow_mut()
+            .on_subxact(is_abort, my_subid, parent_subid)
+    });
 }
 pub(crate) use self::sift_r3_host_horizon_compute as sift_rs_r3_horizon;
 pub(crate) use self::sift_r3_host_horizon_removable as sift_rs_r3_horizon_removable;
@@ -45,7 +48,7 @@ pub unsafe fn sift_rs_r3_horizon_vac_acquire(
                 }
             });
         }
-        sift_pg_base::host_result!(sift_r3_host_vac_lock_share(index))?;
+        sift_r3_host_vac_lock_share(index)?;
         sift_r3_host_xact_touch();
         if HORIZON
             .with(|cell| !core::mem::replace(&mut cell.borrow_mut().callbacks_registered, true))
@@ -63,10 +66,11 @@ pub unsafe fn sift_rs_r3_horizon_vac_acquire(
         let Some((idx, want_fence)) = need_fence else {
             return Ok(());
         };
-        let mut fence = 0u64;
-        if want_fence {
-            sift_pg_base::host_result!(sift_r3_host_horizon_compute(index, &mut fence))?;
-        }
+        let fence = if want_fence {
+            sift_r3_host_horizon_compute(index)?
+        } else {
+            0
+        };
         let subxid = sift_r3_host_current_subxid();
         HORIZON.with(|cell| {
             let mut st = cell.borrow_mut();

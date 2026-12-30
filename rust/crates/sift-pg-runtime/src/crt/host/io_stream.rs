@@ -10,7 +10,7 @@ use crate::crt::writer::{
 use crate::crt::{INVALID_BLOCK_NUMBER, pg_rs_call};
 use core::ffi::{c_char, c_int, c_void};
 use core::{mem, ptr};
-use sift_abi::{HostRel, HostWriteTarget, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostWriteTarget};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
@@ -91,7 +91,7 @@ pub unsafe fn sift_wt_charge(wt: *mut HostWriteTarget, pages: u64) {
 pub unsafe extern "C" fn sift_wt_publish(wt: *mut HostWriteTarget, chg: *const c_void) {
     unsafe {
         pg_result(sift_r3_host_wt_index(wt).cast(), || {
-            pg::sift_crt_pg_publish_dir(wt, chg.cast_mut().cast())
+            pg::sift_crt_pg_publish_dir(wt, crate::ffi_ptr(chg))
         })
     };
 }
@@ -154,10 +154,13 @@ pub unsafe extern "C" fn sift_store_init_meta(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_reserve(wt: *mut HostWriteTarget, nblocks: u32) -> u32 {
     unsafe {
-        pg_rs_call_out(
+        pg_result_out(
             sift_r3_host_wt_index(wt).cast(),
             INVALID_BLOCK_NUMBER,
-            |out, eb| sift_rs_r3_wt_reserve(wt, nblocks, out, eb),
+            |out| {
+                *out = sift_rs_r3_wt_reserve(wt, nblocks)?;
+                Ok(())
+            },
         )
     }
 }
@@ -193,25 +196,10 @@ pub unsafe extern "C" fn sift_wt_put_page(wt: *mut HostWriteTarget, blkno: u32, 
 pub(crate) unsafe fn wt_write_page_try(
     wt: *mut HostWriteTarget,
     page: *mut c_char,
-    out_blk: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut blk = 0u32;
-    let st = unsafe { sift_rs_r3_wt_reserve(wt, 1, &mut blk, err) };
-    if !st.is_ok() {
-        return st;
-    }
-    let st = unsafe {
-        super::write_res(
-            err,
-            crate::crt::host::leaf::op_io::wt_put_page(wt, page.cast(), u64::from(blk)),
-        )
-    };
-    if !st.is_ok() {
-        return st;
-    }
-    *out_blk = blk;
-    SiftStatus::Ok
+) -> Result<u32, SiftError> {
+    let blk = sift_rs_r3_wt_reserve(wt, 1)?;
+    unsafe { op_io::wt_put_page(wt, page.cast(), u64::from(blk))? };
+    Ok(blk)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_write_page(wt: *mut HostWriteTarget, page: *mut c_char) -> u32 {

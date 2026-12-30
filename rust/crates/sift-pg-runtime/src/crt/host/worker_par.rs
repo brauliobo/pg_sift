@@ -148,7 +148,7 @@ pub unsafe extern "C" fn sift_par_setup(
         pg_global::result_out(false, |out| {
             *out = op_par::par_setup(
                 ldr,
-                worker.cast_mut().cast(),
+                crate::ffi_ptr(worker),
                 snapshot.cast(),
                 shared_size as u64,
                 parts_size as u64,
@@ -299,7 +299,7 @@ pub unsafe fn sift_maint_context(cb: *mut u8, indexoid: u32) {
     unsafe { q_rt::maint_ctx_push(cb, i64::from(indexoid)) };
 }
 super::host_fns! { unsafe
-    pub(crate) fn sift_r3_host_worker_register_bgw(kind: i32, job_name: *const c_char, subject: *const c_char, main_arg: usize, slot: i32, claim: u64) -> Result<bool, SiftError> => op_par::wrk_reg_bgw(job_name.cast_mut().cast(), subject.cast_mut().cast(), main_arg as u64, claim, i64::from(kind), i64::from(slot)).map(|v| v != 0);
+    pub(crate) fn sift_r3_host_worker_register_bgw(kind: i32, job_name: *const c_char, subject: *const c_char, main_arg: usize, slot: i32, claim: u64) -> Result<bool, SiftError> => op_par::wrk_reg_bgw(crate::ffi_ptr(job_name), crate::ffi_ptr(subject), main_arg as u64, claim, i64::from(kind), i64::from(slot)).map(|v| v != 0);
     pub(crate) fn sift_r3_host_par_barrier_arrive_wait(b: *mut u8, wait_event: u32) -> Result<(), SiftError> => pg::sift_crt_pg_arrive_wait(b.cast(), u64::from(wait_event));
     pub(crate) fn sift_r3_host_par_cv_sleep(b: *mut u8, wait_event: u32) -> Result<(), SiftError> => pg::sift_crt_pg_sleep_joined(b.cast(), u64::from(wait_event));
     pub(crate) fn sift_r3_host_par_wait_workers_finish(pcxt: *mut u8) -> Result<(), SiftError> => pg::sift_crt_pg_wait_workers(pcxt.cast());

@@ -1,10 +1,9 @@
 use super::{CRelFileLocator, sift_fmix64, sift_fold64};
-pub(crate) use crate::crt::host::runtime::sift_r3_host_mc_submit;
+use crate::crt::host::leaf::op_rt::mc_submit;
 pub(crate) use crate::crt::host::shm::sift_comb_queue_init;
 use crate::shm::combiner::sift_comb_pool_init;
 pub use crate::shm::combiner::{CCombArena, CCombHdr};
 use core::ffi::c_void;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 pub const SIFT_MC_QUEUES: usize = 512;
 use crate::abi::consts::SIFT_MC_ENTRY_BYTES;
@@ -65,40 +64,37 @@ pub(crate) unsafe fn sift_rs_r3_mc_same_relation(
         a.locator == b.locator
     }
 }
-pub(crate) unsafe fn sift_rs_r3_mc_extract_deltas(
+pub(crate) unsafe fn publish_batch(
+    adapter: *const CMcAdapter,
     batch: *const *mut CCombHdr,
     n: u32,
-    out_deltas: *mut *const CManifestEntryDelta,
 ) {
-    let count = (n as usize).min(SIFT_MC_MAX_BATCH);
-    for i in 0..count {
-        unsafe {
-            let slot = (*batch.add(i)).cast::<CMcSlot>();
-            *out_deltas.add(i) = &raw const (*slot).delta;
+    unsafe {
+        let CMcAdapter { publish, ctx } = *adapter;
+        let count = (n as usize).min(SIFT_MC_MAX_BATCH);
+        let mut deltas = [core::ptr::null(); SIFT_MC_MAX_BATCH];
+        for (dst, &hdr) in deltas.iter_mut().zip(crate::guard::opt_slice(batch, count)) {
+            *dst = &raw const (*hdr.cast::<CMcSlot>()).delta;
         }
-    }
-}
-pub(crate) unsafe fn sift_rs_r3_mc_finish_batch(batch: *const *mut CCombHdr, n: u32, version: u64) {
-    let count = (n as usize).min(SIFT_MC_MAX_BATCH);
-    for i in 0..count {
-        unsafe {
-            let hdr = *batch.add(i);
-            (*hdr).result = 0;
-            (*hdr).out = version;
+        let version = publish(ctx, deltas.as_ptr(), count as u32);
+        for &hdr in crate::guard::opt_slice(batch, count) {
+            let hdr = &mut *hdr;
+            hdr.result = 0;
+            hdr.out = version;
         }
     }
 }
 pub(crate) unsafe fn sift_rs_r3_mc_init(
-    mc: *mut c_void,
+    mc: *mut u8,
     tranche_id: i32,
     mc_total_bytes: usize,
     queues_offset: usize,
     queue_stride: usize,
 ) {
     unsafe {
-        sift_pg_base::zero::zero_slice(mc.cast::<u8>(), mc_total_bytes);
+        sift_pg_base::zero::zero_slice(mc, mc_total_bytes);
         sift_comb_pool_init(mc.cast());
-        let qbase = mc.cast::<u8>().add(queues_offset);
+        let qbase = mc.add(queues_offset);
         for i in 0..SIFT_MC_QUEUES {
             sift_comb_queue_init(qbase.add(i * queue_stride).cast(), tranche_id);
         }
@@ -106,40 +102,32 @@ pub(crate) unsafe fn sift_rs_r3_mc_init(
 }
 
 pub(crate) unsafe fn sift_rs_r3_mc_commit(
-    mc: *mut c_void,
+    mc: *mut u8,
     queues_offset: usize,
     queue_stride: usize,
     slots_offset: usize,
     rel: *const CRelFileLocator,
     delta: *const CManifestEntryDelta,
-    publish: CMcPublishFn,
-    ctx: *mut c_void,
-    out_version: *mut u64,
-    err: &'_ mut SiftErrBuf,
-) -> SiftStatus {
+    mut adapter: CMcAdapter,
+) -> u64 {
     unsafe {
         let queue_idx = mc_queue_index(&*rel);
         let mut local: CMcSlot = FromZeros::new_zeroed();
         local.h.locator = *rel;
         local.delta = *delta;
-        let mut adapter = CMcAdapter { publish, ctx };
         let arena = CCombArena {
             pool: mc.cast(),
-            slots: mc.cast::<u8>().add(slots_offset),
+            slots: mc.add(slots_offset),
             stride: core::mem::size_of::<CMcSlot>(),
         };
         let queue = mc.byte_add(queues_offset + queue_idx * queue_stride);
-        let st = sift_r3_host_mc_submit(
+        mc_submit(
             &arena,
-            queue.cast(),
+            queue,
             &mut adapter,
             &raw mut local.h.hdr,
             core::mem::size_of::<CMcSlot>(),
-            err,
         );
-        if st == SiftStatus::Ok {
-            *out_version = local.h.hdr.out;
-        }
-        st
+        local.h.hdr.out
     }
 }

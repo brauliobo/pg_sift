@@ -260,12 +260,11 @@ pub(crate) unsafe fn cc_call_a(
     a: *mut CShmArena,
     err: *mut CShmErr,
     c: *const CSiftCc,
-    f: impl FnOnce(*mut c_void, &mut SiftErrBuf) -> SiftStatus,
+    f: impl FnOnce(*mut c_void) -> Result<(), sift_host::SiftError>,
 ) -> bool {
     unsafe {
-        let arena = &mut *a;
         sift_pg_base::zero::zero_slice(err, 1);
-        let mark = arena.used;
+        let mark = (&*a).used;
         let mut eb = SiftErrBuf::default();
         let (rs, eph) = match cc_acquire_try(c) {
             Ok(pair) => pair,
@@ -275,7 +274,7 @@ pub(crate) unsafe fn cc_call_a(
                 return false;
             }
         };
-        let st = f(rs, &mut eb);
+        let st = crate::guard::run_ffi(&mut eb, || f(rs));
         if eph {
             sift_rs_cc_drop(rs);
         }
@@ -283,7 +282,7 @@ pub(crate) unsafe fn cc_call_a(
             fill_worker_err(err, st, &eb);
             return false;
         }
-        arena.used = mark;
+        (&mut *a).used = mark;
         true
     }
 }
@@ -324,20 +323,19 @@ unsafe fn cc_open_common(
             (&mut *cc).arena_owned = true;
             (cc, ptr::null_mut())
         };
-        let cc_ref = &mut *c;
         if !register_cx.is_null() {
             let st = sift_util_mcxt_register_cb(register_cx, cc_mcxt_reset_cb, c.cast(), &mut eb);
             if !st.is_ok() {
                 sift_util_raise(ptr::null_mut(), st, &eb);
             }
-            cc_ref.registered = true;
+            (&mut *c).registered = true;
         }
         let mut rs = ptr::null_mut();
         let st = sift_rs_cc_open(blob, len, verify, check_nrows, nrows, &mut rs, &mut eb);
         if !st.is_ok() {
             cc_raise(st, &eb);
         }
-        cc_ref.rs = rs;
+        (&mut *c).rs = rs;
         c.cast()
     }
 }

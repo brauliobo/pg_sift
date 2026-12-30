@@ -385,7 +385,7 @@ pub unsafe fn sift_rs_r3_sr_read_ranges(
         write_out_res(
             out_reads,
             err,
-            op_io::sr_read_ranges(sr.cast_mut().cast(), r.cast_mut().cast(), i64::from(n)),
+            op_io::sr_read_ranges(crate::ffi_ptr(sr), crate::ffi_ptr(r), i64::from(n)),
         )
     }
 }
@@ -427,8 +427,8 @@ pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
                     write_res(
                         err,
                         op_io::sr_multi_wave(
-                            mr.sr.cast_mut().cast(),
-                            blks.as_ptr().cast_mut().cast(),
+                            crate::ffi_ptr(mr.sr),
+                            crate::ffi_ptr(blks.as_ptr()),
                             blks.len() as i64,
                         ),
                     )
@@ -448,8 +448,8 @@ pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
             write_res(
                 err,
                 op_io::sr_multi_wave(
-                    sr0.cast_mut().cast(),
-                    blks.as_ptr().cast_mut().cast(),
+                    crate::ffi_ptr(sr0),
+                    crate::ffi_ptr(blks.as_ptr()),
                     blks.len() as i64,
                 ),
             )

@@ -37,9 +37,9 @@ pub unsafe extern "C" fn sift_fsst_train(
 unsafe fn put_code(tbl: &SiftFsst, bytes: &[u8], i: usize, out: *mut u8, o: &mut usize) -> usize {
     let code = longest_code(tbl, load_le_bytes(&bytes[i..]), bytes.len() - i);
     unsafe {
-        *out.add(*o) = code;
+        out.add(*o).write(code);
         if code == FSST_ESCAPE {
-            *out.add(*o + 1) = bytes[i];
+            out.add(*o + 1).write(bytes[i]);
             *o += 2;
         } else {
             *o += 1;
@@ -154,71 +154,44 @@ pub unsafe extern "C" fn sift_fsst_read_table(t: *mut SiftFsst, p: *const u8, av
     }
 }
 #[inline]
-unsafe fn decode_run(t: &SiftFsst, mut inp: *const u8, end: *const u8, outp: &mut *mut u8) -> bool {
-    let mut out = *outp;
-    unsafe {
-        while inp != end {
-            let code = usize::from(*inp);
-            if inp.add(1) < end && code != usize::from(FSST_ESCAPE) && *inp.add(1) != FSST_ESCAPE {
-                let next = usize::from(*inp.add(1));
-                let first = usize::from(t.len[code]);
-                sift_pg_base::guard::copy_opt(t.sym[code].as_ptr(), out, FSST_SYMBOL_BYTES);
-                sift_pg_base::guard::copy_opt(
-                    t.sym[next].as_ptr(),
-                    out.add(first),
-                    FSST_SYMBOL_BYTES,
-                );
-                out = out.add(first + usize::from(t.len[next]));
-                inp = inp.add(2);
-                continue;
-            }
-            sift_pg_base::guard::copy_opt(t.sym[code].as_ptr(), out, FSST_SYMBOL_BYTES);
-            if code == usize::from(FSST_ESCAPE) {
-                if inp.add(1) >= end {
-                    return false;
-                }
-                *out |= *inp.add(1);
-                inp = inp.add(2);
-            } else {
-                inp = inp.add(1);
-            }
-            out = out.add(usize::from(t.len[code]));
-        }
-    }
-    *outp = out;
-    true
-}
-#[inline]
-unsafe fn decode_checked(
+unsafe fn decode_run(
     t: &SiftFsst,
-    mut inp: *const u8,
-    end: *const u8,
-    out_base: *mut u8,
-    cap: u64,
-    outp: &mut *mut u8,
-) -> bool {
-    let mut o = *outp;
+    mut bytes: &[u8],
+    mut dst: *mut u8,
+    mut room: Option<u64>,
+) -> Option<*mut u8> {
     unsafe {
-        while inp != end {
-            let code = usize::from(*inp);
-            let l = usize::from(t.len[code]);
-            let esc = code == usize::from(FSST_ESCAPE);
-            let pos = o.offset_from(out_base) as u64;
-            if pos + (l as u64) + (FSST_SLACK as u64) > cap || (esc && inp.add(1) >= end) {
-                return false;
+        while let Some((&byte, rest)) = bytes.split_first() {
+            let code = usize::from(byte);
+            let len = usize::from(t.len[code]);
+            if let Some(left) = &mut room {
+                if *left < (len + FSST_SLACK) as u64 {
+                    return None;
+                }
+                *left -= len as u64;
             }
-            sift_pg_base::guard::copy_opt(t.sym[code].as_ptr(), o, FSST_SYMBOL_BYTES);
-            if esc {
-                *o |= *inp.add(1);
-                inp = inp.add(2);
+            crate::guard::copy_opt(t.sym[code].as_ptr(), dst, FSST_SYMBOL_BYTES);
+            if byte == FSST_ESCAPE {
+                let (&escaped, tail) = rest.split_first()?;
+                *dst |= escaped;
+                bytes = tail;
+            } else if room.is_none()
+                && let Some((&next, tail)) = rest.split_first()
+                && next != FSST_ESCAPE
+            {
+                let next = usize::from(next);
+                dst = dst.add(len);
+                crate::guard::copy_opt(t.sym[next].as_ptr(), dst, FSST_SYMBOL_BYTES);
+                dst = dst.add(usize::from(t.len[next]));
+                bytes = tail;
+                continue;
             } else {
-                inp = inp.add(1);
+                bytes = rest;
             }
-            o = o.add(l);
+            dst = dst.add(len);
         }
     }
-    *outp = o;
-    true
+    Some(dst)
 }
 pub unsafe extern "C" fn sift_fsst_decode(
     t: *const SiftFsst,
@@ -233,12 +206,8 @@ pub unsafe extern "C" fn sift_fsst_decode(
         if inlen == 0 {
             return 0;
         }
-        let mut o = out;
-        let ok = decode_run(&*t, inp, inp.add(inlen as usize), &mut o);
-        if !ok {
-            return u32::MAX;
-        }
-        o.offset_from(out) as u32
+        let bytes = crate::guard::opt_slice(inp, inlen as usize);
+        decode_run(&*t, bytes, out, None).map_or(u32::MAX, |o| o.offset_from(out) as u32)
     }
 }
 pub unsafe extern "C" fn sift_fsst_decode_strs(
@@ -270,21 +239,15 @@ pub unsafe extern "C" fn sift_fsst_decode_strs(
             if e < s {
                 return false;
             }
-            let (inp, end, pos) = (
-                enc.add(s as usize),
-                enc.add(e as usize),
-                o.offset_from(out) as u64,
-            );
-            let room = pos + 8u64 * u64::from(e - s) + (FSST_SLACK as u64) <= cap;
-            let ok = if room {
-                decode_run(tbl, inp, end, &mut o)
-            } else {
-                decode_checked(tbl, inp, end, out, cap, &mut o)
-            };
-            if !ok {
+            let bytes = crate::guard::opt_slice(enc.add(s as usize), (e - s) as usize);
+            let remaining = cap - o.offset_from(out) as u64;
+            let checked =
+                (8 * u64::from(e - s) + FSST_SLACK as u64 > remaining).then_some(remaining);
+            let Some(next) = decode_run(tbl, bytes, o, checked) else {
                 return false;
-            }
-            *outoff.add(i + 1) = o.offset_from(out) as u32;
+            };
+            o = next;
+            outoff.add(i + 1).write(o.offset_from(out) as u32);
         }
         true
     }

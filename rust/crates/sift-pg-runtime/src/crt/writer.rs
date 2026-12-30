@@ -78,9 +78,7 @@ pub(crate) unsafe fn sift_rs_r3_extents_subtract(
             Err(e) => return sift_pg_base::guard::write_error(err, &e),
         };
         let dst = raw.cast::<CExtent>();
-        for (i, &ext) in result.iter().enumerate() {
-            *dst.add(i) = ext;
-        }
+        crate::guard::copy_opt(result.as_ptr(), dst, result.len());
         if !a.is_null() {
             sift_r3_host_pfree(a.cast());
         }
@@ -143,20 +141,11 @@ fn wt_take(
         Ok(s)
     }
 }
-pub(crate) unsafe fn sift_rs_r3_wt_reserve(
+pub(crate) fn sift_rs_r3_wt_reserve(
     wt: *mut sift_abi::HostWriteTarget,
     nblocks: u32,
-    out_blk: *mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut got = 0u32;
-    match wt_take(wt, nblocks, nblocks, &mut got) {
-        Ok(blk) => {
-            unsafe { *out_blk = blk };
-            SiftStatus::Ok
-        }
-        Err(e) => unsafe { write_error(err, &e) },
-    }
+) -> Result<u32, SiftError> {
+    wt_take(wt, nblocks, nblocks, &mut 0)
 }
 #[inline]
 fn run_cap(sw: &CStreamWriter) -> u32 {
@@ -210,7 +199,7 @@ fn sw_log_local(sw: &mut CStreamWriter) -> Result<(), sift_host::SiftError> {
     unsafe {
         op_io::wt_log_batch(
             sw.wt.cast(),
-            sw.local_blk.as_ptr().cast_mut().cast(),
+            crate::ffi_ptr(sw.local_blk.as_ptr()),
             sw.local.cast(),
             i64::from(n),
         )?;

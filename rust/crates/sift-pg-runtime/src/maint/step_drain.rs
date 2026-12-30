@@ -247,7 +247,7 @@ pub unsafe extern "C" fn sift_maint_relation_step(
             let derived =
                 sift_am_oid_is_derived(maintenance_reads::relation_access_method(rel) as u32);
             out = if c.kind == SIFT_MK_TAIL_SHRINK && derived {
-                pg::derived_reclaim(rel.cast(), claim.cast_mut().cast())? as u32
+                pg::derived_reclaim(rel.cast(), crate::ffi_ptr(claim))? as u32
             } else {
                 // SAFETY: `rel` and `claim` are valid; runs inside `PG_TRY`.
                 sift_pg_base::pg::pg_try_call(|| {

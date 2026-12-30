@@ -241,8 +241,8 @@ pub(crate) fn join_test_dims_reordered(_p: *mut u8, sh: *mut u8) -> Result<bool,
     if td_bad {
         let msg = b"EXISTS test dimension error-order proof failed\0";
         join_host::ext::tail::arm_refused_cat(
-            SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut().cast(),
-            msg.as_ptr().cast_mut().cast(),
+            crate::ffi_ptr(SIFT_AGG_ARM_SINGLE.as_ptr()),
+            crate::ffi_ptr(msg.as_ptr()),
         )?;
     }
     Ok(td_bad)
@@ -612,7 +612,7 @@ pub unsafe extern "C" fn sift_agg_join_path_info(
     restrictlist: *mut *mut c_void,
 ) -> bool {
     pg_call_ret(false, || {
-        let info = join_host::ext::tail::custom_path(cp.cast_mut().cast())?;
+        let info = join_host::ext::tail::custom_path(crate::ffi_ptr(cp))?;
         if (info[0] & 4) == 0 || list_len(p_u64::<sift_abi::PgList>(info[2]))? < 7 || info[1] == 0 {
             return Ok(false);
         }
@@ -764,7 +764,7 @@ pub unsafe extern "C" fn sift_agg_join_dim_guards(
 pub extern "C" fn sift_agg_join_scan_path(p: *const sift_abi::handles::Path) -> bool {
     let p: *const u8 = p.cast();
     pg_call_ret(false, || {
-        Ok(((join_host::complex::tail::path_info(p.cast_mut().cast())?[0] >> 8) & 1) != 0)
+        Ok(((join_host::complex::tail::path_info(crate::ffi_ptr(p))?[0] >> 8) & 1) != 0)
     })
 }
 pub extern "C" fn sift_agg_join_cut_rels(r: *mut c_void, o: *mut c_void) -> *mut c_void {

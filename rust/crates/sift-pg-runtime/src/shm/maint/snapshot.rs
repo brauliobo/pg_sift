@@ -343,7 +343,7 @@ unsafe fn snapshot_into(
     st: &mut CMaintStatus,
 ) -> i32 {
     unsafe {
-        let now = (*host).now.map_or(0, |f| f());
+        let now = CMaintHost::now(host);
         let v = fetch_full_view(m);
         let mut n = -1i32;
         for _ in 0..SIFT_MAINT_SNAP_TRIES {

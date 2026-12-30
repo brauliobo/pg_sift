@@ -1,26 +1,32 @@
+use core::mem::MaybeUninit;
 use core::ptr;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+
+unsafe fn mask_words<'a>(dst: *mut u64, rows: u32) -> &'a mut [MaybeUninit<u64>] {
+    unsafe { opt_slice_mut(dst.cast::<MaybeUninit<u64>>(), (rows as usize).div_ceil(2)) }
+}
+
 #[inline(always)]
-unsafe fn vblock_row_store(out: *mut u64, r: u32, rmask: u32) {
-    unsafe {
-        let slot = out.add((r >> 1) as usize);
-        if (r & 1) == 0 {
-            *slot = u64::from(rmask);
+fn write_rows(words: &mut [MaybeUninit<u64>], rows: u32, mut mask: impl FnMut(u32) -> u32) {
+    for (word, r) in words.iter_mut().zip((0..rows).step_by(2)) {
+        let low = u64::from(mask(r));
+        let high = if r + 1 < rows {
+            u64::from(mask(r + 1))
         } else {
-            *slot |= u64::from(rmask) << 32;
-        }
+            0
+        };
+        word.write(low | (high << 32));
     }
+}
+fn range_mask(bytes: &[u8], a: u8, span: u8) -> u64 {
+    bytes.iter().enumerate().fold(0, |mask, (j, &v)| {
+        mask | (u64::from(v.wrapping_sub(a) <= span) << j)
+    })
 }
 unsafe fn range_w8_sc(p: *const u8, n: u32, a: u8, span: u8, out: *mut u64) {
     unsafe {
-        let nw = (n as usize).div_ceil(64);
-        for w in 0..nw {
-            let mut m = 0u64;
-            let cnt = 64usize.min((n as usize) - w * 64);
-            for j in 0..cnt {
-                let v = *p.add(w * 64 + j);
-                m |= u64::from(v.wrapping_sub(a) <= span) << j;
-            }
-            *out.add(w) = m;
+        for (w, bytes) in opt_slice(p, n as usize).chunks(64).enumerate() {
+            out.add(w).write(range_mask(bytes, a, span));
         }
     }
 }
@@ -35,8 +41,9 @@ unsafe fn vblock_scan_sc(
     out: *mut u64,
 ) {
     unsafe {
+        let words = mask_words(out, rows);
         let mask = if w >= 32 { u32::MAX } else { (1u32 << w) - 1 };
-        for r in 0..rows {
+        write_rows(words, rows, |r| {
             let bp = r * w;
             let sh = bp & 31;
             let a = src.add(((bp >> 5) as usize) * 128);
@@ -54,7 +61,7 @@ unsafe fn vblock_scan_sc(
                     sift_pg_base::guard::opt_slice(vals, nset as usize).contains(&v)
                 } else {
                     u64::from(v) <= lim && {
-                        let bw = *bm.add((v >> 6) as usize);
+                        let bw = bm.add((v >> 6) as usize).read();
                         ((bw >> (v & 63)) & 1) != 0
                     }
                 };
@@ -62,14 +69,15 @@ unsafe fn vblock_scan_sc(
                     rmask |= 1u32 << l;
                 }
             }
-            vblock_row_store(out, r, rmask);
-        }
+            rmask
+        });
     }
 }
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 mod x86 {
-    use super::vblock_row_store;
+    use super::{mask_words, range_mask, write_rows};
     use core::arch::x86_64::*;
+    use core::mem::MaybeUninit;
     #[inline(always)]
     const fn hpack_guard_bytes(bits: u32) -> u32 {
         if bits == 32 {
@@ -276,16 +284,12 @@ mod x86 {
                     _mm256_min_epu8(d1, vs),
                     d1,
                 )) as u32);
-                *out.add(w) = m0 | (m1 << 32);
+                out.add(w).write(m0 | (m1 << 32));
             }
             let rem = (n % 64) as usize;
             if rem != 0 {
-                let mut m = 0u64;
-                for j in 0..rem {
-                    let v = *p.add(full * 64 + j);
-                    m |= u64::from(v.wrapping_sub(a) <= span) << j;
-                }
-                *out.add(full) = m;
+                let tail = sift_pg_base::guard::opt_slice(p.add(full * 64), rem);
+                out.add(full).write(range_mask(tail, a, span));
             }
         }
     }
@@ -316,7 +320,7 @@ mod x86 {
                     let m8 = _mm256_movemask_ps(_mm256_castsi256_ps(cmp)) as u32;
                     m |= u64::from(m8) << (g * 8);
                 }
-                *out.add(w as usize) = m;
+                out.add(w as usize).write(m);
                 w += 1;
             }
             w * 64
@@ -360,7 +364,7 @@ mod x86 {
                     let m8 = _mm256_movemask_ps(_mm256_castsi256_ps(hit)) as u32;
                     m |= u64::from(m8) << (g * 8);
                 }
-                *out.add(w as usize) = m;
+                out.add(w as usize).write(m);
                 w += 1;
             }
             w * 64
@@ -382,7 +386,7 @@ mod x86 {
         unsafe {
             let mut vkeys = [_mm256_setzero_si256(); 16];
             for (k, slot) in vkeys.iter_mut().enumerate().take(nset as usize) {
-                *slot = _mm256_set1_epi32(*vals.add(k) as i32);
+                *slot = _mm256_set1_epi32(vals.add(k).read() as i32);
             }
             let l = HpackLoad::init(bits, n);
             let mut w = 0u32;
@@ -397,7 +401,7 @@ mod x86 {
                     let m8 = _mm256_movemask_ps(_mm256_castsi256_ps(acc)) as u32;
                     m |= u64::from(m8) << (g * 8);
                 }
-                *out.add(w as usize) = m;
+                out.add(w as usize).write(m);
                 w += 1;
             }
             w * 64
@@ -433,7 +437,7 @@ mod x86 {
         rows: u32,
         vals: *const u32,
         nset: u32,
-        out: *mut u64,
+        out: &mut [MaybeUninit<u64>],
         zero: V,
         set1: impl Fn(i32) -> V,
         mut row_mask: impl FnMut(*const u8, *const u8, bool, __m128i, __m128i, V, &[V]) -> u32,
@@ -445,14 +449,13 @@ mod x86 {
             let mut vkeys = [zero; 16];
             let vmask = set1(width_mask32(w));
             for (k, slot) in vkeys.iter_mut().enumerate().take(nset as usize) {
-                *slot = set1(*vals.add(k) as i32);
+                *slot = set1(vals.add(k).read() as i32);
             }
             let keys = &vkeys[..nset as usize];
-            for r in 0..rows {
+            write_rows(out, rows, |r| {
                 let (a, b, cross, vsh, vrsh) = vblock_row_params(src, w, r);
-                let rmask = row_mask(a, b, cross, vsh, vrsh, vmask, keys);
-                vblock_row_store(out, r, rmask);
-            }
+                row_mask(a, b, cross, vsh, vrsh, vmask, keys)
+            });
         }
     }
     struct VbRow<V: Copy> {
@@ -477,7 +480,7 @@ mod x86 {
         rows: u32,
         bm: *const u64,
         lim: u64,
-        out: *mut u64,
+        out: &mut [MaybeUninit<u64>],
         set1: impl Fn(i32) -> V,
         vzero: V,
         mut row_mask: impl FnMut(&VbRow<V>) -> u32,
@@ -487,7 +490,7 @@ mod x86 {
         let small = lim32 < 32;
         let vbm0 = if small { set1(unsafe { *bm32 }) } else { vzero };
         let (vmask, vlim, v31, v1) = (set1(width_mask32(w)), set1(lim32 as i32), set1(31), set1(1));
-        for r in 0..rows {
+        write_rows(out, rows, |r| {
             let (a, b, cross, vsh, vrsh) = unsafe { vblock_row_params(src, w, r) };
             let ctx = VbRow {
                 a,
@@ -504,8 +507,8 @@ mod x86 {
                 vbm0,
                 bm32,
             };
-            unsafe { vblock_row_store(out, r, row_mask(&ctx)) };
-        }
+            row_mask(&ctx)
+        });
     }
     #[inline(never)]
     #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
@@ -524,7 +527,7 @@ mod x86 {
                 rows,
                 vals,
                 nset,
-                out,
+                mask_words(out, rows),
                 _mm256_setzero_si256(),
                 |x| _mm256_set1_epi32(x),
                 |a, b, cross, vsh, vrsh, vmask, keys| {
@@ -559,7 +562,7 @@ mod x86 {
                 rows,
                 bm,
                 lim,
-                out,
+                mask_words(out, rows),
                 |x| _mm256_set1_epi32(x),
                 _mm256_setzero_si256(),
                 |c| {
@@ -607,7 +610,7 @@ mod x86 {
                 rows,
                 vals,
                 nset,
-                out,
+                mask_words(out, rows),
                 _mm512_setzero_si512(),
                 |x| _mm512_set1_epi32(x),
                 |a, b, cross, vsh, vrsh, vmask, keys| {
@@ -641,7 +644,7 @@ mod x86 {
                 rows,
                 bm,
                 lim,
-                out,
+                mask_words(out, rows),
                 |x| _mm512_set1_epi32(x),
                 _mm512_setzero_si512(),
                 |c| {

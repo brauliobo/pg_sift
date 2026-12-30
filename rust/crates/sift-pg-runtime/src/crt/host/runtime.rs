@@ -5,8 +5,7 @@ use crate::crt::horizon::{
 };
 pub(crate) use crate::crt::host::leaf::q_rt::xact_touch as sift_r3_host_xact_touch;
 use crate::crt::manifest_combiner::{
-    CCombArena, CCombHdr, CManifestEntryDelta, CMcAdapter, CMcPublishFn, sift_rs_r3_mc_commit,
-    sift_rs_r3_mc_extract_deltas, sift_rs_r3_mc_finish_batch, sift_rs_r3_mc_init,
+    CManifestEntryDelta, CMcAdapter, CMcPublishFn, sift_rs_r3_mc_commit, sift_rs_r3_mc_init,
 };
 use crate::crt::part_lock::{
     CAppendSlot, sift_rs_r3_part_append_counter, sift_rs_r3_part_appends_read,
@@ -21,15 +20,12 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::AtomicU64;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 super::host_fns! { unsafe
     pub fn sift_r3_host_snap_is_mvcc(snap: *mut HostSnap) -> bool => pg::sift_crt_pg_mvcc(snap.cast()) != 0;
     pub fn sift_r3_host_has_own_xid() -> bool => super::pg_syms::GetTopFullTransactionIdIfAny() != 0;
     pub(crate) fn sift_r3_host_xid_mvcc_status(xid: u32, snap: *mut HostSnap, has_own_xid: bool) -> i32 => crate::crt::host::leaf::q_rt::xid_mvcc_stat(snap.cast(), i64::from(xid) | (i64::from(has_own_xid) << 32)) as i32;
-    pub(crate) fn sift_r3_host_mc_submit(arena: *const CCombArena, queue: *mut u8, adapter: *mut CMcAdapter, req: *mut CCombHdr, used: usize, _err: &mut SiftErrBuf) -> SiftStatus => { crate::crt::host::leaf::op_rt::mc_submit(arena.cast_mut().cast(), queue, adapter.cast(), req.cast(), used as u64); SiftStatus::Ok };
-    pub(crate) fn sift_crt_mc_extract_deltas(batch: *const *mut CCombHdr, n: u32, out: *mut *const CManifestEntryDelta) => { sift_rs_r3_mc_extract_deltas(batch, n, out); };
-    pub(crate) fn sift_crt_mc_finish_batch(batch: *const *mut CCombHdr, n: u32, version: u64) => { sift_rs_r3_mc_finish_batch(batch, n, version); };
     pub(crate) fn sift_r3_host_part_stripes() -> Result<*mut u8, sift_host::SiftError> => crate::crt::host::leaf::op_rt::part_stripes();
     pub(crate) fn sift_r3_host_part_append_slots() -> Result<*mut CAppendSlot, sift_host::SiftError> => crate::crt::host::leaf::op_rt::part_appends().map(|v| v.cast());
     pub(crate) fn sift_r3_host_lwlock_acquire(lock: *mut u8, mode: i32) -> Result<(), sift_host::SiftError> => pg::sift_crt_pg_lwlock_acquire(lock.cast(), i64::from(mode));
@@ -59,7 +55,7 @@ fn mc_layout() -> CMcLayout {
 }
 pub unsafe fn sift_mc_init(mc: *mut u8, tranche_id: c_int) {
     let l = mc_layout();
-    unsafe { sift_rs_r3_mc_init(mc.cast(), tranche_id, l.total, l.qoff, l.qstride) };
+    unsafe { sift_rs_r3_mc_init(mc, tranche_id, l.total, l.qoff, l.qstride) };
 }
 pub unsafe extern "C" fn sift_mc_commit(
     mc: *mut sift_abi::handles::SiftManifestCommitCombiner,
@@ -70,19 +66,17 @@ pub unsafe extern "C" fn sift_mc_commit(
 ) -> u64 {
     let l = mc_layout();
     unsafe {
-        pg_global::call_out(0u64, |out, eb| {
-            sift_rs_r3_mc_commit(
+        pg_global::result_out(0u64, |out| {
+            *out = sift_rs_r3_mc_commit(
                 mc.cast(),
                 l.qoff,
                 l.qstride,
                 l.soff,
                 rel,
                 delta,
-                publish,
-                ctx,
-                out,
-                eb,
-            )
+                CMcAdapter { publish, ctx },
+            );
+            Ok(())
         })
     }
 }
@@ -235,8 +229,8 @@ pub unsafe extern "C" fn sift_reads_flush(
     scans: *mut CMetaReads,
 ) {
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_r3_reads_flush(index, wbuf_met, marks_met, scans, eb)
+        pg_result(index, || {
+            sift_rs_r3_reads_flush(index, wbuf_met, marks_met, scans)
         })
     };
 }
@@ -288,7 +282,12 @@ pub unsafe fn sift_horizon_removable(index: *mut HostRel, xid: CFullTransactionI
     }
 }
 pub unsafe extern "C" fn sift_horizon(index: *mut HostRel) -> CFullTransactionId {
-    let v = unsafe { pg_rs_call_out(index, 0u64, |out, eb| sift_rs_r3_horizon(index, out, eb)) };
+    let v = unsafe {
+        pg_result_out(index, 0u64, |out| {
+            *out = sift_rs_r3_horizon(index)?;
+            Ok(())
+        })
+    };
     CFullTransactionId { value: v }
 }
 pub unsafe extern "C" fn sift_horizon_vacuum_read_begin(index: *mut HostRel) {
@@ -306,9 +305,8 @@ pub unsafe extern "C" fn sift_horizon_read_guard(index: *mut HostRel) -> bool {
 }
 super::host_fns! { unsafe
     pub(crate) fn sift_r3_host_part_lock_acquire(rel: *mut HostRel, part_id: u32, kind: i32, mode: i32, nowait: bool, out_ok: *mut bool, err: &mut SiftErrBuf) -> SiftStatus => super::write_out_res(out_ok, err, crate::crt::host::leaf::op_rt::part_lock_acq(rel.cast(), u64::from(part_id), u64::from(nowait), i64::from(kind), i64::from(mode)).map(|v| v != 0));
-    pub(crate) fn sift_r3_host_call_met(fn_ptr: unsafe extern "C" fn(*mut c_void) -> bool, index: *mut HostRel, out_met: &mut bool, err: &mut SiftErrBuf) -> SiftStatus => pg::try_pg_err(err, || *out_met = fn_ptr(index.cast()));
-    pub(crate) fn sift_r3_host_reads_meta_update(index: *mut HostRel, items: *const CReadsPendingItem, n: i32, scans: *mut CMetaReads, err: &mut SiftErrBuf) -> SiftStatus => super::write_res(err, pg::sift_crt_pg_update_reads(index.cast(), items.cast_mut().cast(), scans.cast(), i64::from(n)));
+    pub(crate) fn sift_r3_host_reads_meta_update(index: *mut HostRel, items: &mut [CReadsPendingItem], scans: *mut CMetaReads) -> Result<(), sift_host::SiftError> => pg::sift_crt_pg_update_reads(index, items.as_mut_ptr().cast(), scans.cast(), items.len() as i64);
     pub fn sift_r3_host_horizon_removable(index: *mut HostRel, xid: u64, out_rem: *mut bool, err: *mut SiftErrBuf) -> SiftStatus => super::write_out_res(out_rem, err, pg::sift_crt_pg_check_removable(index.cast(), xid).map(|v| v != 0));
-    pub(crate) fn sift_r3_host_horizon_compute(index: *mut HostRel, out_fxid: *mut u64, err: &mut SiftErrBuf) -> SiftStatus => super::write_out_res(out_fxid, err, pg::sift_crt_pg_oldest_xid(index.cast()));
-    pub(crate) fn sift_r3_host_vac_lock_share(index: *mut HostRel, err: &mut SiftErrBuf) -> SiftStatus => super::write_res(err, pg::sift_crt_pg_lock_vacuum(index.cast()));
+    pub(crate) fn sift_r3_host_horizon_compute(index: *mut HostRel) -> Result<u64, sift_host::SiftError> => pg::sift_crt_pg_oldest_xid(index);
+    pub(crate) fn sift_r3_host_vac_lock_share(index: *mut HostRel) -> Result<(), sift_host::SiftError> => pg::sift_crt_pg_lock_vacuum(index);
 }

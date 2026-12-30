@@ -164,21 +164,21 @@ fn filter_block_has(f: *const c_void, key: u64) -> bool {
         ((mask[page % SIFT_BLK_PAGES][off / 64] >> (off & 63)) & 1) != 0
     }
 }
-pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
+pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Option<u64>> {
     match id {
         77 => {
             let a = unsafe { pg_leaf!(TestRoot; n0: 0).try_run()? };
             Ok(Some(u64::from(a.n1)))
         }
         78 => {
-            let n = fc_i32(fc.cast(), 0)?;
+            let n = fc_i32(fc, 0)?;
             for _ in 0..n {
                 unsafe { pg_leaf!(TestRoot; n1: 4, n0: 1).try_call()? };
             }
             Ok(Some(n as u64))
         }
         79 => {
-            let on = fc_bool(fc.cast(), 0)?;
+            let on = fc_bool(fc, 0)?;
             unsafe { *sift_core_test_guc_var(50).cast::<bool>() = on };
             Ok(Some(u64::from(on)))
         }
@@ -222,10 +222,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
             make_i64_array(&[a.u0 as i64, a.u1 as i64, a.u2 as i64]).map(Some)
         }
         82 => {
-            let (tids, ntid) = fc_array_raw(fc.cast(), 0)?;
-            let (lossy, nlossy) = fc_array_raw(fc.cast(), 1)?;
-            let maxbytes = fc_i64(fc.cast(), 2)?;
-            let (probes, nprobe) = fc_array_raw(fc.cast(), 3)?;
+            let (tids, ntid) = fc_array_raw(fc, 0)?;
+            let (lossy, nlossy) = fc_array_raw(fc, 1)?;
+            let maxbytes = fc_i64(fc, 2)?;
+            let (probes, nprobe) = fc_array_raw(fc, 3)?;
             let a = unsafe {
                 pg_leaf!(TestRoot; n0: 2, p1: lossy.cast_mut(), p0: tids.cast_mut(), i2: maxbytes, i1: nlossy as i64, i0: ntid as i64).try_run()?
             };
@@ -252,7 +252,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
             };
             let arr = make_bool_array(&has)?;
             res_row(
-                fc.cast(),
+                fc,
                 &[nsb, ep, lp, tups, arr, mismatches as u64],
                 &[false; 6],
             )
@@ -260,7 +260,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
         }
         83 => {
             let oa = unsafe {
-                pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK)
+                pg_leaf!(TestRelation; n1: fc_oid(fc, 0)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK)
                     .try_run()?
             };
             let rel = oa.p0;
@@ -269,7 +269,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
             Ok(Some(ma.i0 as u64))
         }
         84 => {
-            let name = fc_text(fc.cast(), 0)?;
+            let name = fc_text(fc, 0)?;
             for &(n, pid) in PHASE_TABLE {
                 if n == name {
                     return Ok(Some(pid as u64));
@@ -282,12 +282,12 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
             ))
         }
         85..=89 => {
-            let mut a = pg_leaf!(TestRoot; n2: fc_oid(fc.cast(), 0)?, n1: id - 85, n0: 4, i0: i64::from(fc_i32(fc.cast(), 1)?));
+            let mut a = pg_leaf!(TestRoot; n2: fc_oid(fc, 0)?, n1: id - 85, n0: 4, i0: i64::from(fc_i32(fc, 1)?));
             if id == 86 {
-                a.b0 = fc_bool(fc.cast(), 2)?;
+                a.b0 = fc_bool(fc, 2)?;
             }
             if id == 88 || id == 89 {
-                a.i1 = i64::from(fc_i32(fc.cast(), 2)?);
+                a.i1 = i64::from(fc_i32(fc, 2)?);
             }
             unsafe { a.try_call()? };
             Ok(Some(if id == 85 {
@@ -299,13 +299,13 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
             }))
         }
         90 => {
-            let jb = fc_jsonb(fc.cast(), 0)?;
+            let jb = fc_jsonb(fc, 0)?;
             unsafe { pg_leaf!(TestRoot; n0: 5, p1: jb, p0: fc).try_call()? };
             Ok(None)
         }
         91 => {
             for (idx, nm) in [(0u32, "kind"), (1, "as_vacuum"), (2, "a"), (3, "b")] {
-                let (_, is_null, nargs) = fc_arg(fc.cast(), idx)?;
+                let (_, is_null, nargs) = fc_arg(fc, idx)?;
                 if idx >= nargs || is_null {
                     return Err(ct_err_code(
                         ERRCODE_INVALID_PARAMETER_VALUE,
@@ -314,7 +314,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
                     ));
                 }
             }
-            let kind = fc_text(fc.cast(), 0)?;
+            let kind = fc_text(fc, 0)?;
             let k = match kind.as_str() {
                 "update" => 0u32,
                 "insert" => 1,
@@ -332,19 +332,19 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
                 }
             };
             unsafe {
-                pg_leaf!(TestRoot; b0: fc_bool(fc.cast(), 1)?, n3: fc_oid(fc.cast(), 3)?, n2: fc_oid(fc.cast(), 2)?, n1: k, n0: 6).try_call()?
+                pg_leaf!(TestRoot; b0: fc_bool(fc, 1)?, n3: fc_oid(fc, 3)?, n2: fc_oid(fc, 2)?, n1: k, n0: 6).try_call()?
             };
             Ok(Some(0))
         }
         92 => {
-            let v = fc_i64(fc.cast(), 0)? as u32;
+            let v = fc_i64(fc, 0)? as u32;
             unsafe { sift_ring_test_start = v };
             sift_rs_ring_test_clear();
             Ok(Some(0))
         }
         93 => {
-            srf_init(fc.cast())?;
-            let old = switch_mcxt(srf_per_query_mcxt(fc.cast())?.cast());
+            srf_init(fc)?;
+            let old = switch_mcxt(srf_per_query_mcxt(fc)?.cast());
             let n = sift_rs_ring_test_count();
             let r: CtResult<()> = (|| {
                 for i in 0..n {
@@ -361,7 +361,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
                         )
                     } {
                         let ns = unsafe { CStr::from_ptr(name.as_ptr()) }.to_string_lossy();
-                        srf_put(fc.cast(), &[text_datum(&ns)?, takes, wraps], &[false; 3])?;
+                        srf_put(fc, &[text_datum(&ns)?, takes, wraps], &[false; 3])?;
                     }
                 }
                 Ok(())
@@ -370,20 +370,20 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
             r.map(|()| Some(0))
         }
         94 => {
-            let slots = fc_i32(fc.cast(), 0)? as u32;
-            let steps = fc_i32(fc.cast(), 1)? as u32;
+            let slots = fc_i32(fc, 0)? as u32;
+            let steps = fc_i32(fc, 1)? as u32;
             let mut ok = false;
             unsafe { sift_pg_base::host_result!(sift_rs_ring_test_walk(slots, steps, &mut ok))? };
             Ok(Some(u64::from(ok)))
         }
         95 => {
             let oa = unsafe {
-                pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK)
+                pg_leaf!(TestRelation; n1: fc_oid(fc, 0)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK)
                     .try_run()?
             };
             let rel = oa.p0;
             let wa = unsafe {
-                pg_leaf!(TestRoot; n1: 0, n0: 7, p0: rel, u0: fc_fxid(fc.cast(), 1)?).try_run()?
+                pg_leaf!(TestRoot; n1: 0, n0: 7, p0: rel, u0: fc_fxid(fc, 1)?).try_run()?
             };
             close_rel(rel.cast(), PG_ACCESS_SHARE_LOCK)?;
             Ok(Some(u64::from(wa.b0)))

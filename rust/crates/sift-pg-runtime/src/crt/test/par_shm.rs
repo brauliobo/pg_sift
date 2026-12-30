@@ -351,14 +351,14 @@ pub(crate) fn release_test_claim_cb(idx: i32) {
         }
     }
 }
-pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
+pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Option<u64>> {
     match id {
         61 => run_morsel_par(fc).map(Some),
         62 => run_morsel_weighted(fc).map(Some),
         63 => run_par_group(fc).map(Some),
         64 => run_par_barrier(fc).map(Some),
         65 => {
-            srf_init(fc.cast())?;
+            srf_init(fc)?;
             let a = unsafe { pg_leaf!(TestParallel; n1: 0, n0: 9).try_run()? };
             for i in 0..SIFT_DSM_DEFERRED_MAX {
                 let ent = unsafe { a.p0.cast::<u8>().add(i * 56) };
@@ -367,52 +367,53 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
                     break;
                 }
                 let nm = unsafe { sift_pg_base::cstr::cstr_lossy(ent.cast::<c_char>()) };
-                srf_put(fc.cast(), &[text_datum(&nm)?, n], &[false; 2])?;
+                srf_put(fc, &[text_datum(&nm)?, n], &[false; 2])?;
             }
             Ok(Some(0))
         }
         66 | 67 => {
-            let nm = std::ffi::CString::new(fc_text(fc.cast(), 0)?).unwrap_or_default();
+            let nm = std::ffi::CString::new(fc_text(fc, 0)?).unwrap_or_default();
             unsafe {
-                pg_leaf!(TestParallel; n1: if id == 66 { 1 } else { 2 }, n0: 9, p0: nm.as_ptr().cast_mut(), i0: fc_i64(fc.cast(), 1)?).try_call()?
+                pg_leaf!(TestParallel; n1: if id == 66 { 1 } else { 2 }, n0: 9, p0: nm.as_ptr().cast_mut(), i0: fc_i64(fc, 1)?).try_call()?
             };
             Ok(Some(0))
         }
         68 => {
-            let stamp = fc_i32(fc.cast(), 0)?;
+            let stamp = fc_i32(fc, 0)?;
             LAYOUT_PROBE_STAMP.store(stamp, Ordering::Relaxed);
             let bstr = std::ffi::CString::new(format!("layout{stamp}")).unwrap_or_default();
             let mut ba = unsafe {
                 pg_leaf!(TestMaintenance; n1: 0, n0: 9, p0: bstr.as_ptr().cast_mut()).try_run()?
             };
-            let nm = std::ffi::CString::new(fc_text(fc.cast(), 1)?).unwrap_or_default();
+            let nm = std::ffi::CString::new(fc_text(fc, 1)?).unwrap_or_default();
             let a = unsafe {
-                pg_leaf!(TestParallel; n1: 2, n0: 9, p0: nm.as_ptr().cast_mut(), i0: fc_i64(fc.cast(), 2)?, b0: true).try_run()?
+                pg_leaf!(TestParallel; n1: 2, n0: 9, p0: nm.as_ptr().cast_mut(), i0: fc_i64(fc, 2)?, b0: true).try_run()?
             };
             let empty = c"";
-            ba.p0 = empty.as_ptr().cast_mut().cast();
+            ba.p0 = crate::ffi_ptr(empty.as_ptr());
             let _ = unsafe { ba.try_call() };
             let p = unsafe { &mut *(a.p1.cast::<LayoutProbe>()) };
             p.calls += 1;
             Ok(Some((i64::from(p.stamp) * 1_000_000 + p.calls) as u64))
         }
         69 => {
-            let nm = std::ffi::CString::new(fc_text(fc.cast(), 0)?).unwrap_or_default();
+            let nm = std::ffi::CString::new(fc_text(fc, 0)?).unwrap_or_default();
             let a = unsafe {
-                pg_leaf!(TestParallel; n1: 3, n0: 9, p0: nm.as_ptr().cast_mut(), i0: fc_i64(fc.cast(), 1)?).try_run()?
+                pg_leaf!(TestParallel; n1: 3, n0: 9, p0: nm.as_ptr().cast_mut(), i0: fc_i64(fc, 1)?)
+                    .try_run()?
             };
             Ok(Some(u64::from(a.b0)))
         }
         70 => {
             let a = unsafe {
-                pg_leaf!(TestParallel; n2: fc_i64(fc.cast(), 0)? as u32, n1: 4, n0: 9).try_run()?
+                pg_leaf!(TestParallel; n2: fc_i64(fc, 0)? as u32, n1: 4, n0: 9).try_run()?
             };
             Ok(Some(a.i0 as u64))
         }
         71 => {
-            let (_, _, nargs) = fc_arg(fc.cast(), 0)?;
-            let excl = nargs > 0 && fc_bool(fc.cast(), 0)?;
-            srf_init(fc.cast())?;
+            let (_, _, nargs) = fc_arg(fc, 0)?;
+            let excl = nargs > 0 && fc_bool(fc, 0)?;
+            srf_init(fc)?;
             let mut i = 0i64;
             loop {
                 let a = unsafe { pg_leaf!(TestParallel; n1: 5, n0: 9, i0: i, b0: excl).try_run()? };
@@ -423,7 +424,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
                     let nm = unsafe { sift_pg_base::cstr::cstr_lossy(a.p0.cast::<c_char>()) };
                     let bd = unsafe { sift_pg_base::cstr::cstr_lossy(a.p1.cast::<c_char>()) };
                     srf_put(
-                        fc.cast(),
+                        fc,
                         &[
                             text_datum(&nm)?,
                             text_datum(&bd)?,
@@ -440,12 +441,12 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
         }
         72 => {
             let a = unsafe {
-                pg_leaf!(TestParallel; n1: 6, n0: 9, u0: fc_i64(fc.cast(), 0)? as u64).try_run()?
+                pg_leaf!(TestParallel; n1: 6, n0: 9, u0: fc_i64(fc, 0)? as u64).try_run()?
             };
             Ok(Some(u64::from(a.b0)))
         }
         73 => {
-            let site = fc_i32(fc.cast(), 0)?;
+            let site = fc_i32(fc, 0)?;
             let mut n = 0u64;
             for i in 0..SIFT_B0_SITES {
                 if site < 0 || site == i as i32 {
@@ -455,9 +456,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
             Ok(Some(n))
         }
         74 => {
-            let rel = fc_oid(fc.cast(), 0)?;
-            let iters = fc_i64(fc.cast(), 1)?;
-            let what = fc_i32(fc.cast(), 2)?;
+            let rel = fc_oid(fc, 0)?;
+            let iters = fc_i64(fc, 1)?;
+            let what = fc_i32(fc, 2)?;
             let info = unsafe { pg_leaf!(TestMaintenance; n0: 6).try_run()? };
             let mut req = [0u8; 104];
             req[0..4].copy_from_slice(&info.n1.to_ne_bytes());
@@ -531,16 +532,16 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
         _ => Err(ct_err("unknown par_shm test id")),
     }
 }
-fn run_morsel_par(fc: *mut c_void) -> CtResult<u64> {
+fn run_morsel_par(fc: *mut sift_abi::HostCallInfo) -> CtResult<u64> {
     if let Err((first, last)) = check_lane_runs() {
         return Err(ct_err(&format!(
             "a lane of 30 granules read by one of 8 participants starts with a run of {first} (4 or more wanted) and ends with {last} (1 wanted)"
         )));
     }
-    let seed = fc_i64(fc.cast(), 0)? as u64;
-    let workers = fc_i32(fc.cast(), 1)?;
-    let parts = fc_i32(fc.cast(), 2)? as u32;
-    let granules = fc_i32(fc.cast(), 3)? as u32;
+    let seed = fc_i64(fc, 0)? as u64;
+    let workers = fc_i32(fc, 1)?;
+    let parts = fc_i32(fc, 2)? as u32;
+    let granules = fc_i32(fc, 3)? as u32;
     let v_off = visits_off(parts)?;
     let sz = SIFT_PAR_SHM_ALIGN + v_off + granules as usize * 4;
     let (pcxt, s) = morsel_open(workers, sz)?;
@@ -576,13 +577,13 @@ fn run_morsel_par(fc: *mut c_void) -> CtResult<u64> {
     if !pcxt.is_null() {
         unsafe { pg_leaf!(TestParallel; n0: 5, p0: pcxt).try_call()? };
     }
-    tuple_row(fc.cast(), &vals, &[false; 7])
+    tuple_row(fc, &vals, &[false; 7])
 }
-fn run_morsel_weighted(fc: *mut c_void) -> CtResult<u64> {
+fn run_morsel_weighted(fc: *mut sift_abi::HostCallInfo) -> CtResult<u64> {
     unsafe {
-        let workers = fc_i32(fc.cast(), 0)?;
-        let g_arr = deconstruct_i32_arr(fc.cast(), 1)?;
-        let w_arr = deconstruct_i64_arr(fc.cast(), 2)?;
+        let workers = fc_i32(fc, 0)?;
+        let g_arr = deconstruct_i32_arr(fc, 1)?;
+        let w_arr = deconstruct_i64_arr(fc, 2)?;
         if g_arr.is_empty() || g_arr.len() != w_arr.len() {
             return Err(ct_err(
                 "granules and weights must have the same positive length",
@@ -657,16 +658,16 @@ fn run_morsel_weighted(fc: *mut c_void) -> CtResult<u64> {
         if !pcxt.is_null() {
             pg_leaf!(TestParallel; n0: 5, p0: pcxt).try_call()?;
         }
-        tuple_row(fc.cast(), &vals, &[false; 8])
+        tuple_row(fc, &vals, &[false; 8])
     }
 }
-fn run_par_group(fc: *mut c_void) -> CtResult<u64> {
+fn run_par_group(fc: *mut sift_abi::HostCallInfo) -> CtResult<u64> {
     let ta = unsafe { pg_leaf!(TestParallel; n1: 0, n0: 8).try_run()? };
-    let workers = fc_i32(fc.cast(), 0)?.min(ta.i0 as i32);
-    let rows = fc_i32(fc.cast(), 1)? as u32;
-    let groups = fc_i32(fc.cast(), 2)? as u32;
-    let loops = fc_i32(fc.cast(), 3)?;
-    let cancel_at = fc_i32(fc.cast(), 4)? as u32;
+    let workers = fc_i32(fc, 0)?.min(ta.i0 as i32);
+    let rows = fc_i32(fc, 1)? as u32;
+    let groups = fc_i32(fc, 2)? as u32;
+    let loops = fc_i32(fc, 3)?;
+    let cancel_at = fc_i32(fc, 4)? as u32;
     let pa = unsafe { pg_leaf!(TestMaintenance; n0: 6).try_run()? };
     let mut key = Vec::with_capacity(rows as usize);
     for i in 0..rows {
@@ -698,15 +699,15 @@ fn run_par_group(fc: *mut c_void) -> CtResult<u64> {
         pg_f1_check_int()?;
     }
     tuple_row(
-        fc.cast(),
+        fc,
         &[workers as u64, done as u64, seen_groups, bad],
         &[false; 4],
     )
 }
-fn run_par_barrier(fc: *mut c_void) -> CtResult<u64> {
+fn run_par_barrier(fc: *mut sift_abi::HostCallInfo) -> CtResult<u64> {
     unsafe {
         const SCENARIOS: [&str; 5] = ["ok", "error", "ghost", "fatal", "cancel"];
-        let sname = fc_text(fc.cast(), 0)?;
+        let sname = fc_text(fc, 0)?;
         let Some(sc) = SCENARIOS.iter().position(|&x| x == sname) else {
             return Err(ct_err_code(
                 ERRCODE_INVALID_PARAMETER_VALUE,

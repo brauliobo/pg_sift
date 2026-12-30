@@ -208,7 +208,7 @@ pub(crate) unsafe fn sift_rs_maint_claim_next(
     out: *mut CMaintClaim,
 ) -> bool {
     unsafe {
-        let now = (*host).now.map_or(0, |f| f());
+        let now = CMaintHost::now(host);
         let v = fetch_full_view(m);
         let mut defer = CMaintDeferDbs::default();
         sift_maint_host_lock(m);
@@ -234,7 +234,7 @@ pub(crate) unsafe fn sift_rs_maint_claim_next(
         fence(Ordering::Release);
         let s = &mut *v.slot.add(iu);
         s.state = SIFT_SLOT_CLAIMED;
-        s.pid = (*host).self_pid.map_or(0, |f| f());
+        s.pid = CMaintHost::self_pid(host);
         *v.next_gen = (*v.next_gen).wrapping_add(1);
         s.generation = *v.next_gen;
         s.claimed_at = now;
@@ -317,8 +317,8 @@ pub unsafe extern "C" fn sift_maint_complete(
     mut result: u32,
 ) -> bool {
     unsafe {
-        let now = (*host).now.map_or(0, |f| f());
-        let self_pid = (*host).self_pid.map_or(0, |f| f());
+        let now = CMaintHost::now(host);
+        let self_pid = CMaintHost::self_pid(host);
         let c = &*claim;
         let su = c.slot as usize;
         let v = fetch_full_view(m);
@@ -468,7 +468,7 @@ pub(crate) unsafe fn sift_rs_maint_other_db_waits(
     mode: u32,
 ) -> bool {
     unsafe {
-        let now = (*host).now.map_or(0, |f| f());
+        let now = CMaintHost::now(host);
         let v = fetch_full_view(m);
         let mut defer = CMaintDeferDbs::default();
         sift_maint_host_lock(m);

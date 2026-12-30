@@ -679,8 +679,8 @@ unsafe fn progress_legacy_inner(
     unsafe {
         pg::sift_crt_pg_put_values(
             rsi,
-            v.as_ptr().cast_mut().cast(),
-            nulls.as_ptr().cast_mut().cast(),
+            crate::ffi_ptr(v.as_ptr()),
+            crate::ffi_ptr(nulls.as_ptr()),
         )
     }
 }

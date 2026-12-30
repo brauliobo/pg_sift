@@ -14,13 +14,13 @@ use crate::pg::externs::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 super::host_fns! { unsafe
     pub(crate) fn sift_r3_host_verify_hwm(index: *mut HostRel) -> Result<u32, SiftError> => crate::crt::host::leaf::op::verify_hwm(index.cast()).map(|v| v as u32);
-    pub(crate) fn sift_r3_host_verify_read_wbuf_lanes(index: *mut HostRel, s: *const CSegEntry, out_heads: *mut u32) -> Result<(), SiftError> => crate::crt::host::leaf::op::verify_wbuf_lanes(index.cast(), s.cast_mut().cast(), out_heads.cast());
+    pub(crate) fn sift_r3_host_verify_read_wbuf_lanes(index: *mut HostRel, s: *const CSegEntry, out_heads: *mut u32) -> Result<(), SiftError> => crate::crt::host::leaf::op::verify_wbuf_lanes(index.cast(), crate::ffi_ptr(s), out_heads.cast());
     pub(crate) fn sift_r3_host_verify_wbuf_next(index: *mut HostRel, blk: u32, gen_id: u64) -> Result<u32, SiftError> => crate::crt::host::leaf::op::verify_wbuf_next(index.cast(), u64::from(blk), gen_id).map(|v| v as u32);
     pub(crate) fn sift_r3_host_verify_freelist_walk(index: *mut HostRel, cb: unsafe extern "C" fn(u32, *const CFreeExtent, u32, *mut c_void) -> bool, arg: *mut u8) -> Result<u32, SiftError> => pg::sift_crt_pg_walk_freelist(index.cast(), (cb as *mut u8).cast(), arg.cast()).map(|v| v as u32);
     pub(crate) fn sift_r3_host_store_removable(index: *mut HostRel, fxid: u64) -> Result<bool, SiftError> => pg::sift_crt_pg_removable(index.cast(), fxid);
@@ -34,7 +34,7 @@ pub(crate) unsafe fn sift_r3_host_verify_read_seg_extents(
     s: *const CSegEntry,
 ) -> Result<(*mut CExtent, u32, u32, u32), SiftError> {
     let (p2, u0, u1, u2) =
-        unsafe { crate::crt::host::leaf::op::verify_seg_ext(index.cast(), s.cast_mut().cast()) }?;
+        unsafe { crate::crt::host::leaf::op::verify_seg_ext(index.cast(), crate::ffi_ptr(s)) }?;
     Ok((p2.cast(), u0 as u32, u1 as u32, u2 as u32))
 }
 #[repr(C)]
@@ -81,19 +81,12 @@ pub(crate) unsafe fn sift_r3_host_verify_snap_info(
 pub(crate) unsafe fn sift_r3_host_verify_page_in_flight(
     index: *mut HostRel,
     blk: u32,
-    out_ok: &mut bool,
-    out_type: &mut u16,
-    out_gen: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<Option<(u16, u64)>, SiftError> {
     let mut copy = [0u8; 8192];
     let bas = unsafe { super::memory_transactions::sift_r3_host_maint_ring() };
-    let st = unsafe {
+    crate::guard::call_host(|err| unsafe {
         sift_host_pg_blk_read_copy(index, blk, bas.cast(), copy.as_mut_ptr().cast(), err)
-    };
-    if !st.is_ok() {
-        return st;
-    }
+    })?;
     let pd_lower = u16::from_ne_bytes([copy[12], copy[13]]);
     let pd_upper = u16::from_ne_bytes([copy[14], copy[15]]);
     let pd_special = u16::from_ne_bytes([copy[16], copy[17]]);
@@ -102,15 +95,13 @@ pub(crate) unsafe fn sift_r3_host_verify_page_in_flight(
         && pd_lower >= 24
         && pd_lower <= pd_upper
         && pd_upper <= pd_special;
-    unsafe {
-        *out_ok = ok;
-        if ok {
-            let opaque = copy.as_ptr().add(pd_special as usize);
-            *out_type = opaque.cast::<u16>().read_unaligned();
-            *out_gen = opaque.add(8).cast::<u64>().read_unaligned();
-        }
-    }
-    SiftStatus::Ok
+    Ok(ok.then(|| unsafe {
+        let opaque = copy.as_ptr().add(pd_special as usize);
+        (
+            opaque.cast::<u16>().read_unaligned(),
+            opaque.add(8).cast::<u64>().read_unaligned(),
+        )
+    }))
 }
 pub(crate) unsafe fn sift_r3_host_verify_gate19() -> Result<(), SiftError> {
     unsafe { pg::sift_crt_pg_gate_verify() }
@@ -348,8 +339,8 @@ super::host_fns! { unsafe
     pub(crate) fn sift_r3_host_verify_rel_nblocks(index: *mut HostRel) -> Result<u32, SiftError> => pg::sift_crt_pg_nblocks(index.cast());
     pub(crate) fn sift_r3_host_palloc(bytes: usize) -> Result<*mut u8, SiftError> => crate::crt::host::leaf::op::palloc(bytes as u64);
     pub(crate) fn sift_r3_host_repalloc(ptr: *mut sift_abi::HostWriteTarget, bytes: usize) -> Result<*mut u8, SiftError> => pg::sift_crt_pg_resize(ptr, bytes as u64);
-    pub(crate) fn sift_r3_host_col_meta_note_failure(rel: *mut HostRel, ed: *const u8) -> Result<(), SiftError> => pg::sift_crt_pg_col_failure(rel.cast(), ed.cast_mut().cast());
+    pub(crate) fn sift_r3_host_col_meta_note_failure(rel: *mut HostRel, ed: *const u8) -> Result<(), SiftError> => pg::sift_crt_pg_col_failure(rel.cast(), crate::ffi_ptr(ed));
     pub(crate) fn sift_r3_host_col_f1_track_step(rel: *mut HostRel) -> Result<i32, SiftError> => pg::sift_crt_pg_track_step(rel.cast());
-    pub(crate) fn sift_r3_host_f2_maint_step(rel: *mut HostRel, claim: *const u8) -> Result<i32, SiftError> => pg::sift_crt_pg_maint_step(rel.cast(), claim.cast_mut().cast()).map(|v| v as i32);
+    pub(crate) fn sift_r3_host_f2_maint_step(rel: *mut HostRel, claim: *const u8) -> Result<i32, SiftError> => pg::sift_crt_pg_maint_step(rel.cast(), crate::ffi_ptr(claim)).map(|v| v as i32);
     pub(crate) fn sift_r3_host_f2_quarantine_info(index: *mut HostRel, sqlerrcode: *mut i32, reason: *mut c_char, reason_len: usize) -> Result<bool, SiftError> => pg::sift_crt_pg_quarantine_info(index.cast(), sqlerrcode.cast(), reason.cast(), reason_len as u64);
 }

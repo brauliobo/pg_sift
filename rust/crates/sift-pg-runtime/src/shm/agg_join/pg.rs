@@ -59,7 +59,7 @@ fn shape_preserved_exists(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
     if sh.sub_qual.is_null() {
         return Ok(false);
     }
-    let ri = join_host::structs::restriction_relids(sh.sub_qual.cast_mut().cast(), 0)?;
+    let ri = join_host::structs::restriction_relids(crate::ffi_ptr(sh.sub_qual), 0)?;
     Ok(ri[0] != 0 && bms_num_members(p_u64::<sift_abi::PgBitmapset>(ri[0]))? > 0)
 }
 pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
@@ -270,7 +270,7 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                 let dim_ptr = &(&*pc_u64::<CSiftAggJoinShape>(b)).dim[c as usize];
                 out[0] = join_host::ext::tail::join_dim_raises(
                     a,
-                    ptr::from_ref(dim_ptr).cast_mut().cast(),
+                    crate::ffi_ptr(ptr::from_ref(dim_ptr)),
                     pq,
                 )?;
             }
@@ -429,7 +429,7 @@ pub(crate) fn handle_shared_ext(
             out[0] = join_host::ext::star_dim_bytes(
                 in_u64[0],
                 in_u64[1],
-                pt.as_ptr().cast_mut().cast(),
+                crate::ffi_ptr(pt.as_ptr()),
                 np as u64,
                 in_u64[2],
                 c as u64,

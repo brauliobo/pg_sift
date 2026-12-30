@@ -125,7 +125,7 @@ fn open_checked(
     let mut a = pg_leaf!(TestRelation; n1: relid, n0: 0, i0: mode, b0: true);
     a.p1 = cw
         .as_ref()
-        .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast());
+        .map_or(ptr::null_mut(), |c| crate::ffi_ptr(c.as_ptr()));
     unsafe { a.try_call()? };
     let ok = a.n2 == RELKIND_INDEX || (allow_table && a.n2 == RELKIND_RELATION);
     if !ok {

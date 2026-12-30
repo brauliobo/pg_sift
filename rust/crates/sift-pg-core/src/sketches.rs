@@ -52,9 +52,8 @@ pub struct SiftSbbfOps {
     ) -> u64,
 }
 #[inline(always)]
-unsafe fn sbbf_block_ptr(blocks: *mut u8, hash: u64, nb: u32) -> *mut u8 {
-    let off = (block_of(hash, nb) as usize) * SBBF_BLOCK_BYTES;
-    unsafe { blocks.add(off) }
+fn block_offset(hash: u64, nb: u32) -> usize {
+    block_of(hash, nb) as usize * SBBF_BLOCK_BYTES
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_hash_i64(v: i64) -> u64 {
@@ -73,7 +72,7 @@ pub unsafe extern "C" fn sift_sbbf_insert_scalar(blocks: *mut c_void, nblocks: u
         if blocks.is_null() || nblocks == 0 {
             return;
         }
-        let b = sbbf_block_ptr(blocks.cast(), hash, nblocks);
+        let b = blocks.byte_add(block_offset(hash, nblocks)).cast::<u8>();
         for j in 0..8usize {
             let p = b.add(4 * j).cast::<u32>();
             let w = ptr::read_unaligned(p) | bit_mask(hash, j);
@@ -90,7 +89,7 @@ pub unsafe extern "C" fn sift_sbbf_probe_scalar(
         if blocks.is_null() || nblocks == 0 {
             return false;
         }
-        let b = sbbf_block_ptr(blocks.cast_mut().cast(), hash, nblocks);
+        let b = blocks.byte_add(block_offset(hash, nblocks)).cast::<u8>();
         for j in 0..8usize {
             let w = ptr::read_unaligned(b.add(4 * j).cast::<u32>());
             if (w & bit_mask(hash, j)) == 0 {
@@ -138,7 +137,9 @@ unsafe extern "C" fn sbbf_insert_avx2(blocks: *mut c_void, nblocks: u32, hash: u
         let salt = _mm256_loadu_si256(SBBF_SALT.as_ptr().cast::<__m256i>());
         let sh = _mm256_srli_epi32(_mm256_mullo_epi32(_mm256_set1_epi32(hash as i32), salt), 27);
         let mask = _mm256_sllv_epi32(_mm256_set1_epi32(1), sh);
-        let b = sbbf_block_ptr(blocks.cast(), hash, nblocks).cast::<__m256i>();
+        let b = blocks
+            .byte_add(block_offset(hash, nblocks))
+            .cast::<__m256i>();
         _mm256_storeu_si256(b, _mm256_or_si256(_mm256_loadu_si256(b), mask));
     }
 }
@@ -168,7 +169,7 @@ unsafe extern "C" fn sbbf_probe_word_avx2(
             let h = hashes_s[i as usize];
             let sh = _mm256_srli_epi32(_mm256_mullo_epi32(_mm256_set1_epi32(h as i32), salt), 27);
             let hmask = _mm256_sllv_epi32(one, sh);
-            let b = sbbf_block_ptr(blocks.cast_mut().cast(), h, nblocks).cast::<__m256i>();
+            let b = blocks.byte_add(block_offset(h, nblocks)).cast::<__m256i>();
             let blk = _mm256_loadu_si256(b);
             hit |= u64::from(_mm256_testc_si256(blk, hmask) != 0) << i;
             m &= m - 1;
@@ -223,10 +224,10 @@ unsafe extern "C" fn sbbf_probe_word_avx512(
                     _mm512_srli_epi32(_mm512_mullo_epi32(hv, salt512), 27),
                 );
                 let b0 = _mm256_loadu_si256(
-                    sbbf_block_ptr(blocks.cast_mut().cast(), h0, nblocks).cast::<__m256i>(),
+                    blocks.byte_add(block_offset(h0, nblocks)).cast::<__m256i>(),
                 );
                 let b1 = _mm256_loadu_si256(
-                    sbbf_block_ptr(blocks.cast_mut().cast(), h1, nblocks).cast::<__m256i>(),
+                    blocks.byte_add(block_offset(h1, nblocks)).cast::<__m256i>(),
                 );
                 let blk = _mm512_inserti64x4(_mm512_castsi256_si512(b0), b1, 1);
                 let missing = _mm512_andnot_si512(blk, mask2);
@@ -241,7 +242,7 @@ unsafe extern "C" fn sbbf_probe_word_avx512(
                     _mm512_srli_epi32(_mm512_mullo_epi32(hv, salt512), 27),
                 );
                 let blk = _mm256_loadu_si256(
-                    sbbf_block_ptr(blocks.cast_mut().cast(), h0, nblocks).cast::<__m256i>(),
+                    blocks.byte_add(block_offset(h0, nblocks)).cast::<__m256i>(),
                 );
                 hit |= u64::from(_mm256_testc_si256(blk, _mm512_castsi512_si256(mask2)) != 0) << i;
                 m = rest;
@@ -277,7 +278,7 @@ unsafe extern "C" fn sbbf_insert_neon(blocks: *mut c_void, nblocks: u32, hash: u
                 27,
             )),
         );
-        let b = sbbf_block_ptr(blocks.cast(), hash, nblocks);
+        let b = blocks.byte_add(block_offset(hash, nblocks)).cast::<u8>();
         vst1q_u8(
             b,
             vreinterpretq_u8_u32(vorrq_u32(vreinterpretq_u32_u8(vld1q_u8(b)), lo)),
@@ -321,7 +322,7 @@ unsafe extern "C" fn sbbf_probe_word_neon(
                 one,
                 vreinterpretq_s32_u32(vshrq_n_u32(vmulq_u32(hv, s1), 27)),
             );
-            let b = sbbf_block_ptr(blocks.cast_mut().cast(), h, nblocks);
+            let b = blocks.byte_add(block_offset(h, nblocks)).cast::<u8>();
             let miss = vorrq_u32(
                 vbicq_u32(lo, vreinterpretq_u32_u8(vld1q_u8(b))),
                 vbicq_u32(hi, vreinterpretq_u32_u8(vld1q_u8(b.add(16)))),
@@ -413,7 +414,7 @@ pub unsafe extern "C" fn sift_sbbf_insert_atomic(blocks: *mut c_void, nblocks: u
         if blocks.is_null() || nblocks == 0 {
             return;
         }
-        let base = sbbf_block_ptr(blocks.cast(), hash, nblocks).cast::<u32>();
+        let base = blocks.byte_add(block_offset(hash, nblocks)).cast::<u32>();
         for j in 0..8usize {
             let bit = bit_mask(hash, j);
             let atom = AtomicU32::from_ptr(base.add(j));

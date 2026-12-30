@@ -1,15 +1,17 @@
 use super::sift_r3_host_rel_oid;
 pub(crate) use crate::crt::host::runtime::{
-    sift_r3_host_call_met, sift_r3_host_meta_reads_get, sift_r3_host_prng_range,
-    sift_r3_host_reads_meta_update,
+    sift_r3_host_meta_reads_get, sift_r3_host_prng_range, sift_r3_host_reads_meta_update,
 };
 use crate::pg::externs::sift_r3_host_recovery_in_progress;
 use core::cell::RefCell;
 use core::ffi::c_void;
+use sift_abi::HostRel;
 use sift_abi::handles::SiftMetaPageData;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_maint::crt_reads_records::{Pending, ReadsState, SCANS_EXACT, SIFT_META_READS, SIFT_READ_MARKS, SIFT_READ_SCANS, SIFT_READ_WBUF};
 pub use sift_maint::crt_reads_records::{CMetaReads, CReadsPendingItem};
+use sift_maint::crt_reads_records::{
+    Pending, ReadsState, SCANS_EXACT, SIFT_META_READS, SIFT_READ_MARKS, SIFT_READ_SCANS,
+    SIFT_READ_WBUF,
+};
 sift_pg_base::pg_backend_local! {
     static READS: RefCell<ReadsState> = const {
         RefCell::new(ReadsState {
@@ -126,13 +128,13 @@ pub(crate) unsafe fn sift_rs_r3_reads_apply_meta(
 ) -> bool {
     unsafe {
         let mut changed = false;
-        for i in 0..(n.max(0) as usize) {
-            let p = &*items.add(i);
+        let reads = crate::guard::opt_slice_mut(reads, SIFT_META_READS);
+        for p in crate::guard::opt_slice(items, n.max(0) as usize) {
             let kind = p.kind as usize;
             if kind >= SIFT_META_READS {
                 continue;
             }
-            let r = &mut *reads.add(kind);
+            let r = &mut reads[kind];
             if p.gen_id < r.gen_id {
                 continue;
             }
@@ -146,7 +148,7 @@ pub(crate) unsafe fn sift_rs_r3_reads_apply_meta(
             changed = true;
         }
         if !scans_out.is_null() {
-            *scans_out = *reads.add(SIFT_READ_SCANS as usize);
+            *scans_out = reads[SIFT_READ_SCANS as usize];
         }
         changed
     }
@@ -156,8 +158,7 @@ pub(crate) unsafe fn sift_rs_r3_reads_flush(
     wbuf_met: CReadsMetFn,
     marks_met: CReadsMetFn,
     scans: *mut CMetaReads,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let oid = sift_r3_host_rel_oid(index);
         let mut mine = [CReadsPendingItem {
@@ -186,7 +187,7 @@ pub(crate) unsafe fn sift_rs_r3_reads_flush(
             st.pending.truncate(kept);
         });
         if n == 0 || { sift_r3_host_recovery_in_progress() || !sift_catalog_write_ok() } {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut met = [false; SIFT_META_READS];
         for item in &mine[..n] {
@@ -200,38 +201,20 @@ pub(crate) unsafe fn sift_rs_r3_reads_flush(
                 _ => None,
             };
             if let Some(f) = fn_opt {
-                let mut is_met = false;
-                let st = sift_r3_host_call_met(f, index, &mut is_met, err);
-                if !st.is_ok() {
-                    return st;
-                }
-                if is_met {
-                    met[kind] = true;
-                }
+                met[kind] = sift_pg_base::pg::pg_try_call(|| f(index.cast()))?;
             }
         }
-        let mut out_items = [CReadsPendingItem {
-            kind: 0,
-            gen_id: 0,
-            paid: 0,
-        }; 2 * SIFT_META_READS];
-        let mut out_n = 0usize;
-        for item in &mine[..n] {
-            let kind = item.kind as usize;
+        let mut kept = 0;
+        for i in 0..n {
+            let kind = mine[i].kind as usize;
             if kind < SIFT_META_READS && !met[kind] {
-                out_items[out_n] = *item;
-                out_n += 1;
+                mine[kept] = mine[i];
+                kept += 1;
             }
         }
-        if out_n > 0 {
-            return sift_r3_host_reads_meta_update(
-                index,
-                out_items.as_ptr(),
-                out_n as i32,
-                scans,
-                err,
-            );
+        if kept > 0 {
+            sift_r3_host_reads_meta_update(index, &mut mine[..kept], scans)?;
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }

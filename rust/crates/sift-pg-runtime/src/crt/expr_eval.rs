@@ -39,7 +39,7 @@ fn put_const_row(
                 (*out).data.cast(),
                 u64::from(r),
                 val,
-                ((x as *const CSiftAggPgExpr).cast_mut().cast::<c_void>()).cast(),
+                crate::ffi_ptr(core::ptr::from_ref(x)),
             )?;
         } else {
             *(*out).data.cast::<usize>().add(usize::from(r)) = val as usize;
@@ -116,7 +116,7 @@ impl CExprHost<'_> {
     fn fetch_input0(&self, v0_ptr: *const CSiftVec, r: u16) -> Result<(u64, bool), SiftError> {
         let inp = self.x.inputs[0];
         let out = executor::vector_datum(
-            v0_ptr.cast_mut().cast(),
+            crate::ffi_ptr(v0_ptr),
             u64::from(r),
             u64::from(inp.typid),
             inp.scale as u32 as u64,
@@ -183,7 +183,7 @@ impl ExprEvalHost for CExprHost<'_> {
         let inp = self.x.inputs[in_idx];
         if self.x.eval_byval {
             return Ok(executor::native_datum(
-                sv.cast_mut().cast(),
+                crate::ffi_ptr(sv),
                 u64::from(r),
                 u64::from(inp.typid),
                 inp.scale as u32 as u64,
@@ -194,7 +194,7 @@ impl ExprEvalHost for CExprHost<'_> {
             executor::numeric_nan()?
         } else {
             executor::native_datum(
-                sv.cast_mut().cast(),
+                crate::ffi_ptr(sv),
                 u64::from(r),
                 u64::from(inp.typid),
                 inp.scale as u32 as u64,
@@ -446,8 +446,8 @@ impl ExprEvalHost for CExprHost<'_> {
     ) -> Result<u16, SiftError> {
         Ok(executor::step_runs(
             ((&mut self.x.step as *mut CSiftAggStep).cast::<c_void>()).cast(),
-            self.inputs[0].cast_mut().cast(),
-            self.bs.cast_mut().cast(),
+            crate::ffi_ptr(self.inputs[0]),
+            crate::ffi_ptr(self.bs),
             heads_mask.as_mut_ptr().cast(),
             head_of.as_mut_ptr().cast(),
         )? as u16)

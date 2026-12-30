@@ -9,11 +9,6 @@ use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 pub use sift_maint::maint_shm_consts::*;
 pub use sift_maint::maint_shm_types::{CMaintRecent, CMaintStats, CMaintTicket};
-use sift_maint::types::MAX_WORKERS;
-pub use sift_pg_agg_abi::sys::shm_maint::{
-    SIFT_MAINT_DEFER_STARVE_US, SIFT_MAINT_OUTCOMES, SIFT_SLOT_QUEUED, SIFT_TIER_P2,
-};
-use sift_pg_base::zero::FromZeros;
 pub use sift_maint::shm_defer::{
     CMaintDeferDbs, CMaintJobErr, CMaintRelState, CMaintStatus, SIFT_MAINT_AGE_QUANTUM_US,
     SIFT_MAINT_AGE_STEP, SIFT_MAINT_AGED_MAX, SIFT_MAINT_BACKOFF_MAX_MS, SIFT_MAINT_BUSY_US,
@@ -30,6 +25,11 @@ pub use sift_maint::shm_defer::{
     SIFT_TIER_P3_UINT as SIFT_TIER_P3, SIFT_TIER_P3_UINT, defer_add, defer_has, fast_reserve,
     fmix32, is_l0_drain, part_parallel, pool_of_tier, skip_is_transient,
 };
+use sift_maint::types::MAX_WORKERS;
+pub use sift_pg_agg_abi::sys::shm_maint::{
+    SIFT_MAINT_DEFER_STARVE_US, SIFT_MAINT_OUTCOMES, SIFT_SLOT_QUEUED, SIFT_TIER_P2,
+};
+use sift_pg_base::zero::FromZeros;
 pub use sift_pg_f2_storage::host::CRefreshPolicy;
 const _: () = assert!(size_of::<CRefreshPolicy>() == 32);
 pub use sift_pg_f2_storage::host::CMaintPartKey8;
@@ -166,6 +166,15 @@ pub struct CMaintHost {
     pub effective_max: Option<unsafe extern "C" fn(*mut sift_abi::HostMaintTable) -> i32>,
     pub other_workers: Option<unsafe extern "C" fn() -> i32>,
 }
+impl CMaintHost {
+    pub(crate) unsafe fn now(host: *const Self) -> i64 {
+        unsafe { (*host).now.map_or(0, |f| f()) }
+    }
+    pub(crate) unsafe fn self_pid(host: *const Self) -> i32 {
+        unsafe { (*host).self_pid.map_or(0, |f| f()) }
+    }
+}
+
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMaintFullView {

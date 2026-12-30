@@ -193,7 +193,7 @@ fn emit_row(op: i64, fc: *mut c_void, v: &[usize], nulls: &[bool]) -> Result<usi
         unsafe {
             pg::tuplestore_putvalues(
                 fc.cast(),
-                v.as_ptr().cast_mut().cast(),
+                crate::ffi_ptr(v.as_ptr()),
                 nulls.as_ptr().cast_mut(),
             )?
         };
@@ -202,7 +202,7 @@ fn emit_row(op: i64, fc: *mut c_void, v: &[usize], nulls: &[bool]) -> Result<usi
         Ok(unsafe {
             pg::result_row(
                 fc.cast(),
-                v.as_ptr().cast_mut().cast(),
+                crate::ffi_ptr(v.as_ptr()),
                 nulls.as_ptr().cast_mut(),
             )?
         } as usize)

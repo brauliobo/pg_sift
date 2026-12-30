@@ -479,11 +479,7 @@ pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(
             ed,
         ) {
             pg_call(|| {
-                pg::maint_step_failed(
-                    (&raw const claim).cast_mut().cast(),
-                    ed.cast_mut().cast(),
-                    0,
-                )
+                pg::maint_step_failed(crate::ffi_ptr(&raw const claim), crate::ffi_ptr(ed), 0)
             });
         }
         let _ = sift_maint_worker_rss_check(m, ptr::null_mut());

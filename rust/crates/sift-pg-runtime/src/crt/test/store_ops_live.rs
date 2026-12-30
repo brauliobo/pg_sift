@@ -9,11 +9,11 @@ fn open_shared_writer(idx: *mut sift_abi::HostRel) -> CtResult<*mut c_void> {
         let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK);
     })
 }
-pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool) -> CtResult<u64> {
+pub(super) fn run_live_clear(fc: *mut sift_abi::HostCallInfo, is_v2: bool) -> CtResult<u64> {
     unsafe {
-        let idx = open_index(fc_oid(fc.cast(), 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
-        let nsb = fc_i32(fc.cast(), 1)? as u32;
-        let sbidx = fc_i32(fc.cast(), 2)? as u32;
+        let idx = open_index(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
+        let nsb = fc_i32(fc, 1)? as u32;
+        let sbidx = fc_i32(fc, 2)? as u32;
         if is_v2 && (nsb == 0 || nsb > 1_000_000 || sbidx >= nsb) {
             let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK);
             return Err(ct_err_code(
@@ -118,7 +118,7 @@ pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool) -> CtResult<u64> {
         let dbit = ((dirty[sbidx as usize / 8] >> (sbidx % 8)) & 1) != 0;
         if is_v2 {
             res_row(
-                fc.cast(),
+                fc,
                 &[
                     damaged as u64,
                     u64::from(dbit),
@@ -128,16 +128,16 @@ pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool) -> CtResult<u64> {
                 &[false; 4],
             )
         } else {
-            res_row(fc.cast(), &[damaged as u64, u64::from(dbit)], &[false; 2])
+            res_row(fc, &[damaged as u64, u64::from(dbit)], &[false; 2])
         }
     }
 }
-pub(super) fn run_test_write(fc: *mut c_void) -> CtResult<()> {
-    let idx = open_store(fc_oid(fc.cast(), 0)?, PG_ROW_EXCLUSIVE_LOCK)?;
-    let blk = fc_i64(fc.cast(), 1)? as u32;
-    let off = fc_i32(fc.cast(), 2)?;
-    let len = fc_i32(fc.cast(), 3)?;
-    let edit = fc_bool(fc.cast(), 4)?;
+pub(super) fn run_test_write(fc: *mut sift_abi::HostCallInfo) -> CtResult<()> {
+    let idx = open_store(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK)?;
+    let blk = fc_i64(fc, 1)? as u32;
+    let off = fc_i32(fc, 2)?;
+    let len = fc_i32(fc, 3)?;
+    let edit = fc_bool(fc, 4)?;
     if off < 0 || len < 1 || off + len > SIFT_BLCKSZ as i32 {
         let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK);
         return Err(ct_err("invalid write"));
@@ -175,10 +175,10 @@ pub(super) fn run_test_write(fc: *mut c_void) -> CtResult<()> {
     close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK)?;
     r
 }
-pub(super) fn run_test_seghdr(fc: *mut c_void) -> CtResult<u64> {
-    let idx = open_index(fc_oid(fc.cast(), 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
-    let n = (SIFT_MAX_EXTENTS as i32 + fc_i32(fc.cast(), 1)?).max(0) as u32;
-    let extralen = fc_i32(fc.cast(), 2)?.max(0) as u32;
+pub(super) fn run_test_seghdr(fc: *mut sift_abi::HostCallInfo) -> CtResult<u64> {
+    let idx = open_index(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
+    let n = (SIFT_MAX_EXTENTS as i32 + fc_i32(fc, 1)?).max(0) as u32;
+    let extralen = fc_i32(fc, 2)?.max(0) as u32;
     let ext = vec![
         CSiftExtent {
             start: 0,
@@ -230,17 +230,13 @@ pub(super) fn run_test_seghdr(fc: *mut c_void) -> CtResult<u64> {
     unsafe { UnlockReleaseBuffer(buf) };
     maint_unlock(idx.cast(), false);
     close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK)?;
-    res_row(
-        fc.cast(),
-        &[u64::from(used), SIFT_MAX_EXTENTS as u64],
-        &[false; 2],
-    )
+    res_row(fc, &[u64::from(used), SIFT_MAX_EXTENTS as u64], &[false; 2])
 }
-pub(super) fn run_test_churn(fc: *mut c_void) -> CtResult<u64> {
+pub(super) fn run_test_churn(fc: *mut sift_abi::HostCallInfo) -> CtResult<u64> {
     const ALIGNS: [u32; 4] = [0, 0, 8, 64];
-    let idx = open_index(fc_oid(fc.cast(), 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
-    let mut rng = fc_i64(fc.cast(), 1)? as u64;
-    let maxbytes = fc_i64(fc.cast(), 2)?.max(1) as u64;
+    let idx = open_index(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
+    let mut rng = fc_i64(fc, 1)? as u64;
+    let maxbytes = fc_i64(fc, 2)?.max(1) as u64;
     let op = sift_mix64(rng) % 100;
     rng = rng.wrapping_add(1);
     let mut snap = ptr::null_mut();

@@ -122,8 +122,8 @@ pub(crate) unsafe fn crt_put_srf_row(
     unsafe {
         pg::sift_crt_pg_put_values(
             rsi.cast(),
-            vals.as_ptr().cast_mut().cast(),
-            nulls.as_ptr().cast_mut().cast(),
+            crate::ffi_ptr(vals.as_ptr()),
+            crate::ffi_ptr(nulls.as_ptr()),
         )
     }
 }
@@ -136,8 +136,8 @@ pub(crate) unsafe fn crt_pg_void3_inspect_cat_trig_chk(
         pg_global::result(|| {
             crate::crt::host::leaf::actions::inspect_cat_trig_chk(
                 p0.cast(),
-                p1.cast_mut().cast(),
-                p2.cast_mut().cast(),
+                crate::ffi_ptr(p1),
+                crate::ffi_ptr(p2),
             )
         });
     }

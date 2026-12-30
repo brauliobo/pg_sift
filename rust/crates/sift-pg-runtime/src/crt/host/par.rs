@@ -177,7 +177,7 @@ pub unsafe extern "C" fn sift_par_run(
         });
         if rethrow_worker {
             pg_result(rel, || {
-                pg::sift_crt_pg_par_rethrow(rel.cast(), (&raw const werr).cast_mut().cast())
+                pg::sift_crt_pg_par_rethrow(rel.cast(), crate::ffi_ptr(&raw const werr))
             });
         }
     }

@@ -696,7 +696,7 @@ pub unsafe extern "C" fn sift_maint_enqueue(
     unsafe {
         let r = &*req;
         let tier = sift_maint_request_tier(&*req);
-        let now = (*host).now.map_or(0, |f| f());
+        let now = CMaintHost::now(host);
         sift_maint_heat_decay_due(m, now);
         let score = sift_maint_request_score(m, &*req, tier);
         let v = fetch_full_view(m);

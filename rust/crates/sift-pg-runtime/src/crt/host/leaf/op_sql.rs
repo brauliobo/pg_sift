@@ -168,7 +168,7 @@ pub(crate) unsafe fn sql_status_peek_ops(a_p0: *mut CApiRel) -> (*mut u8, *mut u
             && crate::crt::host::pg_syms::sift_col_is_scope_journal(r.rel);
         (
             quar_reason,
-            inspect_note.cast_mut().cast(),
+            crate::ffi_ptr(inspect_note),
             u64::from(compat),
             u64::from(quar_flag),
             u64::from(scope_journal),

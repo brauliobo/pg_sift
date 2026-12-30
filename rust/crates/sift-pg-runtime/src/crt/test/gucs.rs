@@ -74,8 +74,8 @@ fn reg_guc(kind: u32, var_id: u32, name: &str, desc: &'static CStr, mut a: TestM
     a.n0 = 7;
     a.n1 = kind;
     a.n2 = var_id;
-    a.p0 = cn.as_ptr().cast_mut().cast();
-    a.p1 = desc.as_ptr().cast_mut().cast();
+    a.p0 = crate::ffi_ptr(cn.as_ptr());
+    a.p1 = crate::ffi_ptr(desc.as_ptr());
     let _ = unsafe { a.call(&mut eb) };
 }
 fn reg_bool(var_id: u32, name: &str, desc: &'static CStr, boot: bool) {

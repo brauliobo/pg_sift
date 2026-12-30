@@ -518,13 +518,7 @@ fn online_fallback_impl(
     }
     sift_maint_online_fallback(true);
     let res = unsafe {
-        pg::rs_maint_vaccleanup_body_cb(
-            ops.cast_mut().cast(),
-            index.cast(),
-            1,
-            i64::from(elevel),
-            0,
-        )
+        pg::rs_maint_vaccleanup_body_cb(crate::ffi_ptr(ops), index.cast(), 1, i64::from(elevel), 0)
     };
     sift_maint_online_fallback(false);
     res

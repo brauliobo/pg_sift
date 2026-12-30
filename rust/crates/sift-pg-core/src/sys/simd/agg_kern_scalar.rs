@@ -504,19 +504,28 @@ pub(crate) unsafe extern "C" fn ak_minmax_f64_sc(
 ) -> bool {
     unsafe { call_minmax(mn, mx, v, mask, n, minmax_f64_scalar) }
 }
+#[inline]
+unsafe fn update_groups<T: Copy>(
+    acc: *mut T,
+    gid: *const u32,
+    sel: *const u16,
+    n: u16,
+    update: impl Fn(T, usize) -> T,
+) {
+    unsafe {
+        selected_rows(opt_slice(sel, n.into()), n, |row| {
+            let slot = acc.add(gid.add(row).read() as usize);
+            slot.write(update(slot.read(), row));
+        });
+    }
+}
 pub(crate) unsafe extern "C" fn ak_count_gid_sc(
     cnt: *mut i64,
     gid: *const u32,
     sel: *const u16,
     n: u16,
 ) {
-    unsafe {
-        selected_rows(opt_slice(sel, n.into()), n, |r| {
-            let g = *gid.add(r) as usize;
-            let slot = &mut *cnt.add(g);
-            *slot = slot.wrapping_add(1);
-        });
-    }
+    unsafe { update_groups(cnt, gid, sel, n, |slot, _| slot.wrapping_add(1)) }
 }
 pub(crate) unsafe extern "C" fn ak_sum_gid_i32_sc(
     acc: *mut i64,
@@ -526,11 +535,9 @@ pub(crate) unsafe extern "C" fn ak_sum_gid_i32_sc(
     n: u16,
 ) {
     unsafe {
-        selected_rows(opt_slice(sel, n.into()), n, |r| {
-            let g = *gid.add(r) as usize;
-            let slot = &mut *acc.add(g);
-            *slot = slot.wrapping_add(i64::from(*v.add(r)));
-        });
+        update_groups(acc, gid, sel, n, |slot, r| {
+            slot.wrapping_add(i64::from(v.add(r).read()))
+        })
     }
 }
 pub(crate) unsafe extern "C" fn ak_sum_gid_i64_sc(
@@ -541,11 +548,9 @@ pub(crate) unsafe extern "C" fn ak_sum_gid_i64_sc(
     n: u16,
 ) {
     unsafe {
-        selected_rows(opt_slice(sel, n.into()), n, |r| {
-            let g = *gid.add(r) as usize;
-            let slot = &mut *acc.add(g);
-            *slot = slot.wrapping_add(*v.add(r));
-        });
+        update_groups(acc, gid, sel, n, |slot, r| {
+            slot.wrapping_add(v.add(r).read())
+        })
     }
 }
 pub(crate) unsafe extern "C" fn ak_sum_gid_i64_to_i128_sc(
@@ -556,11 +561,9 @@ pub(crate) unsafe extern "C" fn ak_sum_gid_i64_to_i128_sc(
     n: u16,
 ) {
     unsafe {
-        selected_rows(opt_slice(sel, n.into()), n, |r| {
-            let g = *gid.add(r) as usize;
-            let slot = &mut *acc.add(g);
-            *slot = sift_i128_of(i128_of(*slot).wrapping_add(i128::from(*v.add(r))));
-        });
+        update_groups(acc, gid, sel, n, |slot, r| {
+            sift_i128_of(i128_of(slot).wrapping_add(i128::from(v.add(r).read())))
+        })
     }
 }
 pub(crate) unsafe extern "C" fn ak_sum_gid_i128_sc(
@@ -571,11 +574,9 @@ pub(crate) unsafe extern "C" fn ak_sum_gid_i128_sc(
     n: u16,
 ) {
     unsafe {
-        selected_rows(opt_slice(sel, n.into()), n, |r| {
-            let g = *gid.add(r) as usize;
-            let slot = &mut *acc.add(g);
-            *slot = sift_i128_of(i128_of(*slot).wrapping_add(i128_of(*v.add(r))));
-        });
+        update_groups(acc, gid, sel, n, |slot, r| {
+            sift_i128_of(i128_of(slot).wrapping_add(i128_of(v.add(r).read())))
+        })
     }
 }
 pub(crate) unsafe extern "C" fn ak_sum_gid_f64_fast_sc(
@@ -586,11 +587,9 @@ pub(crate) unsafe extern "C" fn ak_sum_gid_f64_fast_sc(
     n: u16,
 ) {
     unsafe {
-        selected_rows(opt_slice(sel, n.into()), n, |r| {
-            let g = *gid.add(r) as usize;
-            let slot = &mut *acc.add(g);
-            *slot = add_f64_canon(*slot, *v.add(r));
-        });
+        update_groups(acc, gid, sel, n, |slot, r| {
+            add_f64_canon(slot, v.add(r).read())
+        })
     }
 }
 pub(crate) unsafe extern "C" fn ak_minmax_gid_i64_sc(
@@ -603,14 +602,12 @@ pub(crate) unsafe extern "C" fn ak_minmax_gid_i64_sc(
 ) {
     unsafe {
         selected_rows(opt_slice(sel, n.into()), n, |r| {
-            let g = *gid.add(r) as usize;
-            let x = *v.add(r);
-            if x < *mn.add(g) {
-                *mn.add(g) = x;
-            }
-            if x > *mx.add(g) {
-                *mx.add(g) = x;
-            }
+            let g = gid.add(r).read() as usize;
+            let x = v.add(r).read();
+            let lo = mn.add(g);
+            let hi = mx.add(g);
+            lo.write(lo.read().min(x));
+            hi.write(hi.read().max(x));
         });
     }
 }
@@ -624,8 +621,8 @@ pub(crate) unsafe extern "C" fn ak_minmax_gid_f64_sc(
 ) {
     unsafe {
         selected_rows(opt_slice(sel, n.into()), n, |r| {
-            let g = *gid.add(r) as usize;
-            upd_minmax_f64(mn, mx, g, *v.add(r));
+            let g = gid.add(r).read() as usize;
+            upd_minmax_f64(mn, mx, g, v.add(r).read());
         });
     }
 }
@@ -679,16 +676,16 @@ pub(crate) unsafe extern "C" fn ak_dict_pair_gid_sc(
     unsafe {
         selected_rows(opt_slice(sel, n.into()), n, |r| {
             let v0 = if mask_row_bit(valid0, r) {
-                *c0.add(r)
+                c0.add(r).read()
             } else {
                 null0
             };
             let v1 = if mask_row_bit(valid1, r) {
-                *c1.add(r)
+                c1.add(r).read()
             } else {
                 null1
             };
-            *gid.add(r) = v0.wrapping_mul(dom1).wrapping_add(v1);
+            gid.add(r).write(v0.wrapping_mul(dom1).wrapping_add(v1));
         });
     }
 }

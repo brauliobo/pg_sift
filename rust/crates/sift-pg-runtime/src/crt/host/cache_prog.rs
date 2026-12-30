@@ -74,7 +74,7 @@ super::host_fns! { unsafe
     pub(crate) fn sift_r3_host_prog_read_io(out_io13: *mut u64, out_xlog: *mut u64) => { pg::sift_crt_pg_read_usage(out_io13.cast(), out_xlog.cast()); };
     pub(crate) fn sift_r3_host_prog_rel_start_info(rel: *mut HostRel, out: *mut CRelStartInfo) => { q::prog_rel_start(rel.cast(), out.cast()); };
     pub(crate) fn sift_r3_host_prog_rel_name_am(index: *mut HostRel, out_name: *mut c_char, out_am: *mut u32) => { q::prog_rel_name_am(index.cast(), out_name.cast(), out_am); };
-    pub(crate) fn sift_r3_host_prog_emit_notice(msg: *const c_char) => { pg_global::result(|| pg::sift_crt_pg_notice(msg.cast_mut().cast())); };
+    pub(crate) fn sift_r3_host_prog_emit_notice(msg: *const c_char) => { pg_global::result(|| pg::sift_crt_pg_notice(crate::ffi_ptr(msg))); };
 }
 super::host_fns! {
     pub(crate) fn sift_r3_host_cache_step_lookup() => { unsafe { pg::sift_crt_pg_track_lookup() }; };
@@ -122,11 +122,7 @@ pub(crate) unsafe fn sift_r3_host_prog_phase_total_for(
     let mut out = CBoundValue::unknown();
     unsafe {
         pg_result(index, || {
-            pg::sift_crt_pg_phase_total(
-                index.cast(),
-                phase.cast_mut().cast(),
-                (&raw mut out).cast(),
-            )
+            pg::sift_crt_pg_phase_total(index.cast(), crate::ffi_ptr(phase), (&raw mut out).cast())
         });
     }
     out
@@ -245,7 +241,7 @@ pub(crate) use crate::crt::host::leaf::op_par::init_cache as sift_cache_budget_d
 super::host_fns! { unsafe
     pub(crate) fn sift_r3_host_cache_slab_alloc(track_cx: *mut HostMemCtx, slot_size: usize) -> Result<*mut u8, SiftError> => pg::sift_crt_pg_alloc_zero(track_cx, slot_size as u64);
     pub(crate) fn sift_r3_host_cache_create_root() -> Result<*mut HostMemCtx, SiftError> => pg::sift_crt_pg_create_cache_root();
-    pub(crate) fn sift_r3_host_cache_call_oldest(kind: *const CCacheKind) -> Result<u64, SiftError> => pg::sift_crt_pg_cache_oldest(kind.cast_mut().cast());
-    pub(crate) fn sift_r3_host_cache_call_evict_one(kind: *const CCacheKind) -> Result<bool, SiftError> => pg::sift_crt_pg_evict_one(kind.cast_mut().cast()).map(|v| v != 0);
-    pub(crate) fn sift_r3_host_cache_call_evict_all(kind: *const CCacheKind) -> Result<(), SiftError> => pg::sift_crt_pg_evict_all(kind.cast_mut().cast());
+    pub(crate) fn sift_r3_host_cache_call_oldest(kind: *const CCacheKind) -> Result<u64, SiftError> => pg::sift_crt_pg_cache_oldest(crate::ffi_ptr(kind));
+    pub(crate) fn sift_r3_host_cache_call_evict_one(kind: *const CCacheKind) -> Result<bool, SiftError> => pg::sift_crt_pg_evict_one(crate::ffi_ptr(kind)).map(|v| v != 0);
+    pub(crate) fn sift_r3_host_cache_call_evict_all(kind: *const CCacheKind) -> Result<(), SiftError> => pg::sift_crt_pg_evict_all(crate::ffi_ptr(kind));
 }

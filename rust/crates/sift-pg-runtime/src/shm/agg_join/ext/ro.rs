@@ -122,7 +122,7 @@ fn pre_derive_raises(p: *mut u8, sh: *mut u8, quals: *mut u8) -> Result<bool, Si
                 let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
                 join_host::ext::tail::pgexpr_item(
                     p1.spec,
-                    (&raw const sp.derive[k]).cast_mut().cast(),
+                    crate::ffi_ptr(&raw const sp.derive[k]),
                     (&raw mut it).cast(),
                 )?;
                 let mut expr = it.expr;
@@ -364,7 +364,7 @@ pub(crate) fn handle_ro_ext(
                     let (kind, arg0) = if is_fe {
                         let fe = join_host::structs::function(expr)?;
                         let kp = jsonb_check::sift_agg_jsonb_srf_want_type(fe[0] as u32);
-                        (kp.cast_mut().cast::<c_void>(), fe[3])
+                        (kp.cast::<c_void>().cast_mut(), fe[3])
                     } else {
                         (ptr::null_mut::<c_void>(), 0)
                     };
@@ -394,10 +394,8 @@ pub(crate) fn handle_ro_ext(
                     let fbri = p_u64::<u8>(join_host::structs::relation(fact.cast())?[2]);
                     let pe = !sh.sub_qual.is_null()
                         && sift_pg_agg_plan::plan::join::pg::bms_num_members(p_u64(
-                            join_host::structs::restriction_relids(
-                                sh.sub_qual.cast_mut().cast(),
-                                0,
-                            )?[0],
+                            join_host::structs::restriction_relids(crate::ffi_ptr(sh.sub_qual), 0)?
+                                [0],
                         ))? > 0;
                     let (mut nontest, mut tests, mut guarded) = (false, false, false);
                     for ri in super::super::list_iter::<c_void>(fbri.cast()) {
@@ -405,7 +403,7 @@ pub(crate) fn handle_ro_ext(
                         guarded |=
                             join_host::ext::guarded_qual(p_u64(p0[0]), fact.cast(), ri.cast())?
                                 != r0[0];
-                        if ((r0[1] >> 3) & 1) != 0 || (pe && ri == sh.sub_qual.cast_mut().cast()) {
+                        if ((r0[1] >> 3) & 1) != 0 || (pe && ri == crate::ffi_ptr(sh.sub_qual)) {
                             continue;
                         }
                         if join_host::ext::unnest_test_ri(a.cast(), ri.cast())? != 0 {
@@ -470,7 +468,7 @@ pub(crate) fn handle_ro_ext(
                     out[0] = u64::from(dim_guard::shape_dim_provably_non_empty(
                         &HOST,
                         u64_p(a),
-                        u64_p(ptr::from_ref(d).cast_mut().cast::<c_void>()),
+                        u64_p(ptr::from_ref(d).cast::<c_void>().cast_mut()),
                     )?);
                 } else if c == 100 {
                     let (reads, nr) =
@@ -641,7 +639,7 @@ pub(crate) fn handle_ro_ext(
                     let sh = &*pc_u64::<CSiftAggJoinShape>(b);
                     let mut r = join_host::ext::tail::join_dim_raises(
                         p0[0],
-                        (&raw const sh.dim[j]).cast_mut().cast(),
+                        crate::ffi_ptr(&raw const sh.dim[j]),
                         pq.cast(),
                     )? != 0
                         || (!x.on[j].is_null()
@@ -657,7 +655,7 @@ pub(crate) fn handle_ro_ext(
                         if x.dim[j].kx[k] > 0
                             && join_host::ext::planned_expr_may_raise_after(
                                 p_u64(p0[0]),
-                                sh.dim[j].probe[k].cast_mut().cast(),
+                                crate::ffi_ptr(sh.dim[j].probe[k]),
                                 pq.cast(),
                             )? != 0
                         {
@@ -697,7 +695,7 @@ pub(crate) fn handle_ro_ext(
                     let rel = p_u64::<u8>(join_host::structs::tail::aggregate_plan(a.cast())?[1]);
                     let tuples_bits = join_host::structs::relation_size(rel.cast())?[1];
                     join_host::ext::tail::arm_refused_rows(
-                        SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut().cast(),
+                        crate::ffi_ptr(SIFT_AGG_ARM_SINGLE.as_ptr()),
                         tuples_bits,
                     )?;
                     out[0] = join_host::ext::refused_at(a.cast())?;

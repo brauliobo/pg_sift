@@ -72,7 +72,7 @@ unsafe fn sw_tell(sw: *const sift_pg_base::abi::engine::CStreamWriter) -> u64 {
         let mut pos = 0u64;
         let _ = sift_util_embed_stream_op(
             3,
-            sw.cast_mut().cast(),
+            crate::ffi_ptr(sw),
             ptr::null(),
             0,
             &mut pos,
@@ -87,40 +87,31 @@ unsafe fn sw_write_try(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     data: *const u8,
     len: usize,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
-    #[cfg(feature = "host-pg")]
-    // SAFETY: calls Rust stream writer core directly (never longjmps).
-    unsafe {
-        crate::crt::writer::sift_rs_r3_sw_write(sw, data, len, eb)
-    }
-    #[cfg(not(feature = "host-pg"))]
-    // SAFETY: calls embedded `sift_sw_write` inside `UTIL_TRY`.
-    unsafe {
-        sift_util_embed_stream_op(1, sw.cast(), data, len, ptr::null_mut(), eb)
-    }
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::call_host(|eb| unsafe {
+        #[cfg(feature = "host-pg")]
+        {
+            crate::crt::writer::sift_rs_r3_sw_write(sw, data, len, eb)
+        }
+        #[cfg(not(feature = "host-pg"))]
+        {
+            sift_util_embed_stream_op(1, sw.cast(), data, len, ptr::null_mut(), eb)
+        }
+    })
 }
 
 #[inline]
 unsafe fn wt_write_page_impl(
     wt: *mut sift_abi::HostWriteTarget,
     page: *mut u8,
-    out_blk: &mut u32,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<u32, sift_host::SiftError> {
     #[cfg(feature = "host-pg")]
-    // SAFETY: reserves and writes page without longjmp.
-    unsafe {
-        crate::crt::host::io_stream::wt_write_page_try(wt, page.cast::<c_char>(), out_blk, eb)
-    }
+    return unsafe { crate::crt::host::io_stream::wt_write_page_try(wt, page.cast::<c_char>()) };
     #[cfg(not(feature = "host-pg"))]
-    // SAFETY: writes page via embedded `sift_wt_write_page` inside `UTIL_TRY`.
-    unsafe {
-        let mut blk64 = 0u64;
-        let st = sift_util_embed_stream_op(0, wt.cast(), page.cast(), 0, &mut blk64, eb);
-        *out_blk = blk64 as u32;
-        st
-    }
+    crate::guard::host_out(0u64, |blk, eb| unsafe {
+        sift_util_embed_stream_op(0, wt.cast(), page.cast(), 0, blk, eb)
+    })
+    .map(|blk| blk as u32)
 }
 
 #[inline]
@@ -190,13 +181,10 @@ pub unsafe extern "C" fn sift_wt_write_seghdr(
             pd_lower,
         );
 
-        let mut blk = 0u32;
-        let mut eb = SiftErrBuf::default();
-        let st = wt_write_page_impl(wt, page.0.as_mut_ptr(), &mut blk, &mut eb);
-        if !st.is_ok() {
-            sift_util_raise(ptr::null_mut(), st, &eb);
+        match wt_write_page_impl(wt, page.0.as_mut_ptr()) {
+            Ok(blk) => blk,
+            Err(e) => raise_sift_err(e),
         }
-        blk
     }
 }
 
@@ -217,16 +205,14 @@ pub unsafe extern "C" fn sift_sw_align(
         }
         let zeros = [0u8; SIFT_SIMD_ALIGN];
         let mut done = false;
-        let mut eb = SiftErrBuf::default();
         while !done {
             let pos = sw_tell(sw.cast_const());
             let used = (pos % (SIFT_PAGE_PAYLOAD as u64)) as usize;
             let (pad, is_done) =
                 stream_align_step(used, align, SIFT_PAGE_PAYLOAD, SIFT_PAGE_DATA_OFFSET);
             done = is_done;
-            let st = sw_write_try(sw, zeros.as_ptr().cast(), pad, &mut eb);
-            if !st.is_ok() {
-                sift_util_raise(ptr::null_mut(), st, &eb);
+            if let Err(e) = sw_write_try(sw, zeros.as_ptr(), pad) {
+                raise_sift_err(e);
             }
         }
     }
@@ -247,7 +233,7 @@ unsafe fn sw_write_file_inner(
             sift_pg_base::guard::call_host(|eb| {
                 sift_host_buffile_read_exact(file, buf.as_mut_ptr(), n, eb)
             })?;
-            sift_pg_base::guard::call_host(|eb| sw_write_try(sw, buf.as_ptr().cast(), n, eb))?;
+            sw_write_try(sw, buf.as_ptr().cast(), n)?;
             len -= n as u64;
         }
         Ok(())
@@ -283,7 +269,7 @@ unsafe fn sw_write_spool_inner(
         while len > 0 {
             let n = len.min(SPOOL_CHUNK as u64) as usize;
             spool_read_try(sp.cast(), buf.as_mut_ptr(), n)?;
-            sift_pg_base::guard::call_host(|eb| sw_write_try(sw, buf.as_ptr().cast(), n, eb))?;
+            sw_write_try(sw, buf.as_ptr().cast(), n)?;
             len -= n as u64;
         }
         sift_spool_close(sp.cast());
@@ -320,9 +306,7 @@ unsafe fn sw_write_spool32_inner(
             let k = left.min(wide.len() as u64) as usize;
             spool_read_try(sp.cast(), wide.as_mut_ptr().cast::<u8>(), k * 8)?;
             stream_narrow_u64_to_u32(&wide[..k], &mut narrow[..k]);
-            sift_pg_base::guard::call_host(|eb| {
-                sw_write_try(sw, narrow.as_ptr().cast(), k * 4, eb)
-            })?;
+            sw_write_try(sw, narrow.as_ptr().cast(), k * 4)?;
             left -= k as u64;
         }
         sift_spool_close(sp.cast());

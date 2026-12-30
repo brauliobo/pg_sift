@@ -119,7 +119,7 @@ fn shmem_try_locked(
 ) -> Result<*mut c_void, sift_host::SiftError> {
     let mut r = EntrySharedStruct::default();
     let mut eb = SiftErrBuf::default();
-    r.p0 = name.as_ptr().cast_mut().cast();
+    r.p0 = crate::ffi_ptr(name.as_ptr());
     r.u64s_0 = size as u64;
     let st = unsafe { r.call(&mut eb) };
     if st == SiftStatus::Ok {
@@ -231,7 +231,7 @@ pub(crate) unsafe fn dsm_host_dir_segment(
             dsm_detach(seg);
         }
         let mut r = EntryNamedSegment::default();
-        r.p0 = c"pg_sift_dsm_dir".as_ptr().cast_mut().cast();
+        r.p0 = crate::ffi_ptr(c"pg_sift_dsm_dir".as_ptr());
         r.u64s_0 = core::mem::size_of::<DsmDir>() as u64;
         r.try_call()?;
         if !made.is_null() {
@@ -292,7 +292,7 @@ pub(crate) unsafe fn dsm_host_map_entry(
     r.b0 = true;
     r.i32s_0 = 0;
     r.u32s_0 = handle;
-    r.p0 = e.name.as_ptr().cast_mut().cast();
+    r.p0 = crate::ffi_ptr(e.name.as_ptr());
     if let Err(err) = unsafe { r.try_call() } {
         let partial = unsafe { dsm_find_mapping(handle) };
         if !partial.is_null() {
@@ -528,7 +528,7 @@ pub(crate) unsafe fn dsm_host_run_attach_subxact(
         let mut r = EntrySubtransaction::default();
         r.p3 = msg_out.cast();
         r.p4 = hint_out.cast();
-        r.p6 = (dsm_attach_subxact_cb as *const ()).cast_mut().cast();
+        r.p6 = crate::ffi_ptr(dsm_attach_subxact_cb as *const ());
         r.p7 = (&raw mut ctx).cast();
         r.u64s_1 = msg_cap as u64;
         r.u64s_2 = hint_cap as u64;
@@ -557,8 +557,8 @@ pub(crate) unsafe fn dsm_host_raise_invariant(
 ) -> Result<(), sift_host::SiftError> {
     let mut r = EntryInitLock::default();
     r.i32s_0 = 2;
-    r.p0 = msg.cast_mut().cast();
-    r.p1 = name.cast_mut().cast();
+    r.p0 = crate::ffi_ptr(msg);
+    r.p1 = crate::ffi_ptr(name);
     unsafe { r.try_call() }
 }
 /* ---- Direct C-ABI exports moved from shm_dsmreg_pg.c ---- */
@@ -568,7 +568,7 @@ pub unsafe extern "C" fn sift_dsm_code_id() -> *const c_char {
 pub unsafe fn core_tranche_new(name: *const c_char) -> c_int {
     let mut r = EntryInitLock::default();
     r.i32s_0 = 3;
-    r.p0 = name.cast_mut().cast();
+    r.p0 = crate::ffi_ptr(name);
     unsafe { pg_global::call(|err| r.call(err)) };
     r.i32s_1
 }
@@ -576,7 +576,7 @@ pub unsafe fn core_tranche_register(tranche: c_int, name: *const c_char) {
     let mut r = EntryInitLock::default();
     r.i32s_0 = 4;
     r.i32s_1 = tranche;
-    r.p0 = name.cast_mut().cast();
+    r.p0 = crate::ffi_ptr(name);
     unsafe { pg_global::call(|err| r.call(err)) };
 }
 #[unsafe(no_mangle)]
@@ -590,14 +590,14 @@ pub unsafe extern "C" fn sift_tranche_shared(name: *const c_char) -> c_int {
             .as_ptr()
             .cast_mut()
             .cast();
-        r.p1 = name.cast_mut().cast();
+        r.p1 = crate::ffi_ptr(name);
         unsafe { pg_global::call(|err| r.call(err)) };
     }
     let key_c = std::ffi::CString::new(key).unwrap_or_default();
     unsafe {
         dsm_host_addin_lock(true);
         let mut r = EntrySharedStruct::default();
-        r.p0 = key_c.as_ptr().cast_mut().cast();
+        r.p0 = crate::ffi_ptr(key_c.as_ptr());
         r.u64s_0 = core::mem::size_of::<c_int>() as u64;
         pg_global::call(|err| r.call(err));
         let slot = r.p2.cast::<c_int>();

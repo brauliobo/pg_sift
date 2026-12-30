@@ -49,3 +49,8 @@ pub unsafe extern "C" fn sift_rs_cpu_rebind(cpu: *const SiftRsCpu) {
 }
 #[cfg(feature = "host-pg")]
 mod host_callbacks;
+
+#[inline]
+fn ffi_ptr<T, U>(ptr: *const T) -> *mut U {
+    ptr.cast::<U>().cast_mut()
+}

@@ -40,7 +40,7 @@ pub unsafe fn sift_catalog_absent() -> bool {
 fn cat_lookup_oid(kind: i32, name: &'static CStr) -> u32 {
     let mut r = EntryCatalog::default();
     r.i32s_0 = kind;
-    r.p0 = name.as_ptr().cast_mut().cast();
+    r.p0 = crate::ffi_ptr(name.as_ptr());
     unsafe { pg_global::call(|err| r.call(err)) };
     r.u32s_0
 }
@@ -49,8 +49,8 @@ fn cat_lookup_func(nsp: u32, name: &'static CStr, args: &[u32]) -> u32 {
     r.i32s_0 = 4;
     r.u32s_0 = nsp;
     r.i32s_1 = args.len() as i32;
-    r.p0 = name.as_ptr().cast_mut().cast();
-    r.p1 = args.as_ptr().cast_mut().cast();
+    r.p0 = crate::ffi_ptr(name.as_ptr());
+    r.p1 = crate::ffi_ptr(args.as_ptr());
     unsafe { pg_global::call(|err| r.call(err)) };
     r.u32s_1
 }
@@ -259,7 +259,7 @@ unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {
         let mk_text = |s: &CStr| -> u64 {
             let mut r = EntryResultSet::default();
             r.i32s_0 = 2;
-            r.p0 = s.as_ptr().cast_mut().cast();
+            r.p0 = crate::ffi_ptr(s.as_ptr());
             pg_global::call(|err| r.call(err));
             r.u64s_0
         };
@@ -323,7 +323,7 @@ unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {
 pub unsafe extern "C" fn sift_catalog_write_guard(what: *const c_char) {
     if !unsafe { sift_catalog_write_ok() } {
         let mut r = EntryVacuumError::default();
-        r.p0 = what.cast_mut().cast();
+        r.p0 = crate::ffi_ptr(what);
         unsafe { pg_global::call(|err| r.call(err)) };
     }
 }
@@ -362,8 +362,8 @@ pub unsafe extern "C" fn sift_depend(
     unsafe {
         sift_catalog_write_guard(c"a dependency".as_ptr());
         let mut r = EntryRecordDependency::default();
-        r.p0 = dependent.cast_mut().cast();
-        r.p1 = referenced.cast_mut().cast();
+        r.p0 = crate::ffi_ptr(dependent);
+        r.p1 = crate::ffi_ptr(referenced);
         r.i32s_0 = dep_type;
         pg_global::call(|err| r.call(err));
     }
@@ -377,7 +377,7 @@ pub unsafe extern "C" fn sift_depend_expr(
     unsafe {
         sift_catalog_write_guard(c"a dependency".as_ptr());
         let mut r = EntryExpressionDependency::default();
-        r.p0 = dependent.cast_mut().cast();
+        r.p0 = crate::ffi_ptr(dependent);
         r.p1 = expr.cast();
         r.p2 = rtable.cast();
         r.i32s_0 = dep_type;
@@ -427,7 +427,7 @@ pub unsafe extern "C" fn sift_drop_object(object: *const CObjectAddress) {
             && sift_am_oid_is_derived(get_rel_relam(obj.object_id));
         sift_catalog_write_guard(c"a drop".as_ptr());
         let mut r = EntryDeleteObject::default();
-        r.p0 = object.cast_mut().cast();
+        r.p0 = crate::ffi_ptr(object);
         r.b0 = derived;
         pg_global::call(|err| r.call(err));
     }
@@ -464,7 +464,7 @@ pub unsafe extern "C" fn sift_create_matview(
     unsafe {
         sift_catalog_write_guard(c"a relation".as_ptr());
         let mut r = EntryCreateHeap::default();
-        r.p0 = name.cast_mut().cast();
+        r.p0 = crate::ffi_ptr(name);
         r.p1 = tupdesc.cast();
         r.u32s_0 = namespace_id;
         r.u32s_1 = owner_id;
@@ -538,7 +538,7 @@ pub(crate) unsafe fn pg_snap_read(
     out: &mut crate::root::vis_snapkey::PgSnapFields,
 ) {
     let mut r = EntrySnapshot::default();
-    r.p0 = snap.cast_mut().cast();
+    r.p0 = crate::ffi_ptr(snap);
     let _ = unsafe { r.try_call() };
     out.mvcc = r.b0;
     out.suboverflowed = r.b1;
@@ -605,7 +605,7 @@ pub(crate) unsafe fn tz_local_offset(tz: *const u8, local: i64) -> i64 {
             &mut tm.tm_mon,
             &mut tm.tm_mday,
         );
-        -(DetermineTimeZoneOffset(&mut tm, tz.cast_mut().cast()) as i64) * USECS_PER_SEC
+        -(DetermineTimeZoneOffset(&mut tm, crate::ffi_ptr(tz)) as i64) * USECS_PER_SEC
     }
 }
 pub unsafe fn cache_create_context(name: *const c_char) -> *mut HostMemCtx {
@@ -626,7 +626,7 @@ pub(crate) unsafe fn hash_create(
 ) -> *mut u8 {
     let mut r = EntryHash::default();
     r.i32s_0 = 0;
-    r.p0 = name.cast_mut().cast();
+    r.p0 = crate::ffi_ptr(name);
     r.p1 = hcxt.cast();
     r.u64s_0 = nelem as u64;
     r.u64s_1 = keysize as u64;
@@ -644,7 +644,7 @@ pub(crate) unsafe fn hash_search(
     r.i32s_0 = 1;
     r.i32s_1 = action;
     r.p0 = htab.cast();
-    r.p1 = key.cast_mut().cast();
+    r.p1 = crate::ffi_ptr(key);
     r.p3 = found.cast();
     let _ = unsafe { r.try_call() };
     r.p2.cast()
@@ -735,7 +735,7 @@ pub(super) fn define_reloptions() {
             1,
             LOCK_ACCESS_EXCL,
         );
-        relopt_str(k, c"stemmer", c"Stemmer: none, en (Snowball English) or the name of a text search configuration (german, simple, ...; psql \\dF lists them)", (sift_analyze_validate_stemmer as *const ()).cast_mut().cast(), LOCK_ACCESS_EXCL);
+        relopt_str(k, c"stemmer", c"Stemmer: none, en (Snowball English) or the name of a text search configuration (german, simple, ...; psql \\dF lists them)", crate::ffi_ptr(sift_analyze_validate_stemmer as *const ()), LOCK_ACCESS_EXCL);
         relopt_bool(k, c"case_folding", c"Fold case", true, LOCK_ACCESS_EXCL);
         relopt_bool(
             k,
@@ -774,7 +774,7 @@ pub(super) fn define_reloptions() {
             LOCK_ACCESS_EXCL,
         );
         relopt_bool(k, c"positions", c"Store word positions, so phrase queries are decided by the index instead of rechecked in the heap (REINDEX to apply)", true, LOCK_ACCESS_EXCL);
-        relopt_str(k, c"fields", c"Names of the first sections of the indexed text (split at chr(29)) that queries can search apart: lowercase names separated by commas, as in 'title,body'", (crate::bm25::analyze_api::sift_analyze_validate_fields as *const ()).cast_mut().cast(), LOCK_ACCESS_EXCL);
+        relopt_str(k, c"fields", c"Names of the first sections of the indexed text (split at chr(29)) that queries can search apart: lowercase names separated by commas, as in 'title,body'", crate::ffi_ptr(crate::bm25::analyze_api::sift_analyze_validate_fields as *const ()), LOCK_ACCESS_EXCL);
         relopt_int(k, c"prefix_index", c"Index the first 1..n characters of every word, so prefix queries of up to n characters need no expansion (0 = off, REINDEX to apply)", 0, 0, 15, LOCK_ACCESS_EXCL);
         pg_global::call(|err| {
             crate::crt::entry::sift_register_relopt_enum(k, c"analyzer".as_ptr(), c"Analyzer: text, or keyword to index each whole value as one term (facets, REINDEX to apply)".as_ptr(), ANALYZER_NAMES.as_ptr().cast_mut(), c"Valid values are \"text\" and \"keyword\".".as_ptr(), LOCK_ACCESS_EXCL, err)

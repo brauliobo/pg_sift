@@ -132,7 +132,7 @@ fn mk_range_call(
         u64::from(range),
         lo.cast(),
         hi.cast(),
-        flags.as_ptr().cast_mut().cast(),
+        crate::ffi_ptr(flags.as_ptr()),
     )
     .map(|out| out[0])
     .map(|p| p.cast())
@@ -526,7 +526,7 @@ pub(crate) fn handle_td_ext(
                     fact.cast(),
                     relid,
                     in_u64[0],
-                    want.as_ptr().cast_mut().cast(),
+                    crate::ffi_ptr(want.as_ptr()),
                 )?;
             }
             222 => {

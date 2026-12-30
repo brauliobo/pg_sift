@@ -463,7 +463,7 @@ pub(crate) fn handle_seed_ext(
                     if join_host::ext::series_seed(
                         a.cast(),
                         sh.elem.cast(),
-                        sh.series.cast_mut().cast(),
+                        crate::ffi_ptr(sh.series),
                         u64::from(sh.elem_left),
                     )? == 0
                     {
@@ -474,7 +474,7 @@ pub(crate) fn handle_seed_ext(
                     if join_host::ext::unnest_seed(
                         a.cast(),
                         sh.elem.cast(),
-                        (&raw const sh.rte).cast_mut().cast(),
+                        crate::ffi_ptr(&raw const sh.rte),
                         u64::from(sh.elem_left),
                     )? == 0
                     {
@@ -484,7 +484,7 @@ pub(crate) fn handle_seed_ext(
                     if allow_tests {
                         join_host::ext::tail::unnest_tests_beside(
                             a.cast(),
-                            (&raw const sh.rte).cast_mut().cast(),
+                            crate::ffi_ptr(&raw const sh.rte),
                             p_u64(p0[2]),
                             extra.cast(),
                             sh.splits.cast(),
@@ -895,7 +895,7 @@ pub(crate) fn handle_seed_ext(
                 let dim = &(&*pc_u64::<CSiftAggJoinShape>(b)).dim[c as usize];
                 out[0] = u64::from(sift_pg_agg_plan::plan::join::plan::unique_on_keys(
                     a.cast(),
-                    ptr::from_ref(dim).cast_mut().cast(),
+                    crate::ffi_ptr(ptr::from_ref(dim)),
                 )?);
             }
             212 => out[0] = join_host::ext::budgets(c as u64)?[2],

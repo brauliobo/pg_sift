@@ -609,7 +609,7 @@ pub unsafe fn sift_rs_col_shred_index_paths(
     natts_out: *mut c_int,
 ) -> *const c_char {
     unsafe {
-        let paths = sift_col_options_paths(index.cast_mut().cast());
+        let paths = sift_col_options_paths(crate::ffi_ptr(index));
         if paths.is_null() {
             return ptr::null();
         }

@@ -74,9 +74,9 @@ generic_reads! {
     relation_persistence(p0: *const T) -> u64 => u64::from(sys::pg_pg_class_persistence(sys::pg_relation_class(p0.cast())));
     relation_get_relation_name(p0: *const T) -> *const c_char => sys::pg_relation_class(p0.cast()).byte_add(sys::pg_layout().class_name).cast();
     relation_access_method(p0: *const T) -> u64 => u64::from(sys::pg_pg_class_am(sys::pg_relation_class(p0.cast())));
-    unlock_page(p0: *const T, p1: i32) -> u64 => { externs::UnlockPage(p0.cast_mut().cast(), SIFT_MAINT_LOCK_BLKNO, p1 as c_int); 1 };
+    unlock_page(p0: *const T, p1: i32) -> u64 => { externs::UnlockPage(crate::ffi_ptr(p0), SIFT_MAINT_LOCK_BLKNO, p1 as c_int); 1 };
     sqlerrcode(p0: *const T) -> (u32, *const c_char, *const c_char) => { let e = &*p0.cast::<CErrorDataHead>(); (e.sqlerrcode as u32, e.message.cast_const(), e.detail.cast_const()) };
-    isnull(p0: *const T) -> u64 => { sys::pg_set_fcinfo_isnull(p0.cast_mut().cast(), true); 1 };
+    isnull(p0: *const T) -> u64 => { sys::pg_set_fcinfo_isnull(crate::ffi_ptr(p0), true); 1 };
     tranche_new(p0: *const T) -> u64 => externs::sift_pg_tranche_new(p0.cast()) as i64 as u64;
     tranche_register(p0: i32, p1: *const T) -> u64 => { externs::sift_pg_tranche_register(p0 as c_int, p1.cast()); 1 };
 }

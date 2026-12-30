@@ -6,7 +6,9 @@ use crate::crt::host::{
 };
 use crate::shm::combiner::{CCombArena, CCombHdr, CCombOps, CCombQueueView, sift_rs_comb_submit};
 use crate::shm::dhash::{CDHashCtrlView, CDHashLocal, CDHashShardView};
-use crate::shm::lease::{CLeaseSlotView, sift_rs_lease_grow_commit, sift_rs_lease_take_step};
+use crate::shm::lease::{
+    CLeaseSlotView, LeaseStep, sift_rs_lease_grow_commit, sift_rs_lease_take_step,
+};
 use crate::shm::manifest_epoch::{
     CBackendReaderView, CStructEpochStats, sift_rs_struct_epoch_advance,
     sift_rs_struct_epoch_clear, sift_rs_struct_epoch_enter, sift_rs_struct_epoch_floor,
@@ -358,7 +360,7 @@ pub unsafe extern "C" fn sift_shm_dhash_attach(
 ) -> bool {
     let loc: *mut u8 = loc.cast();
     let ctrl: *mut u8 = ctrl.cast();
-    let pair = [ctrl, ctx_name.cast_mut().cast()];
+    let pair = [ctrl, crate::ffi_ptr(ctx_name)];
     unsafe { queries::shm_dhash_attach(loc, pair.as_ptr().cast(), i64::from(create)) != 0 }
 }
 #[inline]
@@ -380,7 +382,7 @@ pub(crate) unsafe fn sift_shm_host_comb_apply_try(
         crate::crt::host::pg::sift_crt_pg_apply_batch(
             (apply as *mut u8).cast(),
             ctx.cast(),
-            batch.cast_mut().cast(),
+            crate::ffi_ptr(batch),
             u64::from(nb),
             saved_err,
         )
@@ -486,41 +488,36 @@ pub unsafe extern "C" fn sift_lease_take(
         };
         let mut spins = 0u32;
         loop {
-            let mut first = 0u64;
-            let mut g = 0u64;
-            let mut seq = 0u64;
-            let mut slot = ptr::null_mut();
-            let rc =
-                sift_rs_lease_take_step(kind, loc, n, min, &mut first, &mut g, &mut slot, &mut seq);
-            if rc == 0 {
-                *got = g;
-                return first;
-            }
-            let try_grow = |p2: *mut u8, want: u64, mode: i64, g: &mut u64| -> u64 {
-                pg_global::result_out(0u64, |out| {
-                    let (first, u1) = actions::shm_lease_grow_try(
+            let grow_range = |slot, want, mode| {
+                pg_global::result_out((0, 0), |out| {
+                    *out = actions::shm_lease_grow_try(
                         (grow as *mut u8).cast(),
                         arg.cast(),
-                        p2,
+                        slot,
                         want,
                         mode,
                     )?;
-                    *out = first;
-                    *g = u1;
                     Ok(())
                 })
             };
-            if rc == 1 {
-                let out_first = try_grow(ptr::null_mut(), n, 0, &mut g);
-                *got = g;
-                return out_first;
-            }
-            if rc == 3 {
-                let out_first = try_grow(slot.cast(), chunk.max(n), 1, &mut g);
-                if sift_rs_lease_grow_commit(kind, slot, min, out_first, g) {
-                    *got = g;
-                    return out_first;
+            match sift_rs_lease_take_step(kind, loc, n, min) {
+                LeaseStep::Taken(first, count) => {
+                    *got = count;
+                    return first;
                 }
+                LeaseStep::Direct => {
+                    let (first, count) = grow_range(ptr::null_mut(), n, 0);
+                    *got = count;
+                    return first;
+                }
+                LeaseStep::Grow(slot) => {
+                    let (first, count) = grow_range(slot, chunk.max(n), 1);
+                    if sift_rs_lease_grow_commit(kind, slot, min, first, count) {
+                        *got = count;
+                        return first;
+                    }
+                }
+                LeaseStep::Retry => {}
             }
             sift_shm_host_backoff_no_cfi(&mut spins);
             pg_global::result(|| pg::sift_crt_pg_check_interrupts());

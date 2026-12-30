@@ -7,8 +7,8 @@ use crate::crt::host::pg_syms::{
     CErrorDataHead, CSiftCheck, CSiftOwnerSql, FreeErrorData, INT8ARRAYOID, MemoryContextDelete,
     SIFT_CHECK_WHOLE, SPI_OK_SELECT, sift_catalog, sift_pg_tranche_new, sift_pg_tranche_register,
 };
+use crate::crt::host::shm;
 use crate::crt::host::{ERRCODE_NULL_NOT_ALLOWED, pg_err};
-use crate::crt::host::{runtime, shm};
 use crate::crt::{manifest_combiner, small};
 use crate::csys::shm_dsmreg::sift_rs_dsm_try;
 use crate::shm::combiner;
@@ -53,19 +53,7 @@ unsafe extern "C" fn mc_apply_batch(
     batch: *const *mut combiner::CCombHdr,
     n: u32,
 ) {
-    unsafe {
-        #[repr(C)]
-        struct CAdapter {
-            publish: unsafe extern "C" fn(*mut c_void, *const *const c_void, u32) -> u64,
-            ctx: *mut c_void,
-        }
-        let ad = &*ctx.cast::<CAdapter>();
-        let mut deltas =
-            std::vec![ptr::null::<manifest_combiner::CManifestEntryDelta>(); n as usize];
-        runtime::sift_crt_mc_extract_deltas(batch, n, deltas.as_mut_ptr());
-        let ver = (ad.publish)(ad.ctx, deltas.as_ptr().cast(), n);
-        runtime::sift_crt_mc_finish_batch(batch, n, ver);
-    }
+    unsafe { manifest_combiner::publish_batch(ctx.cast(), batch, n) }
 }
 pub(crate) unsafe fn fsm_reuse_log(
     a_p0: *mut u8,
@@ -92,7 +80,7 @@ pub(crate) unsafe fn fsm_reuse_log(
             *dst = ext.start;
         }
         let wa_u0: u64 = (mem::offset_of!(CSiftXlStructReuse, blocks) + n * 4) as u64;
-        pg::sift_crt_pg_record_reuse(a_p0.cast(), (&raw const rec).cast_mut().cast(), wa_u0)
+        pg::sift_crt_pg_record_reuse(a_p0.cast(), crate::ffi_ptr(&raw const rec), wa_u0)
     }
 }
 pub(crate) unsafe fn fsm_reuse_redo(a_p0: *mut u8) -> Result<(), SiftError> {
@@ -112,10 +100,7 @@ pub(crate) unsafe fn fsm_reuse_redo(a_p0: *mut u8) -> Result<(), SiftError> {
         sift_pg_base::guard::copy_opt(ra_p1.cast::<u8>(), (&raw mut rec).cast::<u8>(), len);
         let count = (len - header) / 4;
         for &blk in &rec.blocks[..count] {
-            pg::sift_crt_pg_replay_reuse(
-                (&raw const rec.locator).cast_mut().cast(),
-                u64::from(blk),
-            )?;
+            pg::sift_crt_pg_replay_reuse(crate::ffi_ptr(&raw const rec.locator), u64::from(blk))?;
         }
         Ok(())
     }
@@ -171,36 +156,26 @@ pub(crate) unsafe fn scope_refresh_owner(a_p0: *mut u8) -> Result<(), SiftError>
             out: ptr::null_mut(),
         };
         let prev = small::sift_rs_r3_follow_set_refreshing(true);
-        let res =
-            pg::sift_crt_pg_owner_sql((&raw const q).cast_mut().cast(), u64::from(verified_oid));
+        let res = pg::sift_crt_pg_owner_sql(crate::ffi_ptr(&raw const q), u64::from(verified_oid));
         let _ = small::sift_rs_r3_follow_set_refreshing(prev);
         res
     }
 }
 pub(crate) unsafe fn mc_submit(
-    a_p0: *mut u8,
-    a_p1: *mut u8,
-    a_p2: *mut u8,
-    a_p3: *mut u8,
-    a_u0: u64,
+    arena: *const combiner::CCombArena,
+    queue: *mut u8,
+    adapter: *mut manifest_combiner::CMcAdapter,
+    req: *mut combiner::CCombHdr,
+    used: usize,
 ) {
-    unsafe {
-        let ops = combiner::CCombOps {
-            same_group: mc_same_group,
-            apply: mc_apply_batch,
-            max_batch: 64,
-            gather_spins: 0,
-            apply_unlocked: false,
-        };
-        shm::sift_comb_submit(
-            a_p0.cast(),
-            a_p1.cast(),
-            &ops,
-            a_p2.cast(),
-            a_p3.cast(),
-            a_u0 as usize,
-        );
-    }
+    let ops = combiner::CCombOps {
+        same_group: mc_same_group,
+        apply: mc_apply_batch,
+        max_batch: manifest_combiner::SIFT_MC_MAX_BATCH as u32,
+        gather_spins: 0,
+        apply_unlocked: false,
+    };
+    unsafe { shm::sift_comb_submit(arena, queue.cast(), &ops, adapter.cast(), req, used) };
 }
 pub(crate) fn part_stripes() -> Result<*mut u8, SiftError> {
     unsafe {

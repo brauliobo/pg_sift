@@ -63,15 +63,15 @@ pub(super) fn legacy_dirty_bit_rs(l: &CSiftLiveBridge, sbidx: u32) -> CtResult<(
         Ok(())
     }
 }
-pub(super) fn run_live_repair(fc: *mut c_void) -> CtResult<()> {
+pub(super) fn run_live_repair(fc: *mut sift_abi::HostCallInfo) -> CtResult<()> {
     unsafe {
-        let idx = open_index(fc_oid(fc.cast(), 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
-        let nsb = fc_i32(fc.cast(), 1)? as u32;
-        let (sb_raw, nsbs) = fc_array_raw(fc.cast(), 2)?;
+        let idx = open_index(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
+        let nsb = fc_i32(fc, 1)? as u32;
+        let (sb_raw, nsbs) = fc_array_raw(fc, 2)?;
         let sbs: Vec<u32> = (0..nsbs)
             .map(|i| sb_raw.cast::<i32>().add(i).read_unaligned() as u32)
             .collect();
-        srf_init(fc.cast())?;
+        srf_init(fc)?;
         maint_lock(idx.cast(), true)?;
         let mut l = CSiftLiveBridge {
             index: idx.cast(),
@@ -135,7 +135,7 @@ pub(super) fn run_live_repair(fc: *mut c_void) -> CtResult<()> {
                 dr as u64,
             ];
             let n = [false, false, false, false, false, false, dr < 0];
-            srf_put(fc.cast(), &v, &n)
+            srf_put(fc, &v, &n)
         };
         let lp = ptr::from_ref(&l).cast();
         let mut aud = CSiftLiveAudit::default();

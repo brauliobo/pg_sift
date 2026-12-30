@@ -212,7 +212,7 @@ pub unsafe extern "C" fn sift_maint_worker_reserve(
     tier: u32,
 ) -> CMaintTicket {
     unsafe {
-        let now = (*host).now.map_or(0, |f| f());
+        let now = CMaintHost::now(host);
         let v = fetch_full_view(m);
         let cap = effective_max_of(m, &v, &*(host));
         sift_maint_begin(m);
@@ -259,7 +259,7 @@ pub(crate) unsafe fn sift_maint_kick_but(
     skip: u32,
 ) -> u32 {
     unsafe {
-        let now = (*host).now.map_or(0, |f| f());
+        let now = CMaintHost::now(host);
         let mut defer = CMaintDeferDbs {
             skip,
             ..CMaintDeferDbs::default()
@@ -272,7 +272,7 @@ pub(crate) unsafe fn sift_maint_kick_but(
             ..CMaintTicket::default()
         };
         let mut j = -1i32;
-        let self_pid = (*host).self_pid.map_or(0, |f| f());
+        let self_pid = CMaintHost::self_pid(host);
         let mut wake = [0i32; MAX_WORKERS];
         let mut nwake = 0usize;
         if sift_maint_worker_starts_blocked(m) {
@@ -507,7 +507,7 @@ unsafe fn kick_deferred(
     kick: u32,
 ) -> u32 {
     unsafe {
-        let now = (*host).now.map_or(0, |f| f());
+        let now = CMaintHost::now(host);
         let defer = CMaintDeferDbs {
             skip,
             ready_by: i64::MAX,

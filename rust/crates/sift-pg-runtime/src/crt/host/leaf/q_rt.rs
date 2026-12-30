@@ -476,7 +476,7 @@ pub(crate) fn wrk_slots() -> *mut u8 {
             c"sift_workers_2".as_ptr(),
             SIFT_MAINT_MAX_WORKERS * 8,
             worker_slots_init,
-            (&raw const WORKER_SLOTS_FALLBACK).cast_mut().cast(),
+            crate::ffi_ptr(&raw const WORKER_SLOTS_FALLBACK),
         )
     }
 }
@@ -487,7 +487,7 @@ pub(crate) fn wrk_refused() -> *mut u8 {
             c"sift_refused_2".as_ptr(),
             SIFT_NJOBS * 8,
             worker_refused_init,
-            (&raw const WORKER_REFUSED_FALLBACK).cast_mut().cast(),
+            crate::ffi_ptr(&raw const WORKER_REFUSED_FALLBACK),
         )
     }
 }

@@ -66,9 +66,10 @@ pub(crate) unsafe fn sift_rs_r3_limits_parse(
     err_hint_cap: usize,
 ) -> bool {
     unsafe {
-        for i in 0..count {
-            *ov.add(i) = -1;
-        }
+        let rows = sift_pg_base::guard::opt_slice(rows, count);
+        let defaults = sift_pg_base::guard::opt_slice(defaults, count);
+        let ov = sift_pg_base::guard::opt_slice_mut(ov, count);
+        ov.fill(-1);
         let set_fail = |msg: &str, hint: Option<&str>| {
             if !err_msg.is_null() && err_msg_cap > 0 {
                 copy_cstr(
@@ -108,21 +109,14 @@ pub(crate) unsafe fn sift_rs_r3_limits_parse(
                 );
             }
             let key = raw_k.trim_end_matches(' ');
-            let mut found = None;
-            for i in 0..count {
-                let id = cstr_or_empty((*rows.add(i)).id);
-                if id == key {
-                    found = Some(i);
-                    break;
-                }
-            }
+            let found = rows.iter().position(|row| cstr_or_empty(row.id) == key);
             let Some(idx) = found else {
                 return set_fail(
                     &format!("unknown limit \"{key}\" in sift.test_limits"),
                     Some("The ids are the first column of SIFT_LIMITS in src/core/limits.h."),
                 );
             };
-            let (hooked, def) = ((*rows.add(idx)).hooked, *defaults.add(idx));
+            let (hooked, def) = (rows[idx].hooked, defaults[idx]);
             if !hooked {
                 return set_fail(
                     &format!(
@@ -151,7 +145,7 @@ pub(crate) unsafe fn sift_rs_r3_limits_parse(
             if v == 0 && MUST_BE_POSITIVE.contains(&key) {
                 return set_fail(&format!("limit \"{key}\" must be positive"), None);
             }
-            *ov.add(idx) = v;
+            ov[idx] = v;
         }
         true
     }
@@ -162,10 +156,12 @@ pub(crate) unsafe fn sift_rs_r3_limits_assign(
     eff: *mut i64,
     count: usize,
 ) {
-    for i in 0..count {
-        unsafe {
-            let v = *ov.add(i);
-            *eff.add(i) = if v >= 0 { v } else { *defaults.add(i) };
+    unsafe {
+        let overrides = sift_pg_base::guard::opt_slice(ov, count);
+        let defaults = sift_pg_base::guard::opt_slice(defaults, count);
+        let effective = sift_pg_base::guard::opt_slice_mut(eff, count);
+        for ((slot, &v), &default) in effective.iter_mut().zip(overrides).zip(defaults) {
+            *slot = if v >= 0 { v } else { default };
         }
     }
 }

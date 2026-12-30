@@ -335,7 +335,7 @@ pub(super) unsafe fn dir_read_raw(index: *mut HostRel) -> DirReadOut {
         let meta = (*snap).meta.as_ptr().cast::<CMetaPageHead>();
         DirReadOut {
             snap,
-            segs: (*snap).segs_ptr().cast_mut().cast(),
+            segs: crate::ffi_ptr((*snap).segs_ptr()),
             nsegs: (*snap).nsegs,
             cap: sift_pg_f1::store::store::sift_dir_cap(meta.cast()),
             flags: (*meta).flags,

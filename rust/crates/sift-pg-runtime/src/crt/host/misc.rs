@@ -218,12 +218,12 @@ pub(crate) unsafe fn sift_crt_explain_print_refusals(
                     pg::sift_crt_pg_explain_text(es, c"Sift Refusal".as_ptr(), line.as_ptr())?;
                 }
             } else {
-                let grp_name = c"Sift Refusals".as_ptr().cast_mut().cast();
+                let grp_name = crate::ffi_ptr(c"Sift Refusals".as_ptr());
                 pg::sift_crt_pg_open_group(es, grp_name, grp_name, 0)?;
                 for note in notes {
                     pg::sift_crt_pg_open_group(
                         es,
-                        c"Sift Refusal".as_ptr().cast_mut().cast(),
+                        crate::ffi_ptr(c"Sift Refusal".as_ptr()),
                         ptr::null_mut(),
                         1,
                     )?;
@@ -279,15 +279,15 @@ pub(crate) unsafe fn sift_crt_explain_print_refusals(
                     }
                     pg::sift_crt_pg_close_group(
                         es,
-                        c"Sift Refusal".as_ptr().cast_mut().cast(),
+                        crate::ffi_ptr(c"Sift Refusal".as_ptr()),
                         ptr::null_mut(),
                         1,
                     )?;
                 }
                 pg::sift_crt_pg_close_group(
                     es,
-                    c"Sift Refusals".as_ptr().cast_mut().cast(),
-                    c"Sift Refusals".as_ptr().cast_mut().cast(),
+                    crate::ffi_ptr(c"Sift Refusals".as_ptr()),
+                    crate::ffi_ptr(c"Sift Refusals".as_ptr()),
                     0,
                 )?;
             }
@@ -380,7 +380,7 @@ pub unsafe extern "C" fn sift_depend_scan_end(s: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_owner_sql(rel: u32, q: *const c_void) {
     unsafe {
-        pg_global::result(|| pg::sift_crt_pg_owner_sql(q.cast_mut().cast(), u64::from(rel)));
+        pg_global::result(|| pg::sift_crt_pg_owner_sql(crate::ffi_ptr(q), u64::from(rel)));
     }
 }
 pub(crate) unsafe fn sift_crt_scope_refresh_as_owner(

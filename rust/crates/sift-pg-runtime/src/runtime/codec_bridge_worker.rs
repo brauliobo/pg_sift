@@ -33,11 +33,12 @@ pub unsafe extern "C" fn sift_cc_open_rows_a(
             return false;
         }
         let c = raw.cast::<CSiftCc>();
-        (*c).arena_owned = true;
-        (*c).is_lazy = true;
-        (*c).lazy_blob = blob;
-        (*c).lazy_len = len;
-        (*c).lazy_nrows = nrows;
+        let chunk = &mut *c;
+        chunk.arena_owned = true;
+        chunk.is_lazy = true;
+        chunk.lazy_blob = blob;
+        chunk.lazy_len = len;
+        chunk.lazy_nrows = nrows;
         let mut rs = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
         let st = sift_rs_cc_open(blob, len, verify, true, nrows, &mut rs, &mut eb);
@@ -56,11 +57,7 @@ pub unsafe extern "C" fn sift_cc_decode_a(
     c: *const sift_abi::handles::SiftCc,
     dst: *mut i64,
 ) -> bool {
-    unsafe {
-        cc_call_a(a, err, c.cast(), |rs, eb| {
-            crate::guard::run_ffi(eb, || sift_rs_cc_decode(rs, dst))
-        })
-    }
+    unsafe { cc_call_a(a, err, c.cast(), |rs| sift_rs_cc_decode(rs, dst)) }
 }
 pub unsafe extern "C" fn sift_cc_decode_head_a(
     a: *mut CShmArena,
@@ -69,11 +66,7 @@ pub unsafe extern "C" fn sift_cc_decode_head_a(
     w: u32,
     dst: *mut i64,
 ) -> bool {
-    unsafe {
-        cc_call_a(a, err, c.cast(), |rs, eb| {
-            crate::guard::run_ffi(eb, || sift_rs_cc_decode_head(rs, w, dst))
-        })
-    }
+    unsafe { cc_call_a(a, err, c.cast(), |rs| sift_rs_cc_decode_head(rs, w, dst)) }
 }
 pub unsafe extern "C" fn sift_cc_decode_u32_a(
     a: *mut CShmArena,
@@ -81,11 +74,7 @@ pub unsafe extern "C" fn sift_cc_decode_u32_a(
     c: *const sift_abi::handles::SiftCc,
     dst: *mut u32,
 ) -> bool {
-    unsafe {
-        cc_call_a(a, err, c.cast(), |rs, eb| {
-            crate::guard::run_ffi(eb, || sift_rs_cc_decode_u32(rs, dst))
-        })
-    }
+    unsafe { cc_call_a(a, err, c.cast(), |rs| sift_rs_cc_decode_u32(rs, dst)) }
 }
 pub unsafe extern "C" fn sift_cc_decode_f8_a(
     a: *mut CShmArena,
@@ -93,11 +82,7 @@ pub unsafe extern "C" fn sift_cc_decode_f8_a(
     c: *const sift_abi::handles::SiftCc,
     dst: *mut f64,
 ) -> bool {
-    unsafe {
-        cc_call_a(a, err, c.cast(), |rs, eb| {
-            crate::guard::run_ffi(eb, || sift_rs_cc_decode_f8(rs, dst))
-        })
-    }
+    unsafe { cc_call_a(a, err, c.cast(), |rs| sift_rs_cc_decode_f8(rs, dst)) }
 }
 pub unsafe extern "C" fn sift_cc_decode_sel_a(
     a: *mut CShmArena,
@@ -108,8 +93,8 @@ pub unsafe extern "C" fn sift_cc_decode_sel_a(
     dst: *mut i64,
 ) -> bool {
     unsafe {
-        cc_call_a(a, err, c.cast(), |rs, eb| {
-            crate::guard::run_ffi(eb, || sift_rs_cc_decode_sel(rs, idx, m, dst))
+        cc_call_a(a, err, c.cast(), |rs| {
+            sift_rs_cc_decode_sel(rs, idx, m, dst)
         })
     }
 }
@@ -120,7 +105,11 @@ pub unsafe extern "C" fn sift_cc_get_a(
     row: u32,
     key: *mut i64,
 ) -> bool {
-    unsafe { cc_call_a(a, err, c.cast(), |rs, eb| sift_rs_cc_get(rs, row, key, eb)) }
+    unsafe {
+        cc_call_a(a, err, c.cast(), |rs| {
+            crate::guard::call_host(|eb| sift_rs_cc_get(rs, row, key, eb))
+        })
+    }
 }
 pub unsafe extern "C" fn sift_cc_decode_off32_a(
     a: *mut CShmArena,
@@ -130,8 +119,8 @@ pub unsafe extern "C" fn sift_cc_decode_off32_a(
     fits: *mut bool,
 ) -> bool {
     unsafe {
-        cc_call_a(a, err, c.cast(), |rs, eb| {
-            crate::guard::run_ffi(eb, || sift_rs_cc_decode_off32(rs, dst, fits))
+        cc_call_a(a, err, c.cast(), |rs| {
+            sift_rs_cc_decode_off32(rs, dst, fits)
         })
     }
 }
@@ -144,8 +133,8 @@ pub unsafe extern "C" fn sift_cc_filter_a(
     bits: *mut u64,
 ) -> bool {
     unsafe {
-        cc_call_a(a, err, c.cast(), |rs, eb| {
-            crate::guard::run_ffi(eb, || sift_rs_cc_filter_live(rs, lo, hi, ptr::null(), bits))
+        cc_call_a(a, err, c.cast(), |rs| {
+            sift_rs_cc_filter_live(rs, lo, hi, ptr::null(), bits)
         })
     }
 }
@@ -158,10 +147,8 @@ pub unsafe extern "C" fn sift_cc_filter_member_a(
     bits: *mut u64,
 ) -> bool {
     unsafe {
-        cc_call_a(a, err, c.cast(), |rs, eb| {
-            crate::guard::run_ffi(eb, || {
-                sift_rs_cc_filter_member_live(rs, member, nmember, ptr::null(), bits)
-            })
+        cc_call_a(a, err, c.cast(), |rs| {
+            sift_rs_cc_filter_member_live(rs, member, nmember, ptr::null(), bits)
         })
     }
 }
@@ -175,8 +162,8 @@ pub unsafe extern "C" fn sift_cc_sum_a(
 ) -> bool {
     unsafe {
         let (mut s, mut cnt) = (0i64, 0u64);
-        let ok = cc_call_a(a, err, c.cast(), |rs, eb| {
-            crate::guard::run_ffi(eb, || sift_rs_cc_sum(rs, bits, &mut s, &mut cnt))
+        let ok = cc_call_a(a, err, c.cast(), |rs| {
+            sift_rs_cc_sum(rs, bits, &mut s, &mut cnt)
         });
         if ok {
             sift_pg_base::guard::write_opt(sum, s);

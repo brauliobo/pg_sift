@@ -231,14 +231,14 @@ pub(super) fn tomb_pjdir_head(rel: *mut sift_abi::HostRel) -> CtResult<u32> {
         Ok(dh)
     }
 }
-pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
+pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Option<u64>> {
     match id {
         14 => {
-            let idx = open_index(fc_oid(fc.cast(), 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
-            let nb = fc_i64(fc.cast(), 1)?;
-            let seed = fc_i64(fc.cast(), 2)?;
-            let piece = fc_i32(fc.cast(), 3)?;
-            let align = fc_i32(fc.cast(), 4)?;
+            let idx = open_index(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
+            let nb = fc_i64(fc, 1)?;
+            let seed = fc_i64(fc, 2)?;
+            let piece = fc_i32(fc, 3)?;
+            let align = fc_i32(fc, 4)?;
             if nb < 0 || piece < 0 || align < 0 {
                 let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK);
                 return Err(ct_err("negative size"));
@@ -254,9 +254,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
             r.map(Some)
         }
         15 => {
-            let idx = open_index(fc_oid(fc.cast(), 0)?, PG_ACCESS_SHARE_LOCK, None)?;
-            let blk = fc_i64(fc.cast(), 1)? as u32;
-            let g = fc_i64(fc.cast(), 2)? as u64;
+            let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
+            let blk = fc_i64(fc, 1)? as u32;
+            let g = fc_i64(fc, 2)? as u64;
             let mut buf = INVALID_BUFFER;
             let mut _p = ptr::null_mut();
             let mut cond = false;
@@ -282,10 +282,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
             r.map(|()| Some(0))
         }
         16 => {
-            let idx = open_index(fc_oid(fc.cast(), 0)?, PG_ACCESS_SHARE_LOCK, None)?;
-            let g = fc_i64(fc.cast(), 1)? as u64;
-            let mode = fc_i32(fc.cast(), 2)?;
-            let delay = fc_i32(fc.cast(), 3)?;
+            let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
+            let g = fc_i64(fc, 1)? as u64;
+            let mode = fc_i32(fc, 2)?;
+            let delay = fc_i32(fc, 3)?;
             let mut n = -1i64;
             if let Some(seg) = find_segment_rs(idx.cast(), g)? {
                 sleep_ms_rs(delay)?;
@@ -295,14 +295,14 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
             Ok(Some(n as u64))
         }
         17 => {
-            let idx = open_index(fc_oid(fc.cast(), 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
-            let r = seg_drop_rs(idx.cast(), fc_i64(fc.cast(), 1)? as u64);
+            let idx = open_index(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
+            let r = seg_drop_rs(idx.cast(), fc_i64(fc, 1)? as u64);
             close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK)?;
             r.map(|v| Some(v as u64))
         }
         18 => {
-            let idx = open_index(fc_oid(fc.cast(), 0)?, PG_ACCESS_SHARE_LOCK, None)?;
-            srf_init(fc.cast())?;
+            let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
+            srf_init(fc)?;
             let mut snap = ptr::null_mut();
             if let Err(e) = host_result!(dir_read_rs(idx.cast(), true, ptr::null(), &mut snap)) {
                 let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK);
@@ -316,7 +316,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
             for g in gens {
                 if let Some(seg) = find_segment_rs(idx.cast(), g)? {
                     srf_put(
-                        fc.cast(),
+                        fc,
                         &[
                             seg.generation,
                             u64::from(seg.header),
@@ -332,7 +332,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
             Ok(Some(0))
         }
         19 => {
-            let reset = fc_bool(fc.cast(), 0)?;
+            let reset = fc_bool(fc, 0)?;
             let dp = unsafe { sift_core_test_guc_var(122).cast::<i64>() };
             let ap = unsafe { sift_core_test_guc_var(123).cast::<i64>() };
             let vals = unsafe { [*dp as u64, *ap as u64] };
@@ -342,7 +342,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
                     *ap = 0;
                 }
             }
-            tuple_row(fc.cast(), &vals, &[false; 2]).map(Some)
+            tuple_row(fc, &vals, &[false; 2]).map(Some)
         }
         20 => {
             let vals = [
@@ -350,11 +350,11 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
                 J_RECORDS_READ.swap(0, Ordering::Relaxed),
                 J_PAGES_SKIPPED.swap(0, Ordering::Relaxed),
             ];
-            res_row(fc.cast(), &vals, &[false; 3]).map(Some)
+            res_row(fc, &vals, &[false; 3]).map(Some)
         }
         21 => {
             let oa = unsafe {
-                pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK)
+                pg_leaf!(TestRelation; n1: fc_oid(fc, 0)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK)
                     .try_run()?
             };
             let rel = oa.p0;
@@ -414,7 +414,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
             }
             close_rel(rel.cast(), PG_ACCESS_SHARE_LOCK)?;
             res_row(
-                fc.cast(),
+                fc,
                 &[
                     u64::from(mn),
                     u64::from(mg),
@@ -428,7 +428,8 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
         }
         22 => {
             let oa = unsafe {
-                pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0)?, n0: 0, i0: PG_ACCESS_EXCLUSIVE_LOCK).try_run()?
+                pg_leaf!(TestRelation; n1: fc_oid(fc, 0)?, n0: 0, i0: PG_ACCESS_EXCLUSIVE_LOCK)
+                    .try_run()?
             };
             let rel = oa.p0;
             let dh = tomb_pjdir_head(rel.cast())?;

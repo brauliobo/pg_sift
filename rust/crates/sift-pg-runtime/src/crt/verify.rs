@@ -472,22 +472,18 @@ pub unsafe fn sift_rs_r3_store_orphans(
             if ref_set.contains(b) {
                 continue;
             }
-            let (mut ok, mut ptype, mut pgen) = (false, 0u16, 0u64);
-            let st_p = sift_r3_host_verify_page_in_flight(
-                index, b, &mut ok, &mut ptype, &mut pgen, &mut *err,
-            );
-            if st_p != SiftStatus::Ok {
-                sift_r3_host_verify_dir_free(snap.cast());
-                return st_p;
-            }
-            let in_flight = if !ok {
-                false
-            } else if ptype == SIFT_PT_DIRROOT || ptype == SIFT_PT_DIRLEAF {
-                pgen > u64::from(ver)
-            } else if !(SIFT_PT_SEGHEADER..=SIFT_PT_WBUFDATA).contains(&ptype) {
-                false
-            } else {
-                pgen >= next_gen || buffers.contains(&pgen)
+            let in_flight = match sift_r3_host_verify_page_in_flight(index, b) {
+                Ok(Some((SIFT_PT_DIRROOT | SIFT_PT_DIRLEAF, generation))) => {
+                    generation > u64::from(ver)
+                }
+                Ok(Some((SIFT_PT_SEGHEADER..=SIFT_PT_WBUFDATA, generation))) => {
+                    generation >= next_gen || buffers.contains(&generation)
+                }
+                Ok(_) => false,
+                Err(e) => {
+                    sift_r3_host_verify_dir_free(snap.cast());
+                    return write_error(err, &e);
+                }
             };
             if !in_flight {
                 orphans.insert(b);

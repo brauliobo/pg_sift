@@ -331,7 +331,7 @@ pub(crate) unsafe fn tokenize_exec(a_p0: *mut u8) -> Result<(), SiftError> {
             analyze::sift_analyzer_config_set_accent_fold(&mut cfg, false);
         }
         analyze::sift_analyzer_config_set_keyword(&mut cfg, keyword);
-        let an = pg::sift_crt_pg_analyzer_create((&raw const cfg).cast_mut().cast())?;
+        let an = pg::sift_crt_pg_analyzer_create(crate::ffi_ptr(&raw const cfg))?;
         let buf = read_fc_text_arg(fc, 0)?;
         let res = (|| -> Result<(), SiftError> {
             let mut toks: *mut crate::bm25::SiftToken = ptr::null_mut();

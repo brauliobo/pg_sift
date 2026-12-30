@@ -332,11 +332,11 @@ unsafe extern "C" fn emit_kind_cb(
         Err(e) => unsafe { write_error(err, &e) },
     }
 }
-pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
+pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Option<u64>> {
     match id {
         49 => {
-            let kind = fc_text(fc.cast(), 0)?;
-            let relid = fc_oid(fc.cast(), 1)?;
+            let kind = fc_text(fc, 0)?;
+            let relid = fc_oid(fc, 1)?;
             let cls = classify_leak_kind(&kind);
             if cls <= 0 {
                 return Err(ct_err(&format!("unknown leak kind \"{kind}\"")));
@@ -348,7 +348,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
             Ok(Some(0))
         }
         50 => {
-            let a = unsafe { pg_leaf!(TestMemory; n0: 3, b0: fc_bool(fc.cast(), 0)?).try_run()? };
+            let a = unsafe { pg_leaf!(TestMemory; n0: 3, b0: fc_bool(fc, 0)?).try_run()? };
             if !a.b1 {
                 return Ok(None);
             }
@@ -367,8 +367,8 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
             Ok(Some(a.i0 as u64))
         }
         54 => {
-            let relid = fc_oid(fc.cast(), 0)?;
-            let n = fc_i32(fc.cast(), 1)?;
+            let relid = fc_oid(fc, 0)?;
+            let n = fc_i32(fc, 1)?;
             for _ in 0..n {
                 let mut ctx = [0u8; 256];
                 let mut a = unsafe {
@@ -382,8 +382,8 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
             Ok(Some(0))
         }
         55 => {
-            srf_init(fc.cast())?;
-            let old = switch_mcxt(srf_per_query_mcxt(fc.cast())?.cast());
+            srf_init(fc)?;
+            let old = switch_mcxt(srf_per_query_mcxt(fc)?.cast());
             let nm = sift_rs_memt_mark_count();
             let r: CtResult<()> = (|| {
                 for i in 0..nm {
@@ -411,7 +411,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
                         0
                     };
                     srf_put(
-                        fc.cast(),
+                        fc,
                         &[text_datum(&ns)?, v[0], v[1], v[2], v[3], ps],
                         &[false, false, false, false, false, !hp],
                     )?;
@@ -420,18 +420,18 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
             })();
             switch_mcxt(old);
             r?;
-            if fc_bool(fc.cast(), 0)? {
+            if fc_bool(fc, 0)? {
                 sift_rs_memt_reset();
             }
             Ok(Some(0))
         }
         56 | 57 => {
-            srf_init(fc.cast())?;
-            let old = switch_mcxt(srf_per_query_mcxt(fc.cast())?.cast());
+            srf_init(fc)?;
+            let old = switch_mcxt(srf_per_query_mcxt(fc)?.cast());
             let r = if id == 56 {
-                unsafe { host_result!(sift_rs_memt_dump_kinds(fc, emit_kind_cb)) }
+                unsafe { host_result!(sift_rs_memt_dump_kinds(fc.cast(), emit_kind_cb)) }
             } else {
-                unsafe { host_result!(sift_rs_memt_dump_trace(fc, emit_trace_cb)) }
+                unsafe { host_result!(sift_rs_memt_dump_trace(fc.cast(), emit_trace_cb)) }
             };
             switch_mcxt(old);
             r.map(|()| Some(0))
@@ -439,7 +439,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
         58 => Ok(Some(sift_shm_mem_admitted() as u64)),
         59 => run_mem_admission(fc).map(|()| Some(0)),
         60 => {
-            let alloc_kb = fc_i32(fc.cast(), 0)?;
+            let alloc_kb = fc_i32(fc, 0)?;
             if alloc_kb > 0 {
                 let nchunks = (alloc_kb / 32).max(1) as usize;
                 let mut chunks: Vec<Vec<u8>> = Vec::with_capacity(nchunks);
@@ -453,7 +453,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
             a.p0 = ptr::from_mut(&mut rep).cast();
             unsafe { a.try_call()? };
             res_row(
-                fc.cast(),
+                fc,
                 &[
                     rep.rss_before,
                     rep.rss_after,
@@ -468,19 +468,19 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
         _ => Err(ct_err("unknown mem_leak test id")),
     }
 }
-fn run_mem_admission(fc: *mut c_void) -> CtResult<()> {
+fn run_mem_admission(fc: *mut sift_abi::HostCallInfo) -> CtResult<()> {
     const CLASS_NAMES: [&CStr; 3] = [c"work", c"hash", c"maint"];
     const BUDGETS: [u64; 3] = [131_072, 262_144, 1_048_576];
-    srf_init(fc.cast())?;
+    srf_init(fc)?;
     let meas = |name: &str, bytes: u64, cap: u64| -> CtResult<()> {
-        srf_put(fc.cast(), &[text_datum(name)?, bytes, cap], &[false; 3])
+        srf_put(fc, &[text_datum(name)?, bytes, cap], &[false; 3])
     };
     let mut slots = [[[0u64; 14]; 2]; 3];
     for c in 0..3 {
         for i in 0..2 {
             let mut a = tracker_args(0);
             a.p0 = slots[c][i].as_mut_ptr().cast();
-            a.p1 = CLASS_NAMES[c].as_ptr().cast_mut().cast();
+            a.p1 = crate::ffi_ptr(CLASS_NAMES[c].as_ptr());
             a.n2 = c as u32;
             a.i0 = 2;
             a.i1 = 2;
@@ -543,7 +543,7 @@ fn run_mem_admission(fc: *mut c_void) -> CtResult<()> {
     let mut t = [0u64; 14];
     let mut ia = tracker_args(0);
     ia.p0 = t.as_mut_ptr().cast();
-    ia.p1 = c"resize".as_ptr().cast_mut().cast();
+    ia.p1 = crate::ffi_ptr(c"resize".as_ptr());
     ia.n2 = 0;
     ia.i0 = 1;
     ia.i1 = 1;

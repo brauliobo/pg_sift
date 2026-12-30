@@ -68,7 +68,7 @@ pub(crate) unsafe fn wrk_reg_bgw(
         pg::sift_crt_pg_register_worker(
             a_p0.cast(),
             a_p1.cast(),
-            (&raw const ex).cast_mut().cast(),
+            crate::ffi_ptr(&raw const ex),
             a_u0,
             mem::size_of::<CExtra>() as u64,
         )

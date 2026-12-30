@@ -118,7 +118,7 @@ pub(crate) fn res_row(
         pg_try_call(|| {
             sift_pg_agg_plan_cold::plan::quarantine::pg_entry::sift_result_row(
                 fcinfo.cast(),
-                vals.as_ptr().cast_mut().cast(),
+                crate::ffi_ptr(vals.as_ptr()),
                 nulls.as_ptr().cast_mut(),
             ) as u64
         })
@@ -208,13 +208,13 @@ pub unsafe extern "C" fn sift_rs_core_test_dispatch(
 ) -> SiftStatus {
     unsafe {
         let r = match id {
-            1..=12 => test::f1_dir::dispatch(id, fcinfo.cast()),
-            14..=22 => test::f1_store::dispatch(id, fcinfo.cast()),
-            23..=48 => test::maint::dispatch(id, fcinfo.cast()),
-            49..=60 => test::mem_leak::dispatch(id, fcinfo.cast()),
-            61..=76 => test::par_shm::dispatch(id, fcinfo.cast()),
-            77..=95 => test::root::dispatch(id, fcinfo.cast()),
-            96..=122 => test::store::dispatch(id, fcinfo.cast()),
+            1..=12 => test::f1_dir::dispatch(id, fcinfo),
+            14..=22 => test::f1_store::dispatch(id, fcinfo),
+            23..=48 => test::maint::dispatch(id, fcinfo),
+            49..=60 => test::mem_leak::dispatch(id, fcinfo),
+            61..=76 => test::par_shm::dispatch(id, fcinfo),
+            77..=95 => test::root::dispatch(id, fcinfo),
+            96..=122 => test::store::dispatch(id, fcinfo),
             _ => Err(ct_err("unknown core_test dispatch id")),
         };
         match r {

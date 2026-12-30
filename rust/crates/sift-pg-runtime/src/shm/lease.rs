@@ -40,8 +40,19 @@ pub struct CLeaseSlotView {
     pub pool_page: *mut AtomicU32,
     pub tick: *mut AtomicU64,
 }
+impl CLeaseSlotView {
+    unsafe fn counters(&self, kind: u32) -> (&AtomicU64, &AtomicU64) {
+        unsafe {
+            if kind == SIFT_LEASE_GEN {
+                (&*self.gen_cur, &*self.gen_end)
+            } else {
+                (&*self.vb_cur, &*self.vb_end)
+            }
+        }
+    }
+}
 sift_pg_base::pg_backend_local! {
-    static FILLING_SLOT: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
+    static FILLING_SLOT: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
     static FILLING_SEQ: Cell<u64> = const { Cell::new(0) };
     static TICK_USES: Cell<u32> = const { Cell::new(0) };
 }
@@ -72,45 +83,45 @@ const fn seq_claim(seq: u64) -> u16 {
 #[inline]
 unsafe fn load_loc_relaxed(p: *const RelFileLocator) -> RelFileLocator {
     unsafe {
-        let a = p.cast::<AtomicU32>();
+        let a = &*p.cast::<[AtomicU32; 3]>();
         RelFileLocator {
-            spc_oid: (*a).load(Ordering::Relaxed),
-            db_oid: (*a.add(1)).load(Ordering::Relaxed),
-            rel_number: (*a.add(2)).load(Ordering::Relaxed),
+            spc_oid: a[0].load(Ordering::Relaxed),
+            db_oid: a[1].load(Ordering::Relaxed),
+            rel_number: a[2].load(Ordering::Relaxed),
         }
     }
 }
 #[inline]
 unsafe fn store_loc_relaxed(p: *mut RelFileLocator, loc: RelFileLocator) {
     unsafe {
-        let a = p.cast::<AtomicU32>();
-        (*a).store(loc.spc_oid, Ordering::Relaxed);
-        (*a.add(1)).store(loc.db_oid, Ordering::Relaxed);
-        (*a.add(2)).store(loc.rel_number, Ordering::Relaxed);
+        let a = &*p.cast::<[AtomicU32; 3]>();
+        a[0].store(loc.spc_oid, Ordering::Relaxed);
+        a[1].store(loc.db_oid, Ordering::Relaxed);
+        a[2].store(loc.rel_number, Ordering::Relaxed);
     }
 }
 #[inline]
-unsafe fn slot_view(slot_raw: *mut c_void) -> CLeaseSlotView {
+unsafe fn slot_view(slot_raw: *mut u8) -> CLeaseSlotView {
     let mut sv = CLeaseSlotView::default();
     unsafe {
-        sift_shm_host_lease_slot_view(slot_raw.cast(), &raw mut sv);
+        sift_shm_host_lease_slot_view(slot_raw, &raw mut sv);
         sv
     }
 }
 #[inline]
-unsafe fn lease_slot_at_probe(t: *mut c_void, loc: *const RelFileLocator, p: u32) -> *mut c_void {
+unsafe fn lease_slot_at_probe(t: *mut u8, loc: *const RelFileLocator, p: u32) -> *mut u8 {
     unsafe {
         let h = sift_shm_host_loc_hash(loc);
-        let nslots = sift_shm_host_lease_nslots(t.cast());
+        let nslots = sift_shm_host_lease_nslots(t);
         let slot = lease_probe_slot(h, nslots, SIFT_LEASE_CLAIM_SHARDS as u32, p);
-        sift_shm_host_lease_slot_at(t.cast(), slot).cast()
+        sift_shm_host_lease_slot_at(t, slot)
     }
 }
 #[inline]
 unsafe fn claim_shard(loc: *const RelFileLocator) -> u32 {
     unsafe { lease_claim_shard(sift_shm_host_loc_hash(loc), SIFT_LEASE_CLAIM_SHARDS as u32) }
 }
-unsafe fn slot_find(t: *mut c_void, loc: *const RelFileLocator, seq: &mut u64) -> *mut c_void {
+unsafe fn slot_find(t: *mut u8, loc: *const RelFileLocator, seq: &mut u64) -> *mut u8 {
     unsafe {
         let target = *loc;
         for p in 0..SIFT_LEASE_PROBES {
@@ -133,7 +144,7 @@ unsafe fn slot_find(t: *mut c_void, loc: *const RelFileLocator, seq: &mut u64) -
     }
 }
 unsafe fn retire_pool(
-    t: *mut c_void,
+    t: *mut u8,
     sv: &CLeaseSlotView,
     discarded: *mut RelFileLocator,
     mut npages: Option<&mut i32>,
@@ -166,7 +177,7 @@ unsafe fn retire_pool(
             sift_shm_host_lease_retire_pause();
         }
         sift_retired_pool_put(
-            sift_shm_host_lease_retired_ptr(t.cast()).cast(),
+            sift_shm_host_lease_retired_ptr(t).cast(),
             sv.locator,
             pages.as_ptr(),
             n as i32,
@@ -191,15 +202,15 @@ fn slot_reset(sv: &CLeaseSlotView, loc: RelFileLocator, odd_seq: u64, now: i64) 
     }
 }
 unsafe fn slot_take(
-    t: *mut c_void,
+    t: *mut u8,
     loc: *const RelFileLocator,
     now: i64,
     seq: &mut u64,
     discarded: &mut RelFileLocator,
     has_discarded: &mut bool,
-) -> *mut c_void {
+) -> *mut u8 {
     unsafe {
-        let mut best: *mut c_void = ptr::null_mut();
+        let mut best: *mut u8 = ptr::null_mut();
         let mut oldest = u64::MAX;
         for p in 0..SIFT_LEASE_PROBES {
             let raw = lease_slot_at_probe(t, loc, p);
@@ -245,10 +256,10 @@ unsafe fn slot_take(
         best
     }
 }
-unsafe fn slot_claim(t: *mut c_void, loc: *const RelFileLocator, seq: &mut u64) -> *mut c_void {
+unsafe fn slot_claim(t: *mut u8, loc: *const RelFileLocator, seq: &mut u64) -> *mut u8 {
     unsafe {
         let now = sift_shm_host_now();
-        let cl = sift_shm_host_lease_claim_lock(t.cast(), claim_shard(loc));
+        let cl = sift_shm_host_lease_claim_lock(t, claim_shard(loc));
         let mut discarded = RelFileLocator::default();
         let mut has_discarded = false;
         sift_shm_host_lwlock_acq(cl.cast(), true);
@@ -266,7 +277,7 @@ unsafe fn slot_claim(t: *mut c_void, loc: *const RelFileLocator, seq: &mut u64) 
         s
     }
 }
-unsafe fn slot_get(t: *mut c_void, loc: *const RelFileLocator, seq: &mut u64) -> *mut c_void {
+unsafe fn slot_get(t: *mut u8, loc: *const RelFileLocator, seq: &mut u64) -> *mut u8 {
     unsafe {
         let s = slot_find(t, loc, seq);
         if !s.is_null() {
@@ -278,7 +289,7 @@ unsafe fn slot_get(t: *mut c_void, loc: *const RelFileLocator, seq: &mut u64) ->
 }
 unsafe fn slot_forget(raw: *mut u8, seq: u64) {
     unsafe {
-        let sv = slot_view(raw.cast());
+        let sv = slot_view(raw);
         sift_shm_host_lwlock_acq(sv.lock.cast(), true);
         if (*sv.seq).load(Ordering::Relaxed) == seq {
             (*sv.seq).store(seq.wrapping_add(1), Ordering::Relaxed);
@@ -311,10 +322,10 @@ pub(crate) unsafe fn sift_lease_invalidate(loc: *const RelFileLocator) {
         let cl = sift_shm_host_lease_claim_lock(t, claim_shard(loc));
         let mut seq = 0u64;
         sift_shm_host_lwlock_acq(cl.cast(), true);
-        let s = slot_find(t.cast(), loc, &mut seq);
+        let s = slot_find(t, loc, &mut seq);
         sift_shm_host_lwlock_rel(cl.cast());
         if !s.is_null() {
-            slot_forget(s.cast(), seq);
+            slot_forget(s, seq);
         }
         sift_retired_pool_forget(sift_shm_host_lease_retired_ptr(t).cast(), loc);
     }
@@ -328,7 +339,7 @@ pub(crate) fn sift_lease_invalidate_db(db: u32) {
         let nslots = sift_shm_host_lease_nslots(t);
         for i in 0..nslots {
             let raw = sift_shm_host_lease_slot_at(t, i);
-            let sv = slot_view(raw.cast());
+            let sv = slot_view(raw);
             let seq = (*sv.seq).load(Ordering::Relaxed);
             fence(Ordering::Acquire);
             let ours = (seq & 1) == 0
@@ -336,20 +347,13 @@ pub(crate) fn sift_lease_invalidate_db(db: u32) {
                 && load_loc_relaxed(sv.locator).db_oid == db;
             fence(Ordering::Acquire);
             if ours && (*sv.seq).load(Ordering::Relaxed) == seq {
-                slot_forget(raw.cast(), seq);
+                slot_forget(raw, seq);
             }
         }
         sift_retired_pool_forget_db(sift_shm_host_lease_retired_ptr(t).cast(), db);
     }
 }
-fn chunk_take(
-    cur: &AtomicU64,
-    end: &AtomicU64,
-    n: u64,
-    min: u64,
-    first: &mut u64,
-    got: &mut u64,
-) -> bool {
+fn chunk_take(cur: &AtomicU64, end: &AtomicU64, n: u64, min: u64) -> Option<(u64, u64)> {
     let mut spins = 0u32;
     unsafe {
         loop {
@@ -357,16 +361,14 @@ fn chunk_take(
             fence(Ordering::Acquire);
             let c = cur.load(Ordering::Relaxed);
             if c >= e || e - c < min {
-                return false;
+                return None;
             }
             let k = n.min(e - c);
             if cur
                 .compare_exchange(c, c + k, Ordering::AcqRel, Ordering::Relaxed)
                 .is_ok()
             {
-                *first = c;
-                *got = k;
-                return true;
+                return Some((c, k));
             }
             sift_shm_host_backoff_no_cfi(&mut spins);
         }
@@ -383,113 +385,78 @@ fn tick_sample(sv: &CLeaseSlotView) {
     }
 }
 
+#[derive(Debug)]
+pub(crate) enum LeaseStep {
+    Taken(u64, u64),
+    Direct,
+    Retry,
+    Grow(*mut u8),
+}
+
 pub(crate) unsafe fn sift_rs_lease_take_step(
     kind: u32,
     loc: *const RelFileLocator,
     n: u64,
     min: u64,
-    out_first: &'_ mut u64,
-    out_got: &'_ mut u64,
-    out_slot: &'_ mut *mut c_void,
-    out_seq: &'_ mut u64,
-) -> i32 {
+) -> LeaseStep {
     unsafe {
-        let t = sift_shm_host_lease_registry();
-        if t.is_null() {
-            return 1;
-        }
-        let mut seq = 0u64;
-        let raw = slot_get(t.cast(), loc, &mut seq);
-        if raw.is_null() {
-            return 1;
-        }
-        let sv = slot_view(raw);
-        let (cur, end) = if kind == SIFT_LEASE_GEN {
-            (sv.gen_cur, sv.gen_end)
-        } else {
-            (sv.vb_cur, sv.vb_end)
+        let Some((raw, sv, seq)) = lookup_lease_slot(loc, true) else {
+            return LeaseStep::Direct;
         };
-        let mut first = 0u64;
-        let mut got = 0u64;
-        if chunk_take(&*(cur), &*(end), n, min, &mut first, &mut got) {
+        let (cur, end) = sv.counters(kind);
+        if let Some((first, got)) = chunk_take(cur, end, n, min) {
             if (*sv.seq).load(Ordering::Relaxed) == seq {
                 tick_sample(&sv);
-                *out_first = first;
-                *out_got = got;
-                return 0;
+                return LeaseStep::Taken(first, got);
             }
-            return 2;
+            return LeaseStep::Retry;
         }
         sift_shm_host_lwlock_acq(sv.lock.cast(), true);
         if (*sv.seq).load(Ordering::Relaxed) != seq {
             sift_shm_host_lwlock_rel(sv.lock.cast());
-            return 2;
+            return LeaseStep::Retry;
         }
-        let e = (*end).load(Ordering::Relaxed);
-        let c = (*cur).load(Ordering::Relaxed).min(e);
+        let e = end.load(Ordering::Relaxed);
+        let c = cur.load(Ordering::Relaxed).min(e);
         if e - c >= min {
             sift_shm_host_lwlock_rel(sv.lock.cast());
-            return 2;
+            return LeaseStep::Retry;
         }
-        *out_slot = raw;
-        *out_seq = seq;
-        3
+        LeaseStep::Grow(raw)
     }
 }
 pub(crate) unsafe fn sift_rs_lease_grow_commit(
     kind: u32,
-    slot_raw: *mut c_void,
+    slot_raw: *mut u8,
     min: u64,
     first: u64,
     got: u64,
 ) -> bool {
     unsafe {
         let sv = slot_view(slot_raw);
-        let (cur, end) = if kind == SIFT_LEASE_GEN {
-            (sv.gen_cur, sv.gen_end)
-        } else {
-            (sv.vb_cur, sv.vb_end)
-        };
+        let (cur, end) = sv.counters(kind);
         let now = sift_shm_host_now() as u64;
-        if got < min {
-            (*cur).store(first + got, Ordering::Relaxed);
-            fence(Ordering::Release);
-            (*end).store(first + got, Ordering::Relaxed);
-            (*sv.tick).store(now, Ordering::Relaxed);
-            sift_shm_host_lwlock_rel(sv.lock.cast());
-            return true;
-        }
-        (*cur).store(first, Ordering::Relaxed);
+        let short = got < min;
+        cur.store(if short { first + got } else { first }, Ordering::Relaxed);
         fence(Ordering::Release);
-        (*end).store(first + got, Ordering::Relaxed);
+        end.store(first + got, Ordering::Relaxed);
         (*sv.tick).store(now, Ordering::Relaxed);
         sift_shm_host_lwlock_rel(sv.lock.cast());
-        false
+        short
     }
 }
 unsafe fn lease_cursor(kind: u32, loc: *const RelFileLocator) -> u64 {
     unsafe {
-        let t = sift_shm_host_lease_registry();
-        if t.is_null() {
+        let Some((_, sv, seq)) = lookup_lease_slot(loc, false) else {
             return u64::MAX;
-        }
-        let mut seq = 0u64;
-        let raw = slot_find(t.cast(), loc, &mut seq);
-        if raw.is_null() {
-            return u64::MAX;
-        }
-        let sv = slot_view(raw);
-        let (cur_p, end_p) = if kind == SIFT_LEASE_GEN {
-            (sv.gen_cur, sv.gen_end)
-        } else {
-            (sv.vb_cur, sv.vb_end)
         };
-        let end = (*end_p).load(Ordering::Relaxed);
+        let (cur, end) = sv.counters(kind);
+        let end = end.load(Ordering::Relaxed);
         fence(Ordering::Acquire);
         let cur = if end == 0 {
             u64::MAX
         } else {
-            (*cur_p).load(Ordering::Relaxed)
+            cur.load(Ordering::Relaxed)
         };
         fence(Ordering::Acquire);
         if (*sv.seq).load(Ordering::Relaxed) == seq {
@@ -515,13 +482,8 @@ pub unsafe extern "C" fn sift_lease_take_try(
         let Some((_, sv, seq)) = lookup_lease_slot(loc, false) else {
             return false;
         };
-        let (cur, end) = if kind == SIFT_LEASE_GEN {
-            (sv.gen_cur, sv.gen_end)
-        } else {
-            (sv.vb_cur, sv.vb_end)
-        };
-        let (mut got, mut f) = (0u64, 0u64);
-        if chunk_take(&*(cur), &*(end), n, n, &mut f, &mut got)
+        let (cur, end) = sv.counters(kind);
+        if let Some((f, _)) = chunk_take(cur, end, n, n)
             && (*sv.seq).load(Ordering::Relaxed) == seq
         {
             *first = f;
@@ -539,7 +501,7 @@ pub unsafe fn sift_lease_vblock_forget(loc: *const RelFileLocator) {
             return;
         }
         let mut seq = 0u64;
-        let raw = slot_find(t.cast(), loc, &mut seq);
+        let raw = slot_find(t, loc, &mut seq);
         if !raw.is_null() {
             let sv = slot_view(raw);
             (*sv.vb_cur).store((*sv.vb_end).load(Ordering::Relaxed), Ordering::Relaxed);
@@ -559,7 +521,7 @@ pub unsafe fn sift_lease_test_evict(loc: *const RelFileLocator) -> i32 {
         let mut has_discarded = false;
         let mut evicted = -1i32;
         sift_shm_host_lwlock_acq(cl.cast(), true);
-        let raw = slot_find(t.cast(), loc, &mut seq);
+        let raw = slot_find(t, loc, &mut seq);
         if !raw.is_null() {
             let sv = slot_view(raw);
             sift_shm_host_lwlock_acq(sv.lock.cast(), true);
@@ -568,7 +530,7 @@ pub unsafe fn sift_lease_test_evict(loc: *const RelFileLocator) -> i32 {
                     .compare_exchange(0, LEASE_EVICTING, Ordering::AcqRel, Ordering::Relaxed)
                     .is_ok()
             {
-                has_discarded = retire_pool(t.cast(), &sv, &mut discarded, Some(&mut evicted));
+                has_discarded = retire_pool(t, &sv, &mut discarded, Some(&mut evicted));
                 (*sv.seq).store(seq.wrapping_add(1), Ordering::SeqCst);
                 let cur_loc = load_loc_relaxed(sv.locator);
                 slot_reset(&sv, cur_loc, seq.wrapping_add(1), 0);
@@ -640,7 +602,7 @@ pub(crate) fn sift_rs_lease_fill_exit() {
 unsafe fn lookup_lease_slot(
     loc: *const RelFileLocator,
     create: bool,
-) -> Option<(*mut c_void, CLeaseSlotView, u64)> {
+) -> Option<(*mut u8, CLeaseSlotView, u64)> {
     unsafe {
         let t = sift_shm_host_lease_registry();
         if t.is_null() {
@@ -648,9 +610,9 @@ unsafe fn lookup_lease_slot(
         }
         let mut seq = 0u64;
         let raw = if create {
-            slot_get(t.cast(), loc, &mut seq)
+            slot_get(t, loc, &mut seq)
         } else {
-            slot_find(t.cast(), loc, &mut seq)
+            slot_find(t, loc, &mut seq)
         };
         if raw.is_null() {
             None

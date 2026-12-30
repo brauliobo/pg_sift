@@ -119,7 +119,7 @@ pub(crate) unsafe fn sift_sql_host_inspect_space(
     r: *const CApiRel,
     sp: *mut CApiSpace,
 ) -> Result<(), SiftError> {
-    unsafe { pg::sift_crt_pg_space(r.cast_mut().cast(), sp.cast()) }.map(|_| ())
+    unsafe { pg::sift_crt_pg_space(crate::ffi_ptr(r), sp.cast()) }.map(|_| ())
 }
 pub(crate) unsafe fn sift_sql_host_api_open(
     relid: u32,
@@ -140,10 +140,10 @@ pub(crate) unsafe fn sift_sql_host_resolve_format(
 pub(crate) unsafe fn sift_sql_host_inspect_long_words(
     r: *const CApiRel,
 ) -> Result<bool, SiftError> {
-    unsafe { pg::sift_crt_pg_long_words(r.cast_mut().cast()) }.map(|v| v != 0)
+    unsafe { pg::sift_crt_pg_long_words(crate::ffi_ptr(r)) }.map(|v| v != 0)
 }
 unsafe fn numeric_in_datum(s: *const c_char) -> Result<usize, SiftError> {
-    unsafe { pg::sift_crt_pg_numeric_in(s.cast_mut().cast()) }.map(|d| d as usize)
+    unsafe { pg::sift_crt_pg_numeric_in(crate::ffi_ptr(s)) }.map(|d| d as usize)
 }
 pub(crate) unsafe fn sift_sql_host_text_datum(s: *const c_char) -> Result<usize, SiftError> {
     unsafe { pg::sift_crt_pg_cstring_text(s) }
@@ -169,7 +169,7 @@ pub(crate) unsafe fn sift_sql_host_parts_run(
     r: *const CApiRel,
     row: *mut u8,
 ) -> Result<(), SiftError> {
-    unsafe { pg::sift_crt_pg_parts(r.cast_mut().cast(), row.cast()) }
+    unsafe { pg::sift_crt_pg_parts(crate::ffi_ptr(r), row.cast()) }
 }
 pub(crate) unsafe fn sift_sql_host_raise_bm25_no_parts(rel: *mut HostRel) -> Result<(), SiftError> {
     let name = unsafe { cstr_or_empty(sift_r3_host_rel_name(rel)) };
@@ -187,15 +187,14 @@ pub(crate) unsafe fn sift_sql_host_maintain_f2_probe(relid: u32) -> Result<bool,
 pub(crate) unsafe fn sift_sql_host_prevent_ro_or_recovery(
     what: *const c_char,
 ) -> Result<(), SiftError> {
-    unsafe { pg::sift_crt_pg_prevent_write(what.cast_mut().cast()) }
+    unsafe { pg::sift_crt_pg_prevent_write(crate::ffi_ptr(what)) }
 }
 pub(crate) unsafe fn sift_sql_host_inspect_maintain(
     r: *const CApiRel,
     res: *mut CMaintainResult,
     force: bool,
 ) -> Result<(), SiftError> {
-    unsafe { pg::sift_crt_pg_maintain(r.cast_mut().cast(), res.cast(), u64::from(force)) }
-        .map(|_| ())
+    unsafe { pg::sift_crt_pg_maintain(crate::ffi_ptr(r), res.cast(), u64::from(force)) }.map(|_| ())
 }
 pub(crate) unsafe fn sift_sql_host_maintain_fg_pace_enter(relid: u32) -> Result<bool, SiftError> {
     unsafe { pg::sift_crt_pg_pace_enter(u64::from(relid), 0) }.map(|v| v != 0)
@@ -290,8 +289,7 @@ pub(crate) unsafe fn sift_sql_host_inspect_status(
     r: *const CApiRel,
     sp: *const CApiSpace,
 ) -> Result<(), SiftError> {
-    unsafe { pg::sift_crt_pg_status(r.cast_mut().cast(), row.cast(), sp.cast_mut().cast()) }
-        .map(|_| ())
+    unsafe { pg::sift_crt_pg_status(crate::ffi_ptr(r), row.cast(), crate::ffi_ptr(sp)) }.map(|_| ())
 }
 pub(crate) unsafe fn sift_sql_host_status_collect_candidates(
     has_relid: bool,
@@ -315,15 +313,14 @@ pub(crate) unsafe fn sift_sql_host_status_guarded(
     row: *mut CStatusResult,
     scratch: *mut sift_abi::HostMemCtx,
 ) -> Result<bool, SiftError> {
-    unsafe { op_sql::sql_status_guarded(cand.cast_mut().cast(), row.cast(), scratch) }
-        .map(|v| v != 0)
+    unsafe { op_sql::sql_status_guarded(crate::ffi_ptr(cand), row.cast(), scratch) }.map(|v| v != 0)
 }
 pub(crate) unsafe fn sift_sql_host_status_emit_row(
     rsi: *mut u8,
     row: *const CStatusResult,
     with_health: bool,
 ) -> Result<(), SiftError> {
-    unsafe { op_sql::sql_status_emit(rsi, row.cast_mut().cast(), u64::from(with_health)) }
+    unsafe { op_sql::sql_status_emit(rsi, crate::ffi_ptr(row), u64::from(with_health)) }
 }
 pub(crate) unsafe fn sift_sql_host_scratch_create(
     name: *const c_char,
@@ -417,7 +414,7 @@ pub unsafe extern "C" fn sift_api_ratio(num: u64, den: u64) -> usize {
 pub unsafe extern "C" fn sift_inspect_lock_busy(tag: *const c_void, mode: c_int) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
-            *out = pg::sift_crt_pg_conflicts(tag.cast_mut().cast(), i64::from(mode))? != 0;
+            *out = pg::sift_crt_pg_conflicts(crate::ffi_ptr(tag), i64::from(mode))? != 0;
             Ok(())
         })
     }

@@ -319,7 +319,7 @@ pub(crate) unsafe fn wt_put_page(
             wt_bulk_write_buf(wt.bulk.cast(), a_u0, dst.cast())
         } else {
             let blk = a_u0 as u32;
-            op_io::wt_log_batch(a_p0, (&raw const blk).cast_mut().cast(), a_p1, 1)
+            op_io::wt_log_batch(a_p0, crate::ffi_ptr(&raw const blk), a_p1, 1)
         }
     }
 }

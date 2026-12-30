@@ -65,8 +65,8 @@ pub(crate) unsafe fn sift_crt_space(
     unsafe {
         pg::sift_crt_pg_put_values(
             rsi.cast(),
-            v.as_ptr().cast_mut().cast(),
-            nulls.as_ptr().cast_mut().cast(),
+            crate::ffi_ptr(v.as_ptr()),
+            crate::ffi_ptr(nulls.as_ptr()),
         )
     }
 }
@@ -92,8 +92,8 @@ pub(crate) unsafe fn sift_crt_maintain(
     unsafe {
         pg::sift_crt_pg_put_values(
             rsi.cast(),
-            v.as_ptr().cast_mut().cast(),
-            nulls.as_ptr().cast_mut().cast(),
+            crate::ffi_ptr(v.as_ptr()),
+            crate::ffi_ptr(nulls.as_ptr()),
         )
     }
 }

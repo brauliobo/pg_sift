@@ -324,9 +324,9 @@ pub unsafe fn core_ereport(
     let mut r = EntryReport::default();
     r.i32s_0 = level;
     r.i32s_1 = code;
-    r.p0 = msg.as_ptr().cast_mut().cast();
-    r.p1 = hint.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
-    r.p2 = detail.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
+    r.p0 = crate::ffi_ptr(msg.as_ptr());
+    r.p1 = hint.map_or(ptr::null_mut(), |s| crate::ffi_ptr(s.as_ptr()));
+    r.p2 = detail.map_or(ptr::null_mut(), |s| crate::ffi_ptr(s.as_ptr()));
     unsafe { pg_global::call(|err| r.call(err)) };
 }
 pub unsafe fn core_ereport_err(
@@ -340,9 +340,9 @@ pub unsafe fn core_ereport_err(
     let mut r = EntryReport::default();
     r.i32s_0 = level;
     r.i32s_1 = code;
-    r.p0 = msg.as_ptr().cast_mut().cast();
-    r.p1 = hint.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
-    r.p2 = detail.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
+    r.p0 = crate::ffi_ptr(msg.as_ptr());
+    r.p1 = hint.map_or(ptr::null_mut(), |s| crate::ffi_ptr(s.as_ptr()));
+    r.p2 = detail.map_or(ptr::null_mut(), |s| crate::ffi_ptr(s.as_ptr()));
     unsafe { r.call(err) }
 }
 pub unsafe fn core_clear_saved_err(free_it: bool) -> (i32, *mut c_void) {
@@ -565,8 +565,8 @@ fn define_gucs() {
             var: &raw mut sift_async_maintenance,
             boot: true,
             ctx: PGC_SUSET,
-            check: (sift_maint_check_async as *const ()).cast_mut().cast(),
-            assign: (sift_maint_assign_async as *const ()).cast_mut().cast(),
+            check: crate::ffi_ptr(sift_maint_check_async as *const ()),
+            assign: crate::ffi_ptr(sift_maint_assign_async as *const ()),
         });
         guc_int(GucIntSpec {
             name: c"sift.derived_refresh_delay",
@@ -620,10 +620,10 @@ fn define_gucs() {
             max: i32::MAX,
             ctx: PGC_SIGHUP,
             flags: GUC_UNIT_KB,
-            check: (check_maint_mem as *const ()).cast_mut().cast(),
+            check: crate::ffi_ptr(check_maint_mem as *const ()),
             assign: ptr::null_mut(),
         });
-        guc_int(GucIntSpec { name: c"sift.maintenance_naptime", short: c"Time between background maintenance workers of an index; a worker stays this long after it starts.", long: None, var: &raw mut sift_maintenance_naptime, boot: 2000, min: 200, max: 60000, ctx: PGC_SIGHUP, flags: GUC_UNIT_MS, check: ptr::null_mut(), assign: (sift_maint_assign_naptime as *const ()).cast_mut().cast() });
+        guc_int(GucIntSpec { name: c"sift.maintenance_naptime", short: c"Time between background maintenance workers of an index; a worker stays this long after it starts.", long: None, var: &raw mut sift_maintenance_naptime, boot: 2000, min: 200, max: 60000, ctx: PGC_SIGHUP, flags: GUC_UNIT_MS, check: ptr::null_mut(), assign: crate::ffi_ptr(sift_maint_assign_naptime as *const ()) });
         guc_int(GucIntSpec { name: c"sift.maintenance_cost_delay", short: c"Milliseconds the maintenance worker sleeps after every 16 pages (128 kB) its merges read or write, 0 to run them at full speed.", long: None, var: &raw mut sift_maintenance_cost_delay, boot: 0, min: 0, max: 100, ctx: PGC_SUSET, flags: GUC_UNIT_MS, check: ptr::null_mut(), assign: ptr::null_mut() });
         guc_int(GucIntSpec { name: c"sift.maintenance_wal_rate", short: c"Kilobytes of WAL per second the merges of the maintenance worker may write, 0 for adaptive ceiling.", long: Some(c"When 0, the shared adaptive WAL ceiling is 8 MB/s at full pace, 4 MB/s under moderate load and 1 MB/s when throttled, with further standby backoff."), var: &raw mut sift_maintenance_wal_rate, boot: 0, min: 0, max: 1_048_576, ctx: PGC_SUSET, flags: GUC_UNIT_KB, check: ptr::null_mut(), assign: ptr::null_mut() });
         guc_int(GucIntSpec { name: c"sift.vacuum_rewrite_limit", short: c"Maximum MB of parts rewritten per non-aggressive background VACUUM pass (0 = unlimited).", long: Some(c"VACUUM FREEZE, anti-wraparound autovacuum and a VACUUM someone runs are never cut short; a round of the move of the end of the file into free blocks below it, which holds the table or index under an exclusive lock, copies at most this much."), var: &raw mut sift_vacuum_rewrite_limit, boot: 0, min: 0, max: i32::MAX, ctx: PGC_SUSET, flags: PG_GUC_UNIT_MB, check: ptr::null_mut(), assign: ptr::null_mut() });

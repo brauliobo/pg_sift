@@ -291,7 +291,7 @@ pub unsafe extern "C" fn sift_maint_rel_hold(
         return false;
     }
     unsafe {
-        let pid = (*host).self_pid.map_or(0, |f| f());
+        let pid = CMaintHost::self_pid(host);
         let v = fetch_full_view(m);
         sift_maint_begin(m);
         let holds = opt_slice_mut(v.rel_holds, REL_HOLDS);
@@ -336,7 +336,7 @@ pub unsafe extern "C" fn sift_maint_rel_release(
     rel: u32,
 ) {
     unsafe {
-        let pid = (*host).self_pid.map_or(0, |f| f());
+        let pid = CMaintHost::self_pid(host);
         let v = fetch_full_view(m);
         sift_maint_begin(m);
         let holds = opt_slice_mut(v.rel_holds, REL_HOLDS);
@@ -549,7 +549,7 @@ pub unsafe extern "C" fn sift_maint_has_work(
     allow_cold: bool,
 ) -> bool {
     unsafe {
-        let now = (*host).now.map_or(0, |f| f());
+        let now = CMaintHost::now(host);
         sift_maint_host_lock(m);
         let found =
             sift_maint_pick(m, db, allow_cold, false, now, PICK_BEST, core::ptr::null()) >= 0;
@@ -583,7 +583,7 @@ pub unsafe fn sift_maint_next_nap_ms(
         return nap_ms;
     }
     unsafe {
-        let now = (*host).now.map_or(0, |f| f());
+        let now = CMaintHost::now(host);
         let horizon = now.saturating_add(nap_ms.saturating_mul(1000));
         sift_maint_host_lock_shared(m);
         let next = sift_maint_next_due_us(m, db, now, horizon);

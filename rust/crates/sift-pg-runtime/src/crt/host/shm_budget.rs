@@ -154,10 +154,10 @@ fn return_credits(include_cache: bool) {
             (a, b)
         });
         if adm > 0 {
-            sift_rs_admit_sub_sat((&raw const (*l).committed).cast_mut().cast(), adm);
+            sift_rs_admit_sub_sat((&*l).committed.as_ptr(), adm);
         }
         if cache > 0 {
-            sift_rs_admit_sub_sat((&raw const (*l).committed).cast_mut().cast(), cache);
+            sift_rs_admit_sub_sat((&*l).committed.as_ptr(), cache);
         }
     }
 }
@@ -213,10 +213,7 @@ pub(crate) fn sift_crt_shm_max_mem_assign(newval: c_int) {
         let l = ledger_get();
         if new_limit == 0 {
             if !l.is_null() {
-                sift_rs_admit_sub_sat(
-                    (&raw const (*l).committed).cast_mut().cast(),
-                    local_cache as u64,
-                );
+                sift_rs_admit_sub_sat((&*l).committed.as_ptr(), local_cache as u64);
             }
             BUDGET.with(|c| c.borrow_mut().local_backend_cache = 0);
             return;
@@ -282,9 +279,9 @@ fn reserve_bytes(bytes: usize, limit: usize, count_denial: bool) -> bool {
         crate::crt::host::runtime::sift_r3_host_xact_touch();
         q::phase_visit(29); // take_bytes_visits
         sift_rs_admit_take_bytes(
-            (&raw const (*l).committed).cast_mut().cast(),
-            (&raw const (*l).admit_spills).cast_mut().cast(),
-            (&raw const (*l).admit_denials).cast_mut().cast(),
+            (&*l).committed.as_ptr(),
+            (&*l).admit_spills.as_ptr(),
+            (&*l).admit_denials.as_ptr(),
             bytes as u64,
             limit as u64,
             count_denial,
@@ -340,7 +337,7 @@ pub unsafe extern "C" fn sift_shm_mem_release(bytes: usize) {
     }
     let give = bytes.min(admitted as usize);
     BUDGET.with(|c| c.borrow_mut().local_admitted -= give as i64);
-    unsafe { sift_rs_admit_sub_sat((&raw const (*l).committed).cast_mut().cast(), give as u64) };
+    unsafe { sift_rs_admit_sub_sat((&*l).committed.as_ptr(), give as u64) };
 }
 pub unsafe fn sift_shm_backend_cache_reserve(mut bytes: usize) -> bool {
     let limit = sift_shm_server_memory_limit();
@@ -355,10 +352,7 @@ pub unsafe fn sift_shm_backend_cache_reserve(mut bytes: usize) -> bool {
         let l = ledger_get();
         if !l.is_null() {
             unsafe {
-                sift_rs_admit_sub_sat(
-                    (&raw const (*l).committed).cast_mut().cast(),
-                    (cur - bytes) as u64,
-                );
+                sift_rs_admit_sub_sat((&*l).committed.as_ptr(), (cur - bytes) as u64);
             }
         }
     }

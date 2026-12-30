@@ -104,7 +104,7 @@ pub(super) unsafe fn datum_num(v: u64) -> Result<usize, SiftError> {
     Ok(unsafe { pg::sift_crt_pg_numeric_uint(v)? } as usize)
 }
 pub(super) unsafe fn datum_lim_ids(r: &CSiftResource) -> Result<usize, SiftError> {
-    Ok(unsafe { pg::sift_crt_pg_text_csv(r.limits.cast_mut().cast())? } as usize)
+    Ok(unsafe { pg::sift_crt_pg_text_csv(crate::ffi_ptr(r.limits))? } as usize)
 }
 pub(super) struct ExplainEmitter {
     es: *mut PgExplainState,
@@ -140,11 +140,11 @@ impl ExplainEmitter {
         label: Option<&CStr>,
         labeled: bool,
     ) -> Result<(), SiftError> {
-        let lp = label.map_or(ptr::null_mut(), |l| l.as_ptr().cast_mut().cast());
+        let lp = label.map_or(ptr::null_mut(), |l| crate::ffi_ptr(l.as_ptr()));
         unsafe {
             pg::sift_crt_pg_open_group(
                 self.es,
-                gtype.as_ptr().cast_mut().cast(),
+                crate::ffi_ptr(gtype.as_ptr()),
                 lp,
                 u64::from(labeled),
             )
@@ -157,11 +157,11 @@ impl ExplainEmitter {
         label: Option<&CStr>,
         labeled: bool,
     ) -> Result<(), SiftError> {
-        let lp = label.map_or(ptr::null_mut(), |l| l.as_ptr().cast_mut().cast());
+        let lp = label.map_or(ptr::null_mut(), |l| crate::ffi_ptr(l.as_ptr()));
         unsafe {
             pg::sift_crt_pg_close_group(
                 self.es,
-                gtype.as_ptr().cast_mut().cast(),
+                crate::ffi_ptr(gtype.as_ptr()),
                 lp,
                 u64::from(labeled),
             )
@@ -219,7 +219,7 @@ pub(crate) unsafe fn sift_crt_resource_bounds(
         for (i, r) in resources.iter().enumerate() {
             let mut b = CBoundValue::unknown();
             op::prog_res_bound(
-                inputs.as_ptr().cast_mut().cast(),
+                crate::ffi_ptr(inputs.as_ptr()),
                 (&raw mut b).cast(),
                 i as i64,
             )?;
@@ -245,8 +245,8 @@ pub(crate) unsafe fn sift_crt_resource_bounds(
             }
             v[17] = datum_cstr(labels[i].role)?;
             v[18] = pg::sift_crt_pg_limit_defaults(
-                core::ptr::from_ref(r).cast_mut().cast(),
-                defaults.as_ptr().cast_mut().cast(),
+                crate::ffi_ptr(core::ptr::from_ref(r)),
+                crate::ffi_ptr(defaults.as_ptr()),
             )? as usize;
             super::crt_put_srf_row(rsi, &v, &nulls)?;
         }
