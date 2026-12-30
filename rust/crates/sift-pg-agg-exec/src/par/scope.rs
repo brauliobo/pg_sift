@@ -11,8 +11,10 @@ use crate::abi::pg_leaves::{
     WaitForParallelWorkersToFinish, agg_exact_float, c_try, datumEstimateSpace, datumGetSize,
     datumRestore, datumSerialize, fast_mvcc, fast_relation, fast_size, fast_workers, index_open,
     invariant_check, is_parallel_worker, list_len, list_nth_ptr, mcxt_alloc_huge, mcxt_cur,
-    nodeToString, p_u64, palloc, par_worker_num, pg_op, pwt_pg_entry, shm_toc_allocate,
-    shm_toc_insert, shm_toc_lookup, sift_parallel_scan, string_to_node_try, table_open, u64_p,
+    nodeToString, p_u64, palloc, par_worker_num, pwt_key_read, pwt_pg_entry, pwt_type,
+    shm_toc_allocate, shm_toc_insert, shm_toc_lookup, sift_parallel_scan, sift_pwt_accum,
+    sift_pwt_chunk, sift_pwt_end, sift_pwt_key_set, sift_pwt_keys, sift_pwt_search,
+    sift_pwt_usage_size, string_to_node_try, table_open, u64_p,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::win_topn::{CSiftAggScanSrc, CSiftScopeMemberWeight, CSiftScopeWeights};
@@ -70,10 +72,7 @@ struct ScopeWtsHdr {
     entries: [CSiftScopeMemberWeight; 0],
 }
 pub unsafe fn sift_agg_scope_member_key(k: *mut u8, col: i16, m: *mut u8) {
-    pwt_pg_entry(|| {
-        let _ = pg_op(9, &[p_u64(k), col as i64 as u64, p_u64(m)])?;
-        Ok(())
-    });
+    unsafe { sift_pwt_search(k.cast(), i32::from(col), m.cast()) };
 }
 pub unsafe extern "C" fn sift_agg_par_shareable(sp: *const CSiftAggSpec) -> bool {
     unsafe {
@@ -135,7 +134,7 @@ unsafe fn rtk_size(rt: *mut u8, nrt: i32) -> Result<usize, SiftError> {
     unsafe {
         let mut b = size_of::<i32>();
         for i in 0..nrt {
-            let r = pg_op(10, &[p_u64(rt), i as u64, 0])?;
+            let r = pwt_key_read(rt.cast(), i)?;
             let arg = r[0];
             let isnull = r[1] != 0;
             let bv = r[2] != 0;
@@ -214,15 +213,12 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
                     nsorted: 0,
                 };
                 if !(*wt).byval {
-                    let tc = pg_op(
-                        4,
-                        &[
-                            u64::from((*wt).col.typid),
-                            (PG_TC_CMP_PROC_FINFO | PG_TC_HASH_PROC_FINFO) as u64,
-                            0,
-                            0,
-                            0,
-                        ],
+                    let tc = pwt_type(
+                        (*wt).col.typid,
+                        PG_TC_CMP_PROC_FINFO | PG_TC_HASH_PROC_FINFO,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        false,
                     )?;
                     (*w).cmp = u64_p(tc[4]);
                     (*w).hash = u64_p(tc[5]);
@@ -288,16 +284,13 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
             for i in 0..src.nrt {
                 let mut nl = false;
                 let d = c_try(|| datumRestore(&raw mut p, &raw mut nl))?;
-                let _ = pg_op(10, &[p_u64(src.rtkeys), i as u64, 1, d, u64::from(nl)])?;
+                sift_pwt_key_set(src.rtkeys.cast(), i, d, nl);
             }
             if !mem.is_null() {
                 let k_off = (src.nkeys as usize) * 72;
                 let kptr = src.keys.byte_add(k_off);
                 src.nkeys += 1;
-                let _ = pg_op(
-                    9,
-                    &[p_u64(kptr), i64::from((*inp).member_col) as u64, p_u64(mem)],
-                )?;
+                sift_pwt_search(kptr.cast(), i32::from((*inp).member_col), mem.cast());
             }
             let coord = (*hdr).coord();
             c_try(|| sift_par_worker_attach_custom(coord, seg))?;
@@ -323,7 +316,7 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
                 sift_agg_par_run_end(r);
                 sift_agg_par_engine_end(&raw mut eng);
             })?;
-            let _ = pg_op(3, &[3, p_u64(us)])?;
+            sift_pwt_end(us.cast());
             c_try(|| {
                 table_close(heap, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw());
                 index_close(idx, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw());
@@ -411,29 +404,26 @@ pub unsafe fn sift_agg_par_run(
                     let rs = c_try(|| sift_agg_par_node_estimate_planned(pn, pcxt))?;
                     let mut pinfo = [0u64; 4];
                     fast_workers(opaque(pcxt), opaque(pinfo.as_mut_ptr()));
-                    let usage_sz = pg_op(3, &[2, 0])?[0] as usize;
+                    let usage_sz = sift_pwt_usage_size();
                     let ub = (pinfo[0] as usize) * usage_sz;
                     let wt = (*(*src).spec).scope_weights.cast::<CSiftScopeWeights>();
                     let rtk_sz = rtk_size((*(*pn).sources).rtkeys.cast(), (*(*pn).sources).nrt)?;
                     let snap_sz = c_try(|| EstimateSnapshotSpace((*pn).snap))?;
-                    let _ = pg_op(3, &[0, p_u64(pcxt), rs as u64])?;
-                    let _ = pg_op(
-                        3,
-                        &[0, p_u64(pcxt), (offset_of!(ScopeInHdr, spec) + sl) as u64],
-                    )?;
-                    let _ = pg_op(3, &[0, p_u64(pcxt), rtk_sz as u64])?;
+                    c_try(|| sift_pwt_chunk(pcxt, rs))?;
+                    c_try(|| sift_pwt_chunk(pcxt, offset_of!(ScopeInHdr, spec) + sl))?;
+                    c_try(|| sift_pwt_chunk(pcxt, rtk_sz))?;
                     if !members.is_null() {
-                        let msz = fast_size(opaque(members));
-                        let _ = pg_op(3, &[0, p_u64(pcxt), msz])?;
+                        let msz = fast_size(opaque(members)) as usize;
+                        c_try(|| sift_pwt_chunk(pcxt, msz))?;
                     }
                     if !wt.is_null() {
                         let wsz = wts_size(&*(wt))?;
-                        let _ = pg_op(3, &[0, p_u64(pcxt), wsz as u64])?;
+                        c_try(|| sift_pwt_chunk(pcxt, wsz))?;
                     }
-                    let _ = pg_op(3, &[0, p_u64(pcxt), snap_sz as u64])?;
-                    let _ = pg_op(3, &[0, p_u64(pcxt), ub as u64])?;
+                    c_try(|| sift_pwt_chunk(pcxt, snap_sz))?;
+                    c_try(|| sift_pwt_chunk(pcxt, ub))?;
                     let nkeys = 5 + i32::from(!members.is_null()) + i32::from(!wt.is_null());
-                    let _ = pg_op(3, &[1, p_u64(pcxt), nkeys as u64])?;
+                    c_try(|| sift_pwt_keys(pcxt, nkeys))?;
                     c_try(|| InitializeParallelDSM(pcxt))?;
                     fast_workers(opaque(pcxt), opaque(pinfo.as_mut_ptr()));
                     let seg: *mut u8 = u64_p(pinfo[2]);
@@ -459,7 +449,7 @@ pub unsafe fn sift_agg_par_run(
                         sift_pg_base::guard::copy_opt((&raw const nrt).cast::<u8>(), o.cast(), 4);
                         o = o.add(4);
                         for i in 0..nrt {
-                            let r = pg_op(10, &[p_u64((*(*pn).sources).rtkeys), i as u64, 0])?;
+                            let r = pwt_key_read((*(*pn).sources).rtkeys.cast(), i)?;
                             c_try(|| {
                                 datumSerialize(
                                     r[0],
@@ -556,7 +546,7 @@ pub unsafe fn sift_agg_par_run(
                                     (*(*pn).hdr).stats(i),
                                 );
                                 if i > 0 {
-                                    let _ = pg_op(3, &[4, p_u64(us), (i - 1) as u64])?;
+                                    sift_pwt_accum(us.cast(), (i - 1) as usize);
                                 }
                             }
                         }

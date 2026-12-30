@@ -1,13 +1,13 @@
-use crate::common::alloc_pg_bytes;
 use crate::consts::WAIT_SLICE_MS;
 use crate::gpu::wire::{CSiftGpuShm, CSiftGpuSlot, CSiftVkJob, CSiftVkResult};
 use core::ffi::c_void;
 use core::ptr;
 use core::sync::atomic::{Ordering, fence};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_gpu::{
     SIFT_GPU_SLOTS, SIFT_GPU_STAGE_BYTES, SIFT_GPU_STALE_US, SIFT_VK_RETRY_WORDS, slot_word_gen,
 };
+use sift_host::SiftError;
 const SLOT_WAIT_MS: i32 = 20;
 pub use crate::consts::SIFT_GPU_W_READY;
 pub const SIFT_GPU_S_FREE: u32 = 0;
@@ -426,17 +426,12 @@ pub unsafe fn sift_rs_gpu_slot_result(
     cx: *mut HostMemCtx,
     res: *mut CSiftVkResult,
     ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let (acc, cand, retry_words) = ((*s).acc_bytes, (*s).cand_bytes, (*s).res.retry_words);
         let bytes = acc + cand + u64::from(retry_words) * 8;
         let data = if bytes > 0 {
-            let p = alloc_pg_bytes(cx, bytes as usize, 8, false, err).cast::<u8>();
-            if p.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            p
+            crate::common::pg_alloc_bytes(cx, bytes as usize, 8, false)?
         } else {
             ptr::null_mut()
         };
@@ -460,23 +455,20 @@ pub unsafe fn sift_rs_gpu_slot_result(
             if off < bytes {
                 if !sift_gpu_slot_move(s, gen_id, SIFT_GPU_S_PAGE, SIFT_GPU_S_RUNNING) {
                     *ok_out = false;
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
                 sift_r3_gpu_set_latch((*shm).worker_procno);
                 let mut wstate = 0u32;
-                crate::try_status!(crate::common::status(
-                    sift_rs_gpu_slot_wait(shm, s, gen_id, &mut wstate),
-                    err
-                ));
+                sift_rs_gpu_slot_wait(shm, s, gen_id, &mut wstate)?;
                 if wstate == SIFT_GPU_S_FREE || !result_has_data((*s).status) {
                     *ok_out = false;
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
             }
         }
         *ok_out = true;
     }
-    SiftStatus::Ok
+    Ok(())
 }
 pub unsafe fn sift_gpu_slot_abandon(shm: *mut CSiftGpuShm, s: *mut CSiftGpuSlot, gen_id: u32) {
     unsafe {

@@ -566,15 +566,12 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
                 } else {
                     let call = (*(*owner).spec).agg.add(j as usize);
                     if !is_text_slot(&*call) {
-                        crate::guard::call_host(|eb| {
-                            sift_r3_sp_merge_acc(
-                                owner.cast(),
-                                call.cast(),
-                                d_acc.cast(),
-                                s_acc.cast(),
-                                eb,
-                            )
-                        })?;
+                        sift_r3_sp_merge_acc(
+                            owner.cast(),
+                            call.cast(),
+                            d_acc.cast(),
+                            s_acc.cast(),
+                        )?;
                     }
                 }
             }

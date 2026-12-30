@@ -7,7 +7,8 @@ use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     ChangeVarNodes, CreateExprContext, FreeExprContext, c_try, check_interrupts, copyObjectImpl,
     exprType, fast_estate, get_commutator, getBaseType, lappend, list_len, list_nth_ptr, mcxt_cur,
-    node_fields, node_tag, p_u64, palloc0, plan_op, pwt_pg_entry, table_open, u64_p,
+    node_fields, node_tag, palloc0, pwt_pg_entry, sift_plan_array, sift_plan_nulltest,
+    sift_plan_operator, table_open, u64_p,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::win_topn::{
@@ -120,7 +121,7 @@ unsafe fn clause_to_indexqual(
             let arg = strip_domain_relabel(u64_p(nf[1]))?;
             if node_tag(arg.cast()) == PWT_TAG_VAR && index_var_ok(arg.cast(), rti, schema, false)?
             {
-                return Ok(u64_p(plan_op(9, &[0, p_u64(clause), p_u64(arg)])?[0]));
+                return Ok(c_try(|| sift_plan_nulltest(clause.cast(), arg.cast()))?.cast());
             }
             return Ok(ptr::null_mut());
         }
@@ -152,9 +153,9 @@ unsafe fn clause_to_indexqual(
             if !(BT_LESS_STRAT..=BT_GREATER_STRAT).contains(&strat) {
                 return Ok(ptr::null_mut());
             }
-            return Ok(u64_p(
-                plan_op(9, &[1, p_u64(clause), p_u64(l), u64::from(opno), p_u64(r)])?[0],
-            ));
+            return Ok(
+                c_try(|| sift_plan_operator(clause.cast(), l.cast(), opno, r.cast()))?.cast(),
+            );
         }
         if tag == PWT_TAG_SCALARARRAYOP {
             let sf = node_fields(6, clause.cast())?;
@@ -177,9 +178,7 @@ unsafe fn clause_to_indexqual(
             if c_try(|| get_op_opfamily_strategy(opno, opfam))? != BT_EQUAL_STRAT {
                 return Ok(ptr::null_mut());
             }
-            return Ok(u64_p(
-                plan_op(9, &[2, p_u64(clause), p_u64(l), 0, p_u64(r)])?[0],
-            ));
+            return Ok(c_try(|| sift_plan_array(clause.cast(), l.cast(), r.cast()))?.cast());
         }
     }
     Ok(ptr::null_mut())

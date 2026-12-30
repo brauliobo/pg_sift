@@ -6,11 +6,10 @@ use crate::leaf::first_cells::sift_r3_datum_copy_in;
 use crate::leaf::grp_compact::group_compact_key_datums_rs;
 use crate::leaf::grp_rec_out::group_key_datums_rs;
 
-use crate::two::hash::{sift_rs_two_hash_next, sift_rs_two_hash_probe};
 use crate::win::partsort::{CSiftAggBatch, CSiftAggSource, CSiftWinPsSpec, CSiftWinSpillOut};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostSlot, PgExprContext, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostSlot, PgExprContext};
 use sift_host::SiftError;
 pub unsafe fn sift_r3_tf_put_strview(
     data: *mut u8,
@@ -27,20 +26,10 @@ pub unsafe fn sift_r3_tf_datum_copy(
     d: usize,
     typbyval: bool,
     typlen: i16,
-    out: &mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let mut res = 0u64;
-        let st = crate::common::status(
-            sift_r3_datum_copy_in(ptr::null_mut(), d as u64, typbyval, typlen, &mut res),
-            err,
-        );
-        if st.is_ok() {
-            *out = res as usize;
-        }
-        st
-    }
+) -> Result<usize, SiftError> {
+    let mut res = 0u64;
+    unsafe { sift_r3_datum_copy_in(ptr::null_mut(), d as u64, typbyval, typlen, &mut res)? };
+    Ok(res as usize)
 }
 pub unsafe fn sift_r3_tf_flush(
     group: *mut u8,
@@ -69,8 +58,9 @@ pub unsafe fn sift_r3_tf_flush(
             bs.has_sel = false;
             crate::host::sift_agg_group_update(group.cast(), bs, keyvec.cast(), argvec.cast());
             crate::pg::externs::MemoryContextReset(bcx.cast());
-            let _ =
-                crate::abi::pg_leaves::plan_op(11, &[0, crate::abi::pg_leaves::p_u64(econtext)]);
+            let _ = crate::abi::pg_leaves::c_try(|| {
+                crate::abi::pg_leaves::sift_plan_reset(econtext.cast())
+            });
         })
     }
 }
@@ -125,7 +115,7 @@ pub unsafe fn sift_r3_tf_slot_getattr(
     }
 }
 pub unsafe fn sift_r3_tf_set_outer_tuple(econtext: *mut PgExprContext, spine: *mut u8) {
-    unsafe { crate::leaf::set_outer_tuple(econtext.cast(), spine) };
+    unsafe { super::direct::sift_leaf_outer(econtext.cast(), spine.cast()) };
 }
 pub unsafe fn sift_r3_tf_merge_dist(
     group: *mut u8,
@@ -133,9 +123,8 @@ pub unsafe fn sift_r3_tf_merge_dist(
     keyvec: *const *mut u8,
     dist_arg: *mut u8,
     n: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), SiftError> {
+    crate::guard::call_host(|err| unsafe {
         sift_rs_cells_dist_update(
             group.cast(),
             &distinct,
@@ -149,16 +138,15 @@ pub unsafe fn sift_r3_tf_merge_dist(
             0,
             err,
         )
-    }
+    })
 }
 pub unsafe fn sift_r3_tf_merge_cells(
     group: *mut u8,
     keyvec: *const *mut u8,
     acc: *const u8,
     n: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), SiftError> {
+    crate::guard::call_host(|err| unsafe {
         sift_rs_cells_update(
             group.cast(),
             ptr::null(),
@@ -171,7 +159,7 @@ pub unsafe fn sift_r3_tf_merge_cells(
             ptr::null(),
             err,
         )
-    }
+    })
 }
 pub unsafe fn sift_r3_tf_group_finish(group: *mut u8) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -221,20 +209,6 @@ pub unsafe fn sift_r3_tf_exec_arm_next(
     out_slot: &mut *mut HostSlot,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { crate::leaf::rows_th::sift_r3_th_exec_proc_node(arm.cast(), out_slot) }
-}
-pub unsafe fn sift_r3_tf_hash_probe(
-    hash: *mut u8,
-    cell: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_two_hash_probe(hash.cast(), cell.cast(), err) }
-}
-pub unsafe fn sift_r3_tf_hash_next(
-    hash: *mut u8,
-    out_spine: &mut *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_two_hash_next(hash.cast(), core::ptr::from_mut(out_spine).cast(), err) }
 }
 pub unsafe fn sift_r3_tf_run_raw(
     ist: *mut u8,
@@ -293,7 +267,7 @@ pub unsafe fn sift_r3_tf_run_raw(
     }
 }
 pub unsafe fn sift_r3_ps_collate_is_c(collid: u32) -> bool {
-    unsafe { crate::leaf::collate_is_c(i64::from(collid)) != 0 }
+    unsafe { crate::abi::inline::sift_collate_is_c(collid) }
 }
 pub unsafe fn sift_r3_ps_varstr_cmp(
     va: *const u8,
@@ -374,7 +348,7 @@ pub unsafe fn sift_r3_ps_src_next(
     }
 }
 pub unsafe fn sift_r3_ps_src_close(s: *mut CSiftAggSource) {
-    unsafe { crate::leaf::ps_src_close(s.cast()) };
+    unsafe { super::direct::sift_leaf_source_close(s.cast()) };
 }
 pub unsafe fn sift_r3_ps_spill_begin(
     cx: *mut HostMemCtx,
@@ -420,7 +394,7 @@ pub unsafe fn sift_r3_ps_spill_read(
     }
 }
 pub unsafe fn sift_r3_ps_spill_end(sp: *mut sift_abi::handles::SiftAggSpec) {
-    unsafe { crate::leaf::ps_spill_end(sp.cast()) };
+    unsafe { crate::win::spill_run::sift_win_spill_end(sp.cast()) };
 }
 unsafe extern "C" {
     pub fn sift_r3_ps_vtable(
@@ -441,7 +415,7 @@ unsafe extern "C" {
     );
 }
 pub unsafe fn sift_r3_gtopk_work_budget() -> u64 {
-    unsafe { crate::leaf::work_budget() }
+    unsafe { crate::abi::inline::sift_work_budget() }
 }
 pub unsafe fn sift_r3_gtopk_init_pg(
     cx: *mut HostMemCtx,
@@ -467,7 +441,7 @@ pub unsafe fn sift_r3_gtopk_init_pg(
     Ok((attributes as i32, support.cast()))
 }
 pub unsafe fn sift_r3_gtopk_ssup_at(ssup: *mut u8, i: i32) -> *mut u8 {
-    unsafe { (crate::leaf::gtopk_ssup_at(ssup, i64::from(i)) as usize as *mut u8).cast() }
+    unsafe { super::direct::sift_leaf_sort_key(ssup.cast(), i).cast() }
 }
 pub unsafe fn sift_r3_gtopk_cmp_item(
     ssup: *mut u8,
@@ -506,32 +480,26 @@ unsafe fn gtopk_cmp_cb(
     worst: u64,
     worst_null: bool,
     order: *mut u8,
-    cmp_out: *mut i32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut gtopk_cmp_index1 = 0;
+) -> Result<i32, SiftError> {
+    let mut cmp = 0i64;
     unsafe {
-        let status = super::leaves::sift_pg_gtopk_cmp(
-            i64::from(i),
-            &mut gtopk_cmp_index1,
-            cb.cast(),
-            ctx.cast(),
-            order.cast(),
-            sub_op,
-            worst,
-            u64::from(worst_null),
-            0,
-            0,
-            err,
-        );
-        if status.is_ok() {
-            *cmp_out = {
-                let value = gtopk_cmp_index1;
-                value as i32
-            };
-        }
-        status
+        crate::guard::call_host(|err| {
+            super::leaves::sift_pg_gtopk_cmp(
+                i64::from(i),
+                &mut cmp,
+                cb.cast(),
+                ctx.cast(),
+                order.cast(),
+                sub_op,
+                worst,
+                u64::from(worst_null),
+                0,
+                0,
+                err,
+            )
+        })?;
     }
+    Ok(cmp as i32)
 }
 pub unsafe fn sift_r3_gtopk_call_compare(
     compare: unsafe extern "C" fn(*mut c_void, i32, u64, bool, *mut c_void) -> i32,
@@ -540,9 +508,7 @@ pub unsafe fn sift_r3_gtopk_call_compare(
     worst: u64,
     worst_null: bool,
     order: *mut u8,
-    cmp_out: *mut i32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<i32, SiftError> {
     unsafe {
         gtopk_cmp_cb(
             1,
@@ -552,8 +518,6 @@ pub unsafe fn sift_r3_gtopk_call_compare(
             worst,
             worst_null,
             order,
-            cmp_out,
-            err,
         )
     }
 }
@@ -564,9 +528,7 @@ pub unsafe fn sift_r3_gtopk_call_value_cmp(
     worst: u64,
     worst_null: bool,
     order: *mut u8,
-    cmp_out: *mut i32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<i32, SiftError> {
     unsafe {
         gtopk_cmp_cb(
             2,
@@ -576,8 +538,6 @@ pub unsafe fn sift_r3_gtopk_call_value_cmp(
             worst,
             worst_null,
             order,
-            cmp_out,
-            err,
         )
     }
 }
@@ -706,8 +666,11 @@ pub unsafe fn sift_r3_gtopk_sort_end(
     out_slot: *mut u8,
 ) {
     unsafe {
-        crate::leaf::gtopk_sort_end(sort.cast(), in_slot);
-        crate::leaf::release_slot(out_slot);
+        crate::shared::externs::tuplesort_end(sort.cast());
+        crate::abi::pg_sys::ExecDropSingleTupleTableSlot(in_slot.cast());
+        if !out_slot.is_null() {
+            crate::abi::pg_sys::ExecDropSingleTupleTableSlot(out_slot.cast());
+        }
     }
 }
 pub unsafe fn sift_r3_topk_run_init_pg(
@@ -732,7 +695,15 @@ pub unsafe fn sift_r3_topk_run_init_pg(
     Ok((natts as i32, context.cast()))
 }
 pub unsafe fn sift_r3_topk_tmp_release(tmp: *mut HostMemCtx, uses: *mut u32) {
-    unsafe { crate::leaf::topk_tmp_release(tmp.cast(), uses.cast()) };
+    unsafe {
+        let next = *uses + 1;
+        if next >= 64 || crate::pg::externs::MemoryContextMemAllocated(tmp, false) > 65536 {
+            crate::pg::externs::MemoryContextReset(tmp);
+            *uses = 0;
+        } else {
+            *uses = next;
+        }
+    }
 }
 pub unsafe fn sift_r3_topk_having(
     qual: *mut sift_abi::PgList,

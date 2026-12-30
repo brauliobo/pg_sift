@@ -368,10 +368,9 @@ pub unsafe fn sift_rs_topk_run_next(
 }
 fn run_wants_with(
     r: &mut CSiftAggTopKRun,
-    check: impl FnOnce(*mut CSiftGTopK, *mut bool) -> Result<(), SiftError>,
+    check: impl FnOnce(*mut CSiftGTopK) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
-    let mut wants = false;
-    check(r.heap, &mut wants)?;
+    let wants = check(r.heap)?;
     if !wants {
         r.refused += 1;
     }
@@ -382,22 +381,14 @@ pub unsafe fn sift_rs_topk_run_wants(
     value: TopKValueFn,
     ctx: *mut c_void,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        run_wants_with(r_ptr, |h, w| {
-            crate::guard::call_host(|eb| sift_rs_gtopk_wants(h, value, ctx, w, eb))
-        })
-    }
+    unsafe { run_wants_with(r_ptr, |h| sift_rs_gtopk_wants(h, value, ctx)) }
 }
 pub unsafe fn sift_rs_topk_run_wants_compare(
     r_ptr: &mut CSiftAggTopKRun,
     compare: TopKCompareFn,
     ctx: *mut c_void,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        run_wants_with(r_ptr, |h, w| {
-            crate::guard::call_host(|eb| sift_rs_gtopk_wants_compare(h, compare, ctx, w, eb))
-        })
-    }
+    unsafe { run_wants_with(r_ptr, |h| sift_rs_gtopk_wants_compare(h, compare, ctx)) }
 }
 pub unsafe fn sift_rs_topk_run_put(
     r: &mut CSiftAggTopKRun,

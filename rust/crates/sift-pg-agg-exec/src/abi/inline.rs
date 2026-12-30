@@ -2,9 +2,9 @@ use crate::abi::agg::{CAggAcc, CSiftHugeBytes};
 use crate::abi::par::{PWT_TAG_RELABEL, SIFT_DIST_CACHE_SLOTS, SIFT_TSLOT_INLINE};
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    MemoryContextAlloc, PG_MAX_ALLOC_SIZE, ereport_err, fast_budget_close, fast_budget_join,
-    fast_budget_leave, fast_disabled, float_overflow_error, node_fields, node_tag, p_u64, pg_op,
-    pg_realloc, pwt_pg_entry, repalloc_huge_try, u64_p,
+    MemoryContextAlloc, PG_MAX_ALLOC_SIZE, c_try, ereport_err, fast_budget_close, fast_budget_join,
+    fast_budget_leave, fast_disabled, float_overflow_error, node_fields, node_tag, pg_realloc,
+    pwt_pg_entry, repalloc_huge_try, sift_pwt_finalize, sift_pwt_invariant, u64_p,
 };
 use crate::abi::spec::{CSiftAggCall, CSiftAggExt, CSiftAggSpec};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT, SIFT_HT_NO_EXT};
@@ -93,10 +93,7 @@ pub fn sift_path_disabled(p: *const c_void) -> bool {
 }
 #[inline]
 pub fn sift_tupdesc_finalize(td: *mut sift_abi::PgTupleDesc) {
-    pwt_pg_entry(|| {
-        let _ = pg_op(13, &[0, p_u64(td)])?;
-        Ok(())
-    });
+    pwt_pg_entry(|| unsafe { c_try(|| sift_pwt_finalize(td)) });
 }
 #[inline]
 pub unsafe fn sift_collate_is_c(collid: u32) -> bool {
@@ -323,12 +320,11 @@ pub unsafe fn sift_dist_cache_seen(
 pub unsafe fn sift_rec_table_init(ht: *mut CSiftSaltedHT, slots: u32, s: &CSiftRadixShape) {
     unsafe {
         if !(s.ext_dist_off == SIFT_HT_NO_EXT || (!s.inline_ext && s.flush.is_null())) {
-            let _ = pg_op(
-                2,
-                &[p_u64(
+            let _ = c_try(|| {
+                sift_pwt_invariant(
                     c"a group table keeps its count(DISTINCT) sets in an inline state or flushes them as the caller's records".as_ptr(),
-                )],
-            );
+                )
+            });
         }
         sift_ht_init_ex(ht, slots, s.wide_key, s.ext_stride, s.ext_dist_off);
         (*ht).inline_ext = s.inline_ext;

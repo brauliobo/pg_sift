@@ -665,7 +665,7 @@ pub fn stream_scaled_sum_datum(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
 }
 pub fn stream_key_datum(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
-        a.u0 = c_try(|| crate::leaf::int_key_datum(a.u1 as usize as *const u8, a.i0))?;
+        a.u0 = c_try(|| crate::leaf::direct::sift_leaf_int_key(a.u1 as u32, a.i0))?;
         Ok(())
     }
 }

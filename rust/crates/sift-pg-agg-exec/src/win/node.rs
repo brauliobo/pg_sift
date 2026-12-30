@@ -6,9 +6,9 @@ use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     ExplainPropertyBool, c_try, check_interrupts, equal, fast_clear, fast_flags, fast_scan,
     fast_set_state, fast_state, fast_store, fast_tuple, invariant_check, list_len, list_nth_i32,
-    list_nth_ptr, mcxt_alloc_aligned, mcxt_create_small, mcxt_cur, node_fields, node_tag, p_u64,
-    palloc0, pg_op, pwt_pg_entry, sift_agg_release_src_cx, sift_win_partsort_open,
-    sift_work_budget, u64_p,
+    list_nth_ptr, mcxt_alloc_aligned, mcxt_create_small, mcxt_cur, node_fields,
+    node_tag, palloc0, pwt_pg_entry, sift_agg_release_src_cx, sift_pwt_rescan,
+    sift_win_partsort_open, sift_work_budget, u64_p,
 };
 use crate::abi::win_topn::CSiftAggSplitQuals;
 use crate::guard::run_ffi;
@@ -544,7 +544,7 @@ pub unsafe extern "C" fn sift_rs_pwt_win_rescan(
             let st = &mut *u64_p::<WindowState>(fast_state(opaque(node)));
             window_release(st)?;
             c_try(|| MemoryContextReset(st.row_cx))?;
-            let _ = pg_op(11, &[p_u64(node)])?;
+            c_try(|| sift_pwt_rescan(node.cast()))?;
             Ok(())
         })
     }

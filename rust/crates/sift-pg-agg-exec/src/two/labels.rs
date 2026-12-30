@@ -7,7 +7,7 @@ use crate::abi::pg_leaves::{
     alloc_null_safe_cstr, c_try, contain_volatile_functions, cstr_from_ptr, equal, exprCollation,
     exprType, fast_string, get_attname, get_sortgroupclause_expr, get_sortgroupclause_tle,
     getBaseType, lappend, lappend_int, list_len, list_member, list_nth_ptr, makeString,
-    node_fields, node_tag, p_u64, plan_op, quote_identifier, u64_p,
+    node_fields, node_tag, plan_rte, quote_identifier, u64_p,
 };
 use crate::abi::win_topn::{CTwoArm, CTwoPlan};
 use crate::consts::INT8OID;
@@ -25,7 +25,7 @@ unsafe fn stripped(mut e: *mut u8) -> Result<*mut u8, SiftError> {
 }
 unsafe fn elem_label(sub: *mut u8, vno: u64, vatt: i16) -> Result<String, SiftError> {
     unsafe {
-        let rte = plan_op(2, &[p_u64(sub), 0, vno, i64::from(vatt) as u64])?;
+        let rte = plan_rte(sub.cast(), ptr::null_mut(), vno as u32, i32::from(vatt))?;
         let alias = cstr_from_ptr(u64_p(rte[2]));
         let colname = cstr_from_ptr(u64_p(rte[4]));
         let funcs: *mut sift_abi::PgList = u64_p(rte[5]);
@@ -92,7 +92,7 @@ unsafe fn expr_label(sub: *mut u8, e_in: *mut u8) -> Result<String, SiftError> {
         if vf[2] != 0 || vatt <= 0 {
             return Ok("(expression)".to_owned());
         }
-        let rte = plan_op(2, &[p_u64(sub), 0, vno, i64::from(vatt) as u64])?;
+        let rte = plan_rte(sub.cast(), ptr::null_mut(), vno as u32, i32::from(vatt))?;
         if rte[1] == PG_RTE_RELATION {
             let an = c_try(|| get_attname(rte[0] as u32, vatt, false))?;
             return Ok(cstr_from_ptr(an).to_owned());
@@ -143,7 +143,12 @@ unsafe fn keys_label(t: *const CTwoPlan) -> Result<*mut u8, SiftError> {
                 && dim_var_in_plan(&*(t), node_fields(0, e)?[0] as i32)?
             {
                 let vf = node_fields(0, e)?;
-                let rte = plan_op(2, &[p_u64((*t).root), 0, vf[0], vf[1]])?;
+                let rte = plan_rte(
+                    (*t).root.cast(),
+                    ptr::null_mut(),
+                    vf[0] as u32,
+                    vf[1] as i32,
+                )?;
                 let qa = cstr_from_ptr(c_try(|| quote_identifier(u64_p(rte[2])))?).to_owned();
                 let qc = cstr_from_ptr(c_try(|| quote_identifier(u64_p(rte[3])))?).to_owned();
                 format!("{}.{}", qa, qc)

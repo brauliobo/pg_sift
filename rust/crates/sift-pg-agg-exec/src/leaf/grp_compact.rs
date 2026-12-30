@@ -45,20 +45,15 @@ pub unsafe fn group_dist_dict_rows_rs(
     unsafe {
         let mut miss_rows = [0u16; VEC_LEN];
         let mut miss_slots = [ptr::null_mut::<CSiftAggSlot64>(); VEC_LEN];
-        let mut n_miss = 0u16;
-        crate::guard::call_host(|__eb| {
-            sift_rs_group_dist_dict_filter(
-                g.cast(),
-                set.cast(),
-                j,
-                argvec,
-                n,
-                miss_rows.as_mut_ptr(),
-                miss_slots.as_mut_ptr(),
-                &mut n_miss,
-                __eb,
-            )
-        })?;
+        let n_miss = sift_rs_group_dist_dict_filter(
+            g.cast(),
+            set.cast(),
+            j,
+            argvec,
+            n,
+            miss_rows.as_mut_ptr(),
+            miss_slots.as_mut_ptr(),
+        )?;
         for i in 0..n_miss as usize {
             (sift_r3_dist_row_to_dist_pg(g, set, j, argvec, miss_rows[i], miss_slots[i]))?;
         }
@@ -306,11 +301,17 @@ unsafe fn compact_state_fold_rs(
     state: *mut u64,
     v: *const CSiftVec,
     r: u16,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         if (*v).r#type == SVEC_F64 && ((*a).kind == SAGG_SUM || (*a).kind == SAGG_AVG) {
-            return sift_rs_group_fold_row(g, a, state.cast(), v, ptr::null(), r, err);
+            return host_result!(sift_rs_group_fold_row(
+                g,
+                a,
+                state.cast(),
+                v,
+                ptr::null(),
+                r
+            ));
         }
         if vec_is_valid(&*v, usize::from(r)) {
             if (*a).kind == SAGG_SUM || (*a).kind == SAGG_AVG {
@@ -324,12 +325,11 @@ unsafe fn compact_state_fold_rs(
                     *state.add(1) = (*state.add(1)).wrapping_add(x as u64);
                 }
             } else if (*a).kind == SAGG_MIN || (*a).kind == SAGG_MAX {
-                crate::try_status!(fold_two_word_acc(g, a, state, v, r, err));
-                return SiftStatus::Ok;
+                return fold_two_word_acc(g, a, state, v, r);
             }
             *state = (*state).wrapping_add(1);
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 unsafe fn fold_two_word_acc(
@@ -338,8 +338,7 @@ unsafe fn fold_two_word_acc(
     st_p: *mut u64,
     v: *const CSiftVec,
     r: u16,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut acc = CAggAcc {
             n: *st_p as i64,
@@ -347,12 +346,17 @@ unsafe fn fold_two_word_acc(
             v1: 0,
             aux: 0,
         };
-        let st = sift_rs_group_fold_row(g, a, &raw mut acc, v, ptr::null(), r, err);
-        if st.is_ok() {
-            *st_p = acc.n as u64;
-            *st_p.add(1) = acc.v0;
-        }
-        st
+        host_result!(sift_rs_group_fold_row(
+            g,
+            a,
+            &raw mut acc,
+            v,
+            ptr::null(),
+            r
+        ))?;
+        *st_p = acc.n as u64;
+        *st_p.add(1) = acc.v0;
+        Ok(())
     }
 }
 unsafe fn compact_gid_fold_rs(
@@ -401,7 +405,7 @@ unsafe fn compact_gid_fold_rs(
                         sift_rs_group_fold_row(g, a, st_p.cast(), v, ptr::null(), r, __eb)
                     })?;
                 } else {
-                    crate::guard::call_host(|__eb| fold_two_word_acc(g, a, st_p, v, r, __eb))?;
+                    fold_two_word_acc(g, a, st_p, v, r)?;
                 }
             }
         }
@@ -452,43 +456,21 @@ pub unsafe fn sift_rs_group_compact_batch_run(
     bs: *const CSiftBatchSel,
     keyvec: *const *mut CSiftVec,
     argvec: *const *mut CSiftVec,
-    handled_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut cslots = [ptr::null_mut::<u64>(); VEC_LEN];
-        let (mut n, mut action) = (0u16, 0u8);
-        crate::try_status!(sift_rs_group_compact_batch(
-            g.cast(),
-            set.cast(),
-            bs,
-            keyvec,
-            cslots.as_mut_ptr(),
-            &mut n,
-            &mut action,
-            err
-        ));
+        let (n, action) =
+            sift_rs_group_compact_batch(g.cast(), set.cast(), bs, keyvec, cslots.as_mut_ptr())?;
         match action {
-            0 => {
-                *handled_out = false;
-                SiftStatus::Ok
-            }
-            1 => {
-                *handled_out = true;
-                SiftStatus::Ok
-            }
+            0 => Ok(false),
+            1 => Ok(true),
             2 | 3 => {
-                let st = crate::common::status(group_compact_flush_rs(g, set, action == 3), err);
-                *handled_out = false;
-                st
+                group_compact_flush_rs(g, set, action == 3)?;
+                Ok(false)
             }
             4 => {
-                let st = crate::common::status(
-                    compact_gid_fold_rs((*set).cmp, g, cslots.as_ptr(), n, argvec),
-                    err,
-                );
-                *handled_out = true;
-                st
+                compact_gid_fold_rs((*set).cmp, g, cslots.as_ptr(), n, argvec)?;
+                Ok(true)
             }
             _ => {
                 let c = &*(*set).cmp;
@@ -500,19 +482,17 @@ pub unsafe fn sift_rs_group_compact_batch_run(
                         .enumerate()
                     {
                         if wo >= 0 {
-                            crate::try_status!(compact_state_fold_rs(
+                            compact_state_fold_rs(
                                 g,
                                 (*(*g).spec).agg.add(j),
                                 cslots[k].add(wo as usize),
                                 *argvec.add(j),
                                 r,
-                                err,
-                            ));
+                            )?;
                         }
                     }
                 }
-                *handled_out = true;
-                SiftStatus::Ok
+                Ok(true)
             }
         }
     }

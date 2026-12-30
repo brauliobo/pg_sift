@@ -50,7 +50,7 @@ use sift_abi::HostMemCtx;
 use sift_abi::handles::{ExprState, SiftAggSpec, SiftTwoExtPlan};
 use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe fn group_dist_init(g: *mut CSiftAggGroup) {
-    unsafe { pg_global::call(|eb| sift_rs_group_dist_init(g, eb)) };
+    crate::common::pg_run_void(|| unsafe { sift_rs_group_dist_init(g) });
 }
 pub unsafe fn sift_agg_first_new(
     cx: *mut HostMemCtx,
@@ -491,13 +491,9 @@ pub unsafe fn group_compact_batch(
     kv: *const *mut CSiftVec,
     av: *const *mut CSiftVec,
 ) -> bool {
-    let mut handled = false;
-    unsafe {
-        pg_global::call(|eb| {
-            sift_rs_group_compact_batch_run(g, s, bs, kv, av, &raw mut handled, eb)
-        });
-    }
-    handled
+    crate::common::pg_run(false, || unsafe {
+        sift_rs_group_compact_batch_run(g, s, bs, kv, av)
+    })
 }
 pub unsafe fn group_gid_fold_slice(
     g: *mut CSiftAggGroup,

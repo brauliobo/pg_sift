@@ -79,9 +79,8 @@ fn sift_r3_tf_f4_wide(d: usize) -> f64 {
 }
 use crate::leaf::{
     eval_fold_expr, sift_r3_tf_alloc_outer_spec, sift_r3_tf_datum_copy, sift_r3_tf_exec_arm_next,
-    sift_r3_tf_flush, sift_r3_tf_group_finish, sift_r3_tf_hash_next, sift_r3_tf_hash_probe,
-    sift_r3_tf_merge_cells, sift_r3_tf_merge_dist, sift_r3_tf_put_strview,
-    sift_r3_tf_set_outer_tuple, sift_r3_tf_slot_getattr,
+    sift_r3_tf_flush, sift_r3_tf_group_finish, sift_r3_tf_merge_cells, sift_r3_tf_merge_dist,
+    sift_r3_tf_put_strview, sift_r3_tf_set_outer_tuple, sift_r3_tf_slot_getattr,
 };
 #[inline]
 unsafe fn rd<T: Copy>(base: *const u8, off: usize) -> T {
@@ -201,10 +200,7 @@ unsafe fn put_val(inp: &TwoIn, r: u16, d: usize) -> Result<(), sift_host::SiftEr
             }
             SVEC_STRVIEW => return sift_r3_tf_put_strview(inp.data, r, d),
             SVEC_DATUM => {
-                let mut copied = 0usize;
-                crate::guard::call_host(|eb| {
-                    sift_r3_tf_datum_copy(d, inp.typbyval, inp.typlen, &mut copied, eb)
-                })?;
+                let copied = sift_r3_tf_datum_copy(d, inp.typbyval, inp.typlen)?;
                 core::ptr::write_unaligned(inp.data.cast::<usize>().add(r as usize), copied);
             }
             _ => {
@@ -399,26 +395,28 @@ pub unsafe fn sift_rs_two_fold_merge_vecs(
         err,
     }: SiftRsTwoFoldMergeVecsArgs,
 ) -> SiftStatus {
-    unsafe {
-        if n == 0 {
-            return SiftStatus::Ok;
+    let res = (|| -> Result<(), sift_host::SiftError> {
+        unsafe {
+            if n == 0 {
+                return Ok(());
+            }
+            flush_fold(&mut *(f))?;
+            if distinct >= 0 {
+                sift_r3_tf_merge_dist(
+                    (*f).group.cast(),
+                    distinct,
+                    keyvec.cast(),
+                    dist_arg.cast(),
+                    n,
+                )?;
+            } else {
+                sift_r3_tf_merge_cells((*f).group.cast(), keyvec.cast(), acc.cast(), n)?;
+            }
+            (*f).cells += cells;
+            Ok(())
         }
-        crate::try_status!(crate::common::status(flush_fold(&mut *(f)), err));
-        crate::try_status!(if distinct >= 0 {
-            sift_r3_tf_merge_dist(
-                (*f).group.cast(),
-                distinct,
-                keyvec.cast(),
-                dist_arg.cast(),
-                n,
-                err,
-            )
-        } else {
-            sift_r3_tf_merge_cells((*f).group.cast(), keyvec.cast(), acc.cast(), n, err)
-        });
-        (*f).cells += cells;
-        SiftStatus::Ok
-    }
+    })();
+    unsafe { crate::common::status(res, err) }
 }
 unsafe fn fold_row_in_bcx(
     f: *mut TwoFold,
@@ -502,9 +500,8 @@ pub unsafe fn sift_rs_two_fold_cell(
     f: *mut TwoFold,
     cell: *mut c_void,
     spine: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::common::status(two_fold_cell(f, cell.cast(), spine.cast()), err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { two_fold_cell(f, cell.cast(), spine.cast()) }
 }
 pub unsafe fn sift_rs_two_fold_finish(
     f: *mut TwoFold,
@@ -558,42 +555,40 @@ pub unsafe fn sift_rs_two_fold_outer_spec(
         Ok(())
     }
 }
+pub(crate) unsafe fn two_fold_arm(
+    fold: *mut TwoFold,
+    arm: *mut c_void,
+    hash: *mut c_void,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        loop {
+            let mut cell = ptr::null_mut();
+            sift_r3_tf_exec_arm_next(arm.cast(), &mut cell)?;
+            if cell.is_null() {
+                return Ok(());
+            }
+            if hash.is_null() {
+                two_fold_cell(fold, cell.cast(), ptr::null_mut())?;
+            } else {
+                crate::two::hash::two_hash_probe(hash.cast(), cell.cast())?;
+                loop {
+                    let spine = crate::two::hash::two_hash_next(hash.cast())?;
+                    if spine.is_null() {
+                        break;
+                    }
+                    two_fold_cell(fold, cell.cast(), spine.cast())?;
+                }
+            }
+        }
+    }
+}
 pub unsafe fn sift_rs_two_fold_arm(
     fold: *mut TwoFold,
     arm: *mut c_void,
     hash: *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        loop {
-            let mut cell = ptr::null_mut();
-            crate::try_status!(crate::common::status(
-                sift_r3_tf_exec_arm_next(arm.cast(), &mut cell),
-                err
-            ));
-            if cell.is_null() {
-                return SiftStatus::Ok;
-            }
-            if hash.is_null() {
-                crate::try_status!(sift_rs_two_fold_cell(
-                    fold,
-                    cell.cast(),
-                    ptr::null_mut(),
-                    err
-                ));
-            } else {
-                crate::try_status!(sift_r3_tf_hash_probe(hash.cast(), cell.cast(), err));
-                loop {
-                    let mut spine = ptr::null_mut();
-                    crate::try_status!(sift_r3_tf_hash_next(hash.cast(), &mut spine, err));
-                    if spine.is_null() {
-                        break;
-                    }
-                    crate::try_status!(sift_rs_two_fold_cell(fold, cell.cast(), spine.cast(), err));
-                }
-            }
-        }
-    }
+    unsafe { crate::common::status(two_fold_arm(fold, arm, hash), err) }
 }
 pub unsafe extern "C" fn sift_two_fold_add_dist_pieces(f: *mut TwoFold, rewrite_ids: u64) {
     unsafe {

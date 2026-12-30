@@ -1,13 +1,13 @@
 use crate::abi::agg::{CAggSet, CSiftAggGroup, CSiftKeyDict};
 use crate::abi::vec::CSiftAggSlot64;
 use crate::c::sift_host_free;
-use crate::common::{alloc_pg_bytes, vec_is_valid};
+use crate::common::{pg_alloc_bytes, vec_is_valid};
 use crate::filter::pivot::sift_fmasks_bits;
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_ht::hash::hash1;
 use sift_vec::VEC_LEN;
 const DICT_PAIRS_CAP: usize = 4 * VEC_LEN;
@@ -58,9 +58,7 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
     n: u16,
     miss_rows: *mut u16,
     miss_slots: *mut *mut CSiftAggSlot64,
-    n_miss_out: &mut u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<u16, SiftError> {
     unsafe {
         let (g, set, spec) = {
             let g = &*g_raw;
@@ -80,20 +78,12 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
         let (ndist, cx, ht_gen) = (g.ndist as usize, g.cx, set.ht.gen_id);
         let mut dpairs = set.dstate.dpairs.cast::<*mut AggDictPairs>();
         if dpairs.is_null() {
-            let p = alloc_pg_bytes(cx, ndist * size_of::<*mut AggDictPairs>(), 8, true, err);
-            if p.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            dpairs = p.cast();
+            dpairs = pg_alloc_bytes(cx, ndist * size_of::<*mut AggDictPairs>(), 8, true)?.cast();
             set.dstate.dpairs = dpairs.cast();
         }
         let mut p_ptr = *dpairs.add(slot_idx);
         if p_ptr.is_null() {
-            let p = alloc_pg_bytes(cx, size_of::<AggDictPairs>(), 8, true, err);
-            if p.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            p_ptr = p.cast();
+            p_ptr = pg_alloc_bytes(cx, size_of::<AggDictPairs>(), 8, true)?.cast();
             *dpairs.add(slot_idx) = p_ptr;
         }
         let pairs = &mut *p_ptr;
@@ -131,8 +121,7 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
             *miss_slots.add(nm) = slot;
             nm += 1;
         }
-        *n_miss_out = nm as u16;
-        SiftStatus::Ok
+        Ok(nm as u16)
     }
 }
 pub unsafe fn group_dist_dict_pairs_free(g_raw: *mut c_void, set_raw: *mut c_void) {

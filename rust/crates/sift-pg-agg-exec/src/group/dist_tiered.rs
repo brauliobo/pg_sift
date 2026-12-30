@@ -2,7 +2,7 @@ use crate::abi::agg::CAggAcc;
 use crate::abi::spec::{CSiftAggCall, agg_col_same};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
 use crate::c::{sift_host_free, sift_host_limit_get};
-use crate::common::{agg_col_class, alloc_pg_bytes, realloc_pg_bytes, vec_int_at, vec_is_valid};
+use crate::common::{agg_col_class, vec_int_at, vec_is_valid};
 use crate::group::abi::{
     CAggFusedGroup, CAggSet, CSiftAggGroup, SIFT_FUSED_MAX_ARMS, call_fusable,
 };
@@ -12,7 +12,6 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 pub const DIST_TIER_IDLE: u32 = 0;
 pub const DIST_TIER_ACTIVE: u32 = 1;
 pub use crate::consts::{DIST_PHASE_FAST, DIST_TIER_MOVED};
@@ -139,30 +138,22 @@ pub(crate) unsafe fn try_ensure_fused_arrays(
 unsafe fn ensure_tiered_arrays(
     g: &mut CSiftAggGroup,
     set: *mut CAggSet,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ds = &mut (*set).dstate;
         let nd = g.ndist.max(1) as usize;
         let cx = g.cx;
         if ds.tiered.is_null() {
-            let p = alloc_pg_bytes(cx, nd * size_of::<*mut c_void>(), 8, true, err);
-            if p.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            ds.tiered = p.cast();
+            ds.tiered =
+                crate::common::pg_alloc_bytes(cx, nd * size_of::<*mut c_void>(), 8, true)?.cast();
         }
         if ds.gflat.is_null() {
-            let p1 = alloc_pg_bytes(cx, nd * size_of::<*mut c_void>(), 8, true, err);
-            let p2 = alloc_pg_bytes(cx, nd * size_of::<u32>(), 4, true, err);
-            if p1.is_null() || p2.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            ds.gflat = p1.cast();
-            ds.tier = p2.cast();
+            ds.gflat =
+                crate::common::pg_alloc_bytes(cx, nd * size_of::<*mut c_void>(), 8, true)?.cast();
+            ds.tier = crate::common::pg_alloc_bytes(cx, nd * size_of::<u32>(), 4, true)?.cast();
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
 #[inline]
 pub unsafe fn nan_row(g: *mut CSiftAggGroup, set: *mut CAggSet, k: usize, j: usize) {
@@ -199,16 +190,11 @@ pub unsafe fn row_takes_value(
 }
 pub unsafe fn sift_rs_group_dist_fused_init(
     g: *mut CSiftAggGroup,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g = &mut *g;
         let (aggs, nd, dagg) = ((*g.spec).agg, g.ndist, g.dagg);
-        let Some((dfused, dfused_arm)) =
-            crate::group::dist_ops::alloc_i32_pair(nd.max(1) as usize, err)
-        else {
-            return SiftStatus::ErrOom;
-        };
+        let (dfused, dfused_arm) = crate::group::dist_ops::alloc_i32_pair(nd.max(1) as usize)?;
         g.dfused = dfused;
         g.dfused_arm = dfused_arm;
         for k in 0..(nd as usize) {
@@ -245,13 +231,10 @@ pub unsafe fn sift_rs_group_dist_fused_init(
                 cap = (cap * 2).max(4);
                 let bytes = (cap as usize) * size_of::<CAggFusedGroup>();
                 let np = if g.fused_plan.is_null() {
-                    alloc_pg_bytes(ptr::null_mut(), bytes, 8, false, err)
+                    crate::common::pg_alloc_bytes(ptr::null_mut(), bytes, 8, false)?
                 } else {
-                    realloc_pg_bytes(g.fused_plan.cast(), bytes, err)
+                    crate::common::pg_realloc_bytes(g.fused_plan.cast(), bytes)?
                 };
-                if np.is_null() {
-                    return SiftStatus::ErrOom;
-                }
                 g.fused_plan = np.cast();
             }
             let fg_ptr = g.fused_plan.add(nfused as usize);
@@ -289,7 +272,7 @@ pub unsafe fn sift_rs_group_dist_fused_init(
             }
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
 pub unsafe fn sift_rs_group_dist_tiered_rows(
     g: *mut CSiftAggGroup,
@@ -299,7 +282,7 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
     n: u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::call_host(|__eb| ensure_tiered_arrays(&mut *(g), set, __eb))?;
+        ensure_tiered_arrays(&mut *(g), set)?;
         let a = (*(*g).spec).agg.add(j as usize);
         let v = &**argvec.add(j as usize);
         let slot = *(*g).dslot.add(j as usize) as u32;

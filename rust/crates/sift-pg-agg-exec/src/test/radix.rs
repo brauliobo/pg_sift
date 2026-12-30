@@ -11,7 +11,6 @@ use crate::vexpr::host::sift_ht_init_ex;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_ht::{hash_bytes, hash1};
 const MODE_WIDE: u32 = 1;
 const MODE_DISTINCT: u32 = 2;
@@ -285,8 +284,7 @@ unsafe fn radix_scan_morsels(c: *mut c_void, sh: &CSiftRadixShape, p: &RadixPara
             n0: 5,
             ..Default::default()
         };
-        let mut eb = SiftErrBuf::default();
-        let _ = pg_op(12, &mut a, &mut eb);
+        let _ = pg_op(12, &mut a);
         sift_radix_local_finish(l);
     }
 }
@@ -412,8 +410,7 @@ unsafe fn radix_merge_parts(
                     n0: 6,
                     ..Default::default()
                 };
-                let mut eb = SiftErrBuf::default();
-                let _ = pg_op(12, &mut a, &mut eb);
+                let _ = pg_op(12, &mut a);
                 sift_ht_destroy(&mut ht);
             }
         }
@@ -423,40 +420,37 @@ unsafe fn radix_merge_parts(
 pub unsafe extern "C" fn sift_rs_radix_test_worker(
     seg: *mut c_void,
     toc: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = SiftTestPgArgs {
-        p0: seg,
-        p1: toc,
-        n0: 2,
-        ..Default::default()
-    };
-    if let Err(st) = pg_op(12, &mut a, err) {
-        return st;
-    }
-    let c = a.p2;
-    let p = unsafe { *a.p3.cast::<RadixParams>() };
-    let mqh = core::ptr::with_exposed_provenance_mut(a.u0 as usize);
-    let sh = make_radix_shape(p.mode);
-    unsafe {
-        if sift_radix_join(c) == 0 {
-            radix_scan_morsels(c, &sh, &p);
-            sift_radix_scan_done(c);
+) -> sift_abi::SiftStatus {
+    let res = (|| -> TestResult<()> {
+        let mut a = SiftTestPgArgs {
+            p0: seg,
+            p1: toc,
+            n0: 2,
+            ..Default::default()
+        };
+        pg_op(12, &mut a)?;
+        let c = a.p2;
+        let p = unsafe { *a.p3.cast::<RadixParams>() };
+        let mqh = core::ptr::with_exposed_provenance_mut(a.u0 as usize);
+        let sh = make_radix_shape(p.mode);
+        unsafe {
+            if sift_radix_join(c) == 0 {
+                radix_scan_morsels(c, &sh, &p);
+                sift_radix_scan_done(c);
+            }
+            let sink = sift_radix_sink_new(mqh, None, ptr::null_mut());
+            radix_merge_parts(c, &sh, &p, sink);
+            sift_radix_sink_finish(sink.cast());
+            sift_radix_leave(c);
         }
-        let sink = sift_radix_sink_new(mqh, None, ptr::null_mut());
-        radix_merge_parts(c, &sh, &p, sink);
-        sift_radix_sink_finish(sink.cast());
-        sift_radix_leave(c);
-    }
-    let mut det = SiftTestPgArgs {
-        u0: mqh as usize as u64,
-        n0: 3,
-        ..Default::default()
-    };
-    match pg_op(12, &mut det, err) {
-        Ok(()) => SiftStatus::Ok,
-        Err(st) => st,
-    }
+        let mut det = SiftTestPgArgs {
+            u0: mqh as usize as u64,
+            n0: 3,
+            ..Default::default()
+        };
+        pg_op(12, &mut det)
+    })();
+    res.map_or_else(|e| e.status(), |()| sift_abi::SiftStatus::Ok)
 }
 unsafe extern "C" fn collect_out_rec_cb(arg: *mut c_void, rec: *const c_void, len: u32) {
     if (len as usize) != size_of::<CRadixOutRec>() {
@@ -465,18 +459,15 @@ unsafe extern "C" fn collect_out_rec_cb(arg: *mut c_void, rec: *const c_void, le
     let out = unsafe { &mut *arg.cast::<Vec<CRadixOutRec>>() };
     out.push(unsafe { ptr::read_unaligned(rec.cast::<CRadixOutRec>()) });
 }
-pub fn run_radix_par(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> TestResult<(u64, bool)> {
+pub fn run_radix_par(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     unsafe {
-        let seed = fc_i64(fcinfo, 0, err)? as u64;
-        let workers = fc_i32(fcinfo, 1, err)?;
-        let granules = fc_i32(fcinfo, 2, err)? as u32;
-        let groups = fc_i32(fcinfo, 3, err)? as u32;
-        let mode = fc_i32(fcinfo, 4, err)? as u32;
-        let local_cap = fc_i32(fcinfo, 5, err)?;
-        let arg6 = fc_i32(fcinfo, 6, err)?;
+        let seed = fc_i64(fcinfo, 0)? as u64;
+        let workers = fc_i32(fcinfo, 1)?;
+        let granules = fc_i32(fcinfo, 2)? as u32;
+        let groups = fc_i32(fcinfo, 3)? as u32;
+        let mode = fc_i32(fcinfo, 4)? as u32;
+        let local_cap = fc_i32(fcinfo, 5)?;
+        let arg6 = fc_i32(fcinfo, 6)?;
         let max_chunks = if arg6 != 0 {
             arg6 as u32
         } else {
@@ -501,7 +492,7 @@ pub fn run_radix_par(
             n1: workers,
             ..Default::default()
         };
-        pg_op(12, &mut la, err)?;
+        pg_op(12, &mut la)?;
         let pcxt = la.p1;
         let c = la.p2;
         let queues = la.p3;
@@ -531,14 +522,14 @@ pub fn run_radix_par(
             n1: launched,
             ..Default::default()
         };
-        pg_op(12, &mut dr, err)?;
+        pg_op(12, &mut dr)?;
         let mut fin = SiftTestPgArgs {
             p1: pcxt,
             p2: c,
             n0: 1,
             ..Default::default()
         };
-        pg_op(12, &mut fin, err)?;
+        pg_op(12, &mut fin)?;
         let total_us = t0.elapsed().as_micros() as i64;
         let total_rows = fin.u0;
         let total_groups = fin.u1;
@@ -558,6 +549,6 @@ pub fn run_radix_par(
             scan_us as u64,
         ];
         let nulls = [false; 7];
-        Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
+        Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
     }
 }

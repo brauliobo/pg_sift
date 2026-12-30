@@ -9,202 +9,6 @@ pub use sift_abi::pg::{BLCKSZ, PG_MAX_ALLOC_SIZE};
 use sift_host::SiftError;
 pub use sift_pg_base::pg::pg_try_call as c_try;
 use sift_pg_base::sys as pg;
-pub fn pg_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
-    unsafe {
-        let mut a = [0u64; 8];
-        let n = args.len().min(8);
-        a[..n].copy_from_slice(&args[..n]);
-        let mut r = [0u64; 8];
-        if op == 13 && a[0] >= 1 {
-            r[0] = u64::from(if a[0] == 1 {
-                sift_collate_is_c(a[1] as u32)
-            } else {
-                sift_collation_deterministic(a[1] as u32)
-            });
-            return Ok(r);
-        }
-        let p = |i: usize| a[i] as *mut u8;
-        match (op, a[0]) {
-            (0, _) => c_try(|| sift_pwt_log(a[0] as c_int, p(1).cast()))?,
-            (1, _) => {
-                c_try(|| sift_pwt_error(a[0] as c_int, p(1).cast(), p(2).cast(), p(3).cast()))?
-            }
-            (2, _) => c_try(|| sift_pwt_invariant(p(0).cast()))?,
-            (3, 0) => c_try(|| sift_pwt_chunk(p(1).cast(), a[2] as usize))?,
-            (3, 1) => c_try(|| sift_pwt_keys(p(1).cast(), a[2] as c_int))?,
-            (3, 2) => r[0] = sift_pwt_usage_size() as u64,
-            (3, 3) => sift_pwt_end(p(1).cast()),
-            (3, 4) => sift_pwt_accum(p(1).cast(), a[2] as usize),
-            (4, _) => c_try(|| {
-                sift_pwt_type(
-                    a[0] as u32,
-                    a[1] as c_int,
-                    p(2).cast(),
-                    p(3).cast(),
-                    a[4] != 0,
-                    r.as_mut_ptr(),
-                )
-            })?,
-            (5, 0) => r[0] = c_try(|| sift_pwt_bytes(p(1).cast(), a[2] as usize))?,
-            (5, 1) => c_try(|| sift_pwt_unpack(a[1], r.as_mut_ptr()))?,
-            (6, 0) => c_try(|| sift_pwt_copy(p(1).cast(), p(2).cast()))?,
-            (6, 1) => r[0] = c_try(|| sift_pwt_minimal(p(1).cast()))? as u64,
-            (6, 2) => c_try(|| {
-                let sl = p(1).cast();
-                let att = a[2] as c_int;
-                sift_pg_base::pg::exec::slot_getsomeattrs(sl, att);
-                let idx = (att - 1) as usize;
-                r[0] = *sift_pg_base::pg::exec::slot_values(sl).add(idx) as u64;
-                r[1] = u64::from(*sift_pg_base::pg::exec::slot_isnull(sl).add(idx));
-            })?,
-            (6, 3) => c_try(|| {
-                let sl = p(1).cast();
-                sift_pg_base::pg::exec::slot_getsomeattrs(
-                    sl,
-                    sift_pg_base::pg::exec::slot_natts(sl) as c_int,
-                );
-            })?,
-            (7, _) if a[6] == 0 => {
-                r[0] = c_try(|| sift_pwt_fetch(p(0).cast(), p(1).cast(), a[2], p(3).cast()))? as u64
-            }
-            (7, _) if a[6] == 2 => {
-                r[0] = c_try(|| sift_pwt_index_fetch(p(0).cast(), p(1).cast(), a[2], p(3).cast()))?
-                    as u64
-            }
-            (7, _) if a[6] == 3 => c_try(|| {
-                let bp = p(4).cast::<i32>();
-                if *bp != 0 {
-                    fast_clear(p(1));
-                    sift_pg_base::pg::buf::release_buffer(*bp);
-                    *bp = 0;
-                }
-            })?,
-            (7, _) => {
-                r[0] = c_try(|| {
-                    sift_pwt_buffer_fetch(
-                        p(0).cast(),
-                        p(1).cast(),
-                        a[2],
-                        p(3).cast(),
-                        p(4).cast(),
-                        p(5).cast(),
-                    )
-                })? as u64
-            }
-            (8, 0) => c_try(|| sift_pwt_statistic(a[1] as u32, a[2] as c_int, r.as_mut_ptr()))?,
-            (8, 1) => r[0] = c_try(|| sift_pwt_index_att(a[1] as u32, a[2] as c_int))? as u64,
-            (8, 2) => r[0] = c_try(|| sift_pwt_combinable(p(1).cast()))? as u64,
-            (9, _) => sift_pwt_search(p(0).cast(), a[1] as c_int, p(2).cast()),
-            (10, _) if a[2] == 0 => {
-                c_try(|| sift_pwt_key_read(p(0).cast(), a[1] as c_int, r.as_mut_ptr()))?
-            }
-            (10, _) => sift_pwt_key_set(p(0).cast(), a[1] as c_int, a[3], a[4] != 0),
-            (11, _) => c_try(|| sift_pwt_rescan(p(0).cast()))?,
-            (12, _) => c_try(|| sift_pwt_progress(p(0).cast(), a[1]))?,
-            (13, 0) => c_try(|| sift_pwt_finalize(p(1).cast()))?,
-            _ => {
-                return Err(SiftError::invariant(format!(
-                    "unknown executor operation {op}"
-                )));
-            }
-        }
-        Ok(r)
-    }
-}
-pub fn plan_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
-    let mut a = [0u64; 8];
-    let n = args.len().min(8);
-    a[..n].copy_from_slice(&args[..n]);
-    let mut r = [0u64; 8];
-    let p = |i: usize| a[i] as *mut u8;
-    let d = |i: usize| f64::from_bits(a[i]);
-    unsafe {
-        match (op, a[0]) {
-            (0, kind) => return node_fields(kind as u32, p(1).cast()),
-            (1, _) => c_try(|| sift_plan_param(p(0).cast(), a[1] as c_int, r.as_mut_ptr()))?,
-            (2, _) => c_try(|| {
-                sift_plan_rte(
-                    p(0).cast(),
-                    p(1).cast(),
-                    a[2] as u32,
-                    a[3] as c_int,
-                    r.as_mut_ptr(),
-                )
-            })?,
-            (3, _) => c_try(|| sift_plan_distinct(p(0).cast(), p(1).cast(), r.as_mut_ptr()))?,
-            (4, _) => r[0] = c_try(|| sift_plan_qual_cost(p(0).cast(), p(1).cast()))?.to_bits(),
-            (5, 0) => sift_plan_price(p(1).cast(), d(2), d(3)),
-            (5, 1) => r[0] = p_u64(c_try(|| sift_plan_copy(p(1).cast()))?),
-            (5, 2) => sift_plan_parallel(
-                p(1).cast(),
-                a[2] as c_int,
-                d(3),
-                d(4),
-                p(5).cast(),
-                p(6).cast(),
-            ),
-            (5, 3) => sift_plan_keys(p(1).cast(), p(2).cast()),
-            (5, 4) => {
-                c_try(|| sift_plan_limit(p(1).cast(), p(2).cast(), p(3).cast(), p(4).cast()))?
-            }
-            (6, _) => {
-                r[0] = i64::from(sift_plan_width(
-                    p(0).cast(),
-                    a[1] as u32,
-                    a[2] as i16,
-                    a[3] as i32,
-                )) as u64
-            }
-            (7, _) => r[0] = c_try(|| sift_plan_index_cost(p(0).cast(), p(1).cast()))?.to_bits(),
-            (8, _) => r[0] = p_u64(c_try(|| sift_plan_init(p(0).cast(), p(1).cast()))?),
-            (9, 0) => r[0] = p_u64(c_try(|| sift_plan_nulltest(p(1).cast(), p(2).cast()))?),
-            (9, 1) => {
-                r[0] = p_u64(c_try(|| {
-                    sift_plan_operator(p(1).cast(), p(2).cast(), a[3] as u32, p(4).cast())
-                })?)
-            }
-            (9, 2) => {
-                r[0] = p_u64(c_try(|| {
-                    sift_plan_array(p(1).cast(), p(2).cast(), p(4).cast())
-                })?)
-            }
-            (10, _) => c_try(|| sift_plan_eval(p(0).cast(), p(1).cast(), r.as_mut_ptr()))?,
-            (11, 0) => c_try(|| sift_plan_reset(p(1).cast()))?,
-            (11, 1) => sift_plan_slot(p(1).cast(), p(2).cast()),
-            (11, _) => {
-                r[0] = p_u64(c_try(|| {
-                    sift_plan_row(p(1).cast(), p(2).cast(), p(3).cast())
-                })?)
-            }
-            (12, 0) => c_try(|| {
-                sift_plan_source_cost(
-                    p(1).cast(),
-                    p(2).cast(),
-                    p(3).cast(),
-                    p(4).cast(),
-                    r.as_mut_ptr(),
-                )
-            })?,
-            (12, _) => c_try(|| {
-                sift_plan_sort_cost(
-                    p(1).cast(),
-                    d(2),
-                    d(3),
-                    a[4] as c_int,
-                    a[5] as c_int,
-                    d(6),
-                    r.as_mut_ptr(),
-                )
-            })?,
-            _ => {
-                return Err(SiftError::invariant(format!(
-                    "unknown planner operation {op}"
-                )));
-            }
-        }
-    }
-    Ok(r)
-}
 pub fn fast_parent(p0: *mut u8) -> u64 {
     unsafe { sift_fast_parent(p0.cast()) }
 }
@@ -477,27 +281,162 @@ pub fn mcxt_create_small(
     unsafe { c_try(|| AllocSetContextCreateInternal(parent, name.as_ptr(), 0, 1024, 8192)) }
 }
 #[inline]
+pub fn pwt_slot_getattr(sl: *mut sift_abi::HostSlot, att: c_int) -> Result<(u64, bool), SiftError> {
+    unsafe {
+        c_try(|| {
+            let s = sl.cast();
+            sift_pg_base::pg::exec::slot_getsomeattrs(s, att);
+            let idx = (att - 1) as usize;
+            (
+                *sift_pg_base::pg::exec::slot_values(s).add(idx) as u64,
+                *sift_pg_base::pg::exec::slot_isnull(s).add(idx),
+            )
+        })
+    }
+}
+#[inline]
+pub fn pwt_slot_getallattrs(sl: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
+    unsafe {
+        c_try(|| {
+            let s = sl.cast();
+            sift_pg_base::pg::exec::slot_getsomeattrs(
+                s,
+                sift_pg_base::pg::exec::slot_natts(s) as c_int,
+            );
+        })
+    }
+}
+#[inline]
+pub fn pwt_release_slot_buf(sl: *mut sift_abi::HostSlot, buf: &mut i32) -> Result<(), SiftError> {
+    unsafe {
+        c_try(|| {
+            if *buf != 0 {
+                fast_clear(sl.cast());
+                sift_pg_base::pg::buf::release_buffer(*buf);
+                *buf = 0;
+            }
+        })
+    }
+}
+#[inline]
+pub fn pwt_type(
+    oid: u32,
+    flags: c_int,
+    info: *mut sift_abi::handles::FmgrInfo,
+    ctx: *mut HostMemCtx,
+    equality: bool,
+) -> Result<[u64; 8], SiftError> {
+    let mut r = [0u64; 8];
+    unsafe { c_try(|| sift_pwt_type(oid, flags, info, ctx, equality, r.as_mut_ptr()))? };
+    Ok(r)
+}
+#[inline]
+pub fn pwt_unpack(value: u64) -> Result<[u64; 8], SiftError> {
+    let mut r = [0u64; 8];
+    unsafe { c_try(|| sift_pwt_unpack(value, r.as_mut_ptr()))? };
+    Ok(r)
+}
+#[inline]
+pub fn pwt_statistic(relid: u32, att: c_int) -> Result<[u64; 8], SiftError> {
+    let mut r = [0u64; 8];
+    unsafe { c_try(|| sift_pwt_statistic(relid, att, r.as_mut_ptr()))? };
+    Ok(r)
+}
+#[inline]
+pub fn pwt_key_read(
+    keys: *mut sift_abi::handles::IndexRuntimeKeyInfo,
+    idx: c_int,
+) -> Result<[u64; 8], SiftError> {
+    let mut r = [0u64; 8];
+    unsafe { c_try(|| sift_pwt_key_read(keys, idx, r.as_mut_ptr()))? };
+    Ok(r)
+}
+#[inline]
+pub fn plan_param(
+    params: *mut sift_abi::handles::ParamListInfoData,
+    id: c_int,
+) -> Result<[u64; 8], SiftError> {
+    let mut r = [0u64; 8];
+    unsafe { c_try(|| sift_plan_param(params, id, r.as_mut_ptr()))? };
+    Ok(r)
+}
+#[inline]
+pub fn plan_rte(
+    root: *mut sift_abi::HostPlannerInfo,
+    estate: *mut sift_abi::PgExecutorState,
+    index: u32,
+    att: c_int,
+) -> Result<[u64; 8], SiftError> {
+    let mut r = [0u64; 8];
+    unsafe { c_try(|| sift_plan_rte(root, estate, index, att, r.as_mut_ptr()))? };
+    Ok(r)
+}
+#[inline]
+pub fn plan_distinct(
+    root: *mut sift_abi::HostPlannerInfo,
+    expr: *mut sift_abi::PgNode,
+) -> Result<[u64; 8], SiftError> {
+    let mut r = [0u64; 8];
+    unsafe { c_try(|| sift_plan_distinct(root, expr, r.as_mut_ptr()))? };
+    Ok(r)
+}
+#[inline]
+pub fn plan_eval(
+    state: *mut sift_abi::handles::ExprState,
+    ctx: *mut sift_abi::PgExprContext,
+) -> Result<[u64; 8], SiftError> {
+    let mut r = [0u64; 8];
+    unsafe { c_try(|| sift_plan_eval(state, ctx, r.as_mut_ptr()))? };
+    Ok(r)
+}
+#[inline]
+pub fn plan_source_cost(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *const sift_abi::HostRelOptInfo,
+    exprs: *mut sift_abi::PgList,
+    source: *const sift_abi::handles::SiftAggRelSource,
+) -> Result<[u64; 8], SiftError> {
+    let mut r = [0u64; 8];
+    unsafe { c_try(|| sift_plan_source_cost(root, rel, exprs, source, r.as_mut_ptr()))? };
+    Ok(r)
+}
+#[inline]
+pub fn plan_sort_cost(
+    root: *mut sift_abi::HostPlannerInfo,
+    cost: f64,
+    rows: f64,
+    width: c_int,
+    memory: c_int,
+    limit: f64,
+) -> Result<[u64; 8], SiftError> {
+    let mut r = [0u64; 8];
+    unsafe {
+        c_try(|| sift_plan_sort_cost(root, cost, rows, width, memory, limit, r.as_mut_ptr()))?
+    };
+    Ok(r)
+}
+#[inline]
 pub fn elog_str(level: i32, msg: &str) -> Result<(), SiftError> {
     let c = std::ffi::CString::new(msg).unwrap_or_default();
-    let _ = pg_op(0, &[level as u64, p_u64(c.as_ptr())])?;
-    Ok(())
+    unsafe { c_try(|| sift_pwt_log(level as c_int, c.as_ptr())) }
 }
 #[inline]
 pub fn ereport_err(ec_kind: u64, msg: &str, detail: Option<&str>, hint: Option<&str>) -> SiftError {
     let cm = std::ffi::CString::new(msg).unwrap_or_default();
     let cd = detail.and_then(|s| std::ffi::CString::new(s).ok());
     let ch = hint.and_then(|s| std::ffi::CString::new(s).ok());
-    match pg_op(
-        1,
-        &[
-            ec_kind,
-            p_u64(cm.as_ptr()),
-            cd.as_ref().map_or(0, |s| p_u64(s.as_ptr())),
-            ch.as_ref().map_or(0, |s| p_u64(s.as_ptr())),
-        ],
-    ) {
+    match unsafe {
+        c_try(|| {
+            sift_pwt_error(
+                ec_kind as c_int,
+                cm.as_ptr(),
+                cd.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
+                ch.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
+            )
+        })
+    } {
         Err(e) => e,
-        Ok(_) => SiftError::invariant(msg.to_owned()),
+        Ok(()) => SiftError::invariant(msg.to_owned()),
     }
 }
 #[inline]
@@ -506,7 +445,7 @@ pub fn invariant_check(cond: bool, msg: &str) -> Result<(), SiftError> {
         return Ok(());
     }
     let cm = std::ffi::CString::new(msg).unwrap_or_default();
-    let _ = pg_op(2, &[p_u64(cm.as_ptr())])?;
+    unsafe { c_try(|| sift_pwt_invariant(cm.as_ptr()))? };
     Err(SiftError::invariant(msg.to_owned()))
 }
 #[inline]

@@ -5,8 +5,8 @@ use crate::abi::par::{
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     c_try, estimate_num_groups, exprType, exprTypmod, fast_relation, get_typavgwidth, getBaseType,
-    list_len, list_nth_i32, list_nth_ptr, node_fields, node_tag, p_u64, pg_op, pg_type_len_byval,
-    plan_op, relation_open, u64_p,
+    list_len, list_nth_i32, list_nth_ptr, node_fields, node_tag, pg_type_len_byval, pwt_statistic,
+    relation_open, sift_plan_index_cost, sift_plan_width, sift_pwt_combinable, u64_p,
 };
 use crate::abi::spec::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::win_topn::CTwoPlan;
@@ -49,7 +49,7 @@ fn two_gen_can_spill(spec: &CSiftAggSpec) -> Result<bool, SiftError> {
             if af[4] != 0 || af[5] != 0 || af[2] != PG_AGGKIND_NORMAL {
                 return Ok(false);
             }
-            if pg_op(8, &[2, p_u64(a)])?[0] == 0 {
+            if !c_try(|| sift_pwt_combinable(a.cast()))? {
                 return Ok(false);
             }
         }
@@ -68,8 +68,7 @@ unsafe fn var_rel_width(
         return Ok(fallback);
     }
     let vf = node_fields(0, e.cast())?;
-    let r = plan_op(6, &[p_u64(root), vf[0], vf[1], i64::from(fallback) as u64])?;
-    Ok(r[0] as i64 as i32)
+    Ok(unsafe { sift_plan_width(root, vf[0] as u32, vf[1] as i16, fallback) })
 }
 unsafe fn input_avg_width(
     t: &CTwoPlan,
@@ -229,7 +228,7 @@ unsafe fn two_arm_star_sel(
                 {
                     continue;
                 }
-                let st = pg_op(8, &[0, u64::from(heap_oid), i64::from(xd.fatt[0]) as u64])?;
+                let st = pwt_statistic(heap_oid, i32::from(xd.fatt[0]))?;
                 if st[0] != 0 {
                     let sd = f64::from_bits(st[1]);
                     let ndv = if sd > 0.0 {
@@ -270,8 +269,7 @@ unsafe fn index_probe_cost(
     if path.is_null() || node_tag(path.cast()) != PWT_TAG_INDEXPATH {
         return Ok(0.0);
     }
-    let r = plan_op(7, &[p_u64(root), p_u64(path)])?;
-    Ok(f64::from_bits(r[0]))
+    unsafe { c_try(|| sift_plan_index_cost(root, path.cast_mut().cast())) }
 }
 unsafe fn dead_lookup_probe_cost(
     root: *mut sift_abi::HostPlannerInfo,

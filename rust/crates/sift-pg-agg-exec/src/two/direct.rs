@@ -1,7 +1,8 @@
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     c_try, fast_clear, fast_item, fast_length, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small,
-    mcxt_cur, p_u64, pg_op, plan_op, pwt_pg_entry, u64_p,
+    mcxt_cur, node_fields, p_u64, plan_eval, pwt_pg_entry, pwt_type, sift_plan_reset,
+    sift_pwt_finalize, u64_p,
 };
 use crate::abi::pg_sys::{
     CreateTemplateTupleDesc, ExecInitExpr, FunctionCall1Coll, FunctionCall2Coll,
@@ -86,12 +87,12 @@ fn strip_relabel(n: u64) -> Result<u64, SiftError> {
 }
 #[inline]
 fn var_fields(v: u64) -> Result<(i32, i32, u32), SiftError> {
-    let r = plan_op(0, &[0, v])?;
+    let r = node_fields(0, u64_p(v))?;
     Ok((r[0] as u32 as i32, r[1] as i32, r[3] as u32))
 }
 #[inline]
 fn const_fields(c: u64) -> Result<(u32, bool, u64), SiftError> {
-    let r = plan_op(0, &[1, c])?;
+    let r = node_fields(1, u64_p(c))?;
     Ok((r[0] as u32, r[1] != 0, r[2]))
 }
 #[inline]
@@ -390,14 +391,14 @@ pub unsafe extern "C" fn sift_agg_rows_given_k(count: *const c_void, ec: *mut c_
             let l0 = pg_list_nth(p_u64(count), 0);
             let off = pg_list_nth(p_u64(count), 1);
             let e0 = c_try(|| ExecInitExpr(u64_p(l0), ptr::null_mut()))?;
-            let r0 = plan_op(10, &[p_u64(e0), p_u64(ec)])?;
+            let r0 = plan_eval(e0.cast(), ec.cast())?;
             let limit = r0[0] as i64;
             let limit_null = r0[1] != 0;
             let (skip, off_null) = if off == 0 {
                 (0i64, true)
             } else {
                 let e1 = c_try(|| ExecInitExpr(u64_p(off), ptr::null_mut()))?;
-                let r1 = plan_op(10, &[p_u64(e1), p_u64(ec)])?;
+                let r1 = plan_eval(e1.cast(), ec.cast())?;
                 (r1[0] as i64, r1[1] != 0)
             };
             if limit_null || limit < 0 {
@@ -428,7 +429,7 @@ pub unsafe extern "C" fn sift_agg_rows_totals_new(
                 let rty = (*(*spec).agg.add(j as usize)).restype;
                 c_try(|| TupleDescInitEntry(desc, (j + 1) as i16, ptr::null(), rty, -1, 0))?;
             }
-            let _ = pg_op(13, &[0, p_u64(desc)])?;
+            c_try(|| sift_pwt_finalize(desc))?;
             c_try(|| crate::host::sift_agg_group_new(totals, cx, desc.cast())).map(|p| p.cast())
         })
     }
@@ -485,7 +486,7 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                 for k in 0..n {
                     let e = pg_list_nth(p_u64(exprs), k);
                     let typid = native_ast::expr_type(e as *const _)? as u32;
-                    let tc = pg_op(4, &[u64::from(typid), 0xA0, 0, 0, 0])?;
+                    let tc = pwt_type(typid, 0xA0, ptr::null_mut(), ptr::null_mut(), false)?;
                     let eq_oid = tc[1] as u32;
                     let hash_fi = u64_p::<c_void>(tc[5]);
                     if eq_oid == 0 || hash_fi.is_null() || (*hash_fi.cast::<*const u8>()).is_null()
@@ -493,10 +494,7 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                         continue;
                     }
                     let eq_copy = mcxt_alloc0(h.eval_cx, 64)?;
-                    let _ = pg_op(
-                        4,
-                        &[u64::from(typid), 0x20, p_u64(eq_copy), p_u64(h.eval_cx), 1],
-                    )?;
+                    let _ = pwt_type(typid, 0x20, eq_copy.cast(), h.eval_cx, true)?;
                     if (*eq_copy.cast::<*const u8>()).is_null() {
                         continue;
                     }
@@ -588,7 +586,7 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                             };
                             eh = fold64(eh, hv);
                         }
-                        let _ = plan_op(11, &[0, p_u64(ectx)])?;
+                        c_try(|| sift_plan_reset(ectx))?;
                         chash[p] = fmix64(fold64(r.hash, eh));
                         let mut q = ht[(chash[p] as usize) & hm];
                         while q >= 0 {

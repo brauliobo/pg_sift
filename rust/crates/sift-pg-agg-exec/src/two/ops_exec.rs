@@ -1,7 +1,7 @@
 use crate::abi::entry::sift_two_run_raw;
 use crate::abi::pg_leaves::{
     c_try, fast_clear, fast_estate, fast_plan_state, fast_scan, fast_store, fast_tuple, list_len,
-    list_nth_ptr, mcxt_alloc, opaque, p_u64, u64_p,
+    list_nth_ptr, mcxt_alloc, opaque, u64_p,
 };
 use crate::abi::pg_sys::{
     CreateTemplateTupleDesc, ExecShutdownNode, TTSOpsVirtual, list_concat_copy,
@@ -68,7 +68,7 @@ pub(super) unsafe fn store_dimension(
         let dn = u64_p::<bool>(ds_i[1]);
         let (off, nc) = (offset as usize, count as usize);
         if !source.is_null() {
-            let _ = crate::abi::pg_leaves::pg_op(6, &[3, p_u64(source)])?;
+            crate::abi::pg_leaves::pwt_slot_getallattrs(source.cast())?;
             let mut sp_i = [0u64; 4];
             let _ = fast_tuple(opaque(source), opaque(sp_i.as_mut_ptr()));
             let sv = u64_p::<u64>(sp_i[0]);
@@ -722,7 +722,7 @@ pub(super) unsafe fn init_slot(
                 att += 1;
             }
         }
-        let _ = crate::abi::pg_leaves::pg_op(13, &[0, p_u64(td)])?;
+        c_try(|| crate::abi::pg_leaves::sift_pwt_finalize(td.cast()))?;
         st_p.dim_slot =
             c_try(|| ExecInitExtraTupleSlot(estate.cast(), td.cast(), &raw const TTSOpsVirtual))?;
         Ok(())
@@ -754,7 +754,7 @@ pub(super) unsafe fn next_row(
                 )
             })?;
             next_slot = if got {
-                let _ = crate::abi::pg_leaves::pg_op(6, &[0, p_u64(sl), p_u64(st_p.sorted_slot)])?;
+                c_try(|| crate::abi::pg_leaves::sift_pwt_copy(sl.cast(), st_p.sorted_slot.cast()))?;
                 sl.cast()
             } else {
                 ptr::null_mut()
@@ -811,7 +811,7 @@ pub(super) unsafe fn rescan_arms(state: *mut sift_abi::PgCustomScanState) -> Res
             let arm = list_nth_ptr(st_p.arms, i);
             c_try(|| crate::host::sift_agg_rescan_child(ps.cast(), arm.cast()))?;
         }
-        let _ = crate::abi::pg_leaves::pg_op(11, &[p_u64(state)])?;
+        c_try(|| crate::abi::pg_leaves::sift_pwt_rescan(state))?;
         Ok(())
     }
 }

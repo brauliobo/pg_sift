@@ -1,9 +1,8 @@
 use crate::common::opt_slice;
-use crate::guard::{opt_slice_mut, run_ffi};
+use crate::guard::opt_slice_mut;
 use crate::win::frame::with_win_func_flags;
 use crate::win::stream_abi::{CSiftWinFrame, CSiftWindowSpec};
 use core::ffi::{CStr, c_char, c_int};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::unnest::plan::{WinOrdItem, par_distinct_direct_slots, sort_win_ord};
 use sift_agg_exec::win::frame_math::{
     FrameDesc, spill_compare_fixed_rows, validate_rolling_frame, win_func_kind_by_name,
@@ -98,13 +97,8 @@ pub unsafe fn sift_rs_win_spill_cmp_fixed(
     };
     spill_compare_fixed_rows(sa, ak0, sb, bk0, sf, sd)
 }
-pub unsafe fn sift_rs_topn_sort_win_ord(items: *mut WinOrdItem, n: c_int) -> SiftStatus {
-    unsafe {
-        run_ffi(core::ptr::null_mut::<SiftErrBuf>(), || {
-            sort_win_ord(opt_slice_mut(items, usize::try_from(n).unwrap_or(0)));
-            Ok(())
-        })
-    }
+pub unsafe fn sift_rs_topn_sort_win_ord(items: *mut WinOrdItem, n: c_int) {
+    unsafe { sort_win_ord(opt_slice_mut(items, usize::try_from(n).unwrap_or(0))) };
 }
 /// C-ABI mirror of `SiftTwoGranCov` (`src/agg/two/ffi.h`, size 40).
 #[repr(C)]
@@ -184,27 +178,23 @@ pub unsafe fn sift_rs_two_remap_cov_masks(
     nstream: c_int,
     all_mask_out: *mut u32,
     partial_out: *mut bool,
-) -> SiftStatus {
+) {
     unsafe {
-        run_ffi(core::ptr::null_mut::<SiftErrBuf>(), || {
-            if nstream <= 0 || nstream > 32 || stream_pos.is_empty() || ncohort <= 0 {
-                return Ok(());
-            }
-            let pos = stream_pos;
-            let ents = if entries.is_null() || nentries <= 0 {
-                &mut [][..]
-            } else {
-                crate::guard::opt_slice_mut(entries, nentries.max(0) as usize)
-            };
-            let mut masks: Vec<u32> = ents.iter().map(|e| e.arm_mask).collect();
-            let (all_mask, partial) = remap_coverage_masks(&mut masks, pos, nstream as usize);
-            for (ent, m) in ents.iter_mut().zip(masks) {
-                ent.arm_mask = m;
-            }
-            sift_pg_base::guard::write_opt(all_mask_out, all_mask);
-            sift_pg_base::guard::write_opt(partial_out, partial);
-            Ok(())
-        })
+        if nstream <= 0 || nstream > 32 || stream_pos.is_empty() || ncohort <= 0 {
+            return;
+        }
+        let ents = if entries.is_null() || nentries <= 0 {
+            &mut [][..]
+        } else {
+            crate::guard::opt_slice_mut(entries, nentries.max(0) as usize)
+        };
+        let mut masks: Vec<u32> = ents.iter().map(|e| e.arm_mask).collect();
+        let (all_mask, partial) = remap_coverage_masks(&mut masks, stream_pos, nstream as usize);
+        for (ent, m) in ents.iter_mut().zip(masks) {
+            ent.arm_mask = m;
+        }
+        sift_pg_base::guard::write_opt(all_mask_out, all_mask);
+        sift_pg_base::guard::write_opt(partial_out, partial);
     }
 }
 pub unsafe fn sift_rs_par_distinct_direct_slots(

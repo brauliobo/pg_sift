@@ -1,9 +1,8 @@
-use crate::c::{sift_host_buffile_write, sift_host_free};
-use crate::common::{alloc_pg_bytes, realloc_pg_bytes};
+use crate::c::sift_host_free;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::VARHDRSZ;
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostMemCtx};
 use sift_agg_exec::win::carry::{
     pg_varlena_header, win_dict_insert_slot, win_dict_probe, win_dict_rehash,
 };
@@ -91,11 +90,7 @@ pub unsafe fn sift_rs_win_dict_intern_prep(
     cx: *mut HostMemCtx,
     p: *const u8,
     len: u32,
-    code_out: &mut u32,
-    added_out: &mut u64,
-    found_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(u32, u64, bool), sift_host::SiftError> {
     unsafe {
         let (d, bytes) = {
             let bytes = if len > 0 {
@@ -103,75 +98,53 @@ pub unsafe fn sift_rs_win_dict_intern_prep(
             } else {
                 &[]
             };
-            (&mut *d_ptr, bytes)
+            (d_ptr, bytes)
         };
         let h = hash_bytes(bytes);
         if let Some(code) = dict_find(d, bytes, h) {
             d.hits += 1;
-            *code_out = code;
-            *added_out = 0;
-            *found_out = true;
-            return SiftStatus::Ok;
+            return Ok((code, 0, true));
         }
         let mut inc = 0u64;
         if d.n == d.cap {
             let ncap = if d.cap != 0 { d.cap * 2 } else { 32 };
             let elem = (size_of::<*mut u8>() + size_of::<u32>() + size_of::<u64>()) as u64;
             let ncap_u = ncap as usize;
-            let ok = {
-                let new_vals = if d.vals.is_null() {
-                    alloc_pg_bytes(cx, ncap_u * size_of::<*mut u8>(), 8, false, err)
-                } else {
-                    realloc_pg_bytes(d.vals.cast(), ncap_u * size_of::<*mut u8>(), err)
-                };
-                let new_len = if d.len.is_null() {
-                    alloc_pg_bytes(cx, ncap_u * size_of::<u32>(), 8, false, err)
-                } else {
-                    realloc_pg_bytes(d.len.cast(), ncap_u * size_of::<u32>(), err)
-                };
-                let new_hashes = if d.hashes.is_null() {
-                    alloc_pg_bytes(cx, ncap_u * size_of::<u64>(), 8, false, err)
-                } else {
-                    realloc_pg_bytes(d.hashes.cast(), ncap_u * size_of::<u64>(), err)
-                };
-                if new_vals.is_null() || new_len.is_null() || new_hashes.is_null() {
-                    false
-                } else {
-                    d.vals = new_vals.cast();
-                    d.len = new_len.cast();
-                    d.hashes = new_hashes.cast();
-                    true
-                }
+            let new_vals = if d.vals.is_null() {
+                crate::common::pg_alloc_bytes(cx, ncap_u * size_of::<*mut u8>(), 8, false)?
+            } else {
+                crate::common::pg_realloc_bytes(d.vals.cast(), ncap_u * size_of::<*mut u8>())?
             };
-            if !ok {
-                return SiftStatus::ErrOom;
-            }
+            let new_len = if d.len.is_null() {
+                crate::common::pg_alloc_bytes(cx, ncap_u * size_of::<u32>(), 8, false)?
+            } else {
+                crate::common::pg_realloc_bytes(d.len.cast(), ncap_u * size_of::<u32>())?
+            };
+            let new_hashes = if d.hashes.is_null() {
+                crate::common::pg_alloc_bytes(cx, ncap_u * size_of::<u64>(), 8, false)?
+            } else {
+                crate::common::pg_realloc_bytes(d.hashes.cast(), ncap_u * size_of::<u64>())?
+            };
+            d.vals = new_vals.cast();
+            d.len = new_len.cast();
+            d.hashes = new_hashes.cast();
             inc += (u64::from(ncap) - u64::from(d.cap)) * elem;
             d.cap = ncap;
         }
         if u64::from(d.n + 1) * 10 >= u64::from(d.ht_cap) * 7 {
             let nht_cap = if d.ht_cap != 0 { d.ht_cap * 2 } else { 64 };
-            let ok = {
-                let nht = alloc_pg_bytes(cx, (nht_cap as usize) * 4, 8, true, err).cast::<u32>();
-                if nht.is_null() {
-                    false
-                } else {
-                    let hashes = if d.n == 0 {
-                        &[]
-                    } else {
-                        crate::guard::opt_slice(d.hashes, d.n as usize)
-                    };
-                    win_dict_rehash(hashes, crate::guard::opt_slice_mut(nht, nht_cap as usize));
-                    if !d.ht.is_null() {
-                        sift_host_free(d.ht);
-                    }
-                    d.ht = nht;
-                    true
-                }
+            let nht =
+                crate::common::pg_alloc_bytes(cx, (nht_cap as usize) * 4, 8, true)?.cast::<u32>();
+            let hashes = if d.n == 0 {
+                &[]
+            } else {
+                crate::guard::opt_slice(d.hashes, d.n as usize)
             };
-            if !ok {
-                return SiftStatus::ErrOom;
+            win_dict_rehash(hashes, crate::guard::opt_slice_mut(nht, nht_cap as usize));
+            if !d.ht.is_null() {
+                sift_host_free(d.ht);
             }
+            d.ht = nht;
             inc += u64::from(nht_cap - d.ht_cap) * 4;
             d.ht_cap = nht_cap;
         }
@@ -187,10 +160,7 @@ pub unsafe fn sift_rs_win_dict_intern_prep(
         inc += (VARHDRSZ as u64) + u64::from(len);
         d.bytes += inc;
         d.entries += 1;
-        *code_out = code;
-        *added_out = inc;
-        *found_out = false;
-        SiftStatus::Ok
+        Ok((code, inc, false))
     }
 }
 pub unsafe fn sift_rs_win_dict_spill(
@@ -198,38 +168,23 @@ pub unsafe fn sift_rs_win_dict_spill(
     cx: *mut HostMemCtx,
     var_spill: *mut HostBufFile,
     var_off: &mut i64,
-    locs_out: *mut *mut CSiftWinVarLoc,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut CSiftWinVarLoc, sift_host::SiftError> {
     unsafe {
-        let (n, vals, locs_ptr, locs, mut off) = {
-            let n = d.n as usize;
-            let locs_ptr = alloc_pg_bytes(cx, n * size_of::<CSiftWinVarLoc>(), 8, false, err)
+        let n = d.n as usize;
+        let locs_ptr =
+            crate::common::pg_alloc_bytes(cx, n * size_of::<CSiftWinVarLoc>(), 8, false)?
                 .cast::<CSiftWinVarLoc>();
-            if locs_ptr.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            let vals = if n == 0 {
-                &[]
-            } else {
-                crate::guard::opt_slice(d.vals, n)
-            };
-            (
-                n,
-                vals,
-                locs_ptr,
-                crate::guard::opt_slice_mut(locs_ptr, n),
-                *var_off,
-            )
+        let vals = if n == 0 {
+            &[]
+        } else {
+            crate::guard::opt_slice(d.vals, n)
         };
+        let locs = crate::guard::opt_slice_mut(locs_ptr, n);
+        let mut off = *var_off;
         for c in 0..n {
             let t = vals[c];
-            let (sz, st) = {
-                let (_, sz) = varlena_meta(t);
-                let st = sift_host_buffile_write(var_spill, t, sz, err);
-                (sz, st)
-            };
-            sift_pg_base::try_status!(st);
+            let (_, sz) = varlena_meta(t);
+            crate::leaf::direct::buffile_write(var_spill, t, sz)?;
             locs[c] = CSiftWinVarLoc {
                 off,
                 len: sz as u32,
@@ -237,7 +192,6 @@ pub unsafe fn sift_rs_win_dict_spill(
             off += sz as i64;
         }
         *var_off = off;
-        *locs_out = locs_ptr;
-        SiftStatus::Ok
+        Ok(locs_ptr)
     }
 }

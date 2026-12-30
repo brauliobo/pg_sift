@@ -180,16 +180,13 @@ unsafe fn batch_run(g: *mut CSiftAggGroup, rs: &mut AggRows) -> Result<(), sift_
                 *rs.argvec.add((i - nkeys) as usize) = v;
             }
         }
-        crate::guard::call_host(|__eb| {
-            sift_r3_rw_update_set(
-                g.cast(),
-                rs.set,
-                rs.n,
-                rs.keyvec.cast_const().cast(),
-                rs.argvec.cast_const().cast(),
-                __eb,
-            )
-        })?;
+        sift_r3_rw_update_set(
+            g.cast(),
+            rs.set,
+            rs.n,
+            rs.keyvec.cast_const().cast(),
+            rs.argvec.cast_const().cast(),
+        )?;
         rs.n = 0;
         Ok(())
     }

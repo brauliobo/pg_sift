@@ -12,7 +12,6 @@ use crate::vexpr::eval::{CSiftVexprIn, CSiftVexprMaskIn, CSiftVexprOut};
 use crate::vexpr::types::{CSiftVexprNode, CSiftVexprProg, SIFT_VEXPR_MAX_ARGS};
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_abi::agg::{
     SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL,
     SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128,
@@ -38,18 +37,9 @@ impl<'a> VxParser<'a> {
             self.pos += 1;
         }
     }
-    fn alloc(
-        &mut self,
-        kind: u32,
-        ty: u32,
-        err: *mut SiftErrBuf,
-    ) -> TestResult<*mut CSiftVexprNode> {
+    fn alloc(&mut self, kind: u32, ty: u32) -> TestResult<*mut CSiftVexprNode> {
         if self.pool.len() >= 160 {
-            return Err(pg_raise(
-                ERRCODE_SYNTAX_ERROR,
-                "the program is too long",
-                err,
-            ));
+            return Err(pg_raise(ERRCODE_SYNTAX_ERROR, "the program is too long"));
         }
         let mut node: Box<CSiftVexprNode> = Box::new(FromZeros::new_zeroed());
         node.kind = kind;
@@ -69,14 +59,14 @@ impl<'a> VxParser<'a> {
         }
         String::from_utf8_lossy(&self.bytes[start..self.pos]).into_owned()
     }
-    fn parse_expr(&mut self, err: &mut SiftErrBuf) -> TestResult<*mut CSiftVexprNode> {
+    fn parse_expr(&mut self) -> TestResult<*mut CSiftVexprNode> {
         self.skip_ws();
         if self.pos < self.bytes.len() && self.bytes[self.pos] == b'(' {
             self.pos += 1;
-            self.parse_list(err)
+            self.parse_list()
         } else {
             let atom = self.read_word();
-            self.parse_atom(&atom, err)
+            self.parse_atom(&atom)
         }
     }
     fn alloc_col(
@@ -85,9 +75,8 @@ impl<'a> VxParser<'a> {
         aux: i32,
         scale: i16,
         prec: u8,
-        err: &mut SiftErrBuf,
     ) -> TestResult<*mut CSiftVexprNode> {
-        let n = self.alloc(SVX_COL, ty, err)?;
+        let n = self.alloc(SVX_COL, ty)?;
         unsafe {
             (*n).aux = aux;
             (*n).scale = scale;
@@ -95,20 +84,20 @@ impl<'a> VxParser<'a> {
         }
         Ok(n)
     }
-    fn parse_atom(&mut self, a: &str, err: &mut SiftErrBuf) -> TestResult<*mut CSiftVexprNode> {
+    fn parse_atom(&mut self, a: &str) -> TestResult<*mut CSiftVexprNode> {
         match a {
-            "i" => self.alloc_col(SVEC_I64, 0, 0, 0, err),
-            "j" => self.alloc_col(SVEC_I64, 1, 0, 0, err),
-            "k" => self.alloc_col(SVEC_I32, 2, 0, 0, err),
-            "x" => self.alloc_col(SVEC_F64, 3, 0, 0, err),
-            "y" => self.alloc_col(SVEC_F64, 4, 0, 0, err),
-            "n" => self.alloc_col(SVEC_NUM64, 5, 2, 15, err),
-            "w" => self.alloc_col(SVEC_NUM128, 6, 3, 30, err),
-            "t" => self.alloc_col(SVEC_I64, 7, 0, 0, err),
-            "dt" => self.alloc_col(SVEC_I32, 8, 0, 0, err),
-            "m" => self.alloc(SVX_MASK_IN, SVEC_BOOL, err),
+            "i" => self.alloc_col(SVEC_I64, 0, 0, 0),
+            "j" => self.alloc_col(SVEC_I64, 1, 0, 0),
+            "k" => self.alloc_col(SVEC_I32, 2, 0, 0),
+            "x" => self.alloc_col(SVEC_F64, 3, 0, 0),
+            "y" => self.alloc_col(SVEC_F64, 4, 0, 0),
+            "n" => self.alloc_col(SVEC_NUM64, 5, 2, 15),
+            "w" => self.alloc_col(SVEC_NUM128, 6, 3, 30),
+            "t" => self.alloc_col(SVEC_I64, 7, 0, 0),
+            "dt" => self.alloc_col(SVEC_I32, 8, 0, 0),
+            "m" => self.alloc(SVX_MASK_IN, SVEC_BOOL),
             "true" | "false" => {
-                let n = self.alloc(SVX_BOOL_CONST, SVEC_BOOL, err)?;
+                let n = self.alloc(SVX_BOOL_CONST, SVEC_BOOL)?;
                 unsafe { (*n).flag = a == "true" };
                 Ok(n)
             }
@@ -118,7 +107,7 @@ impl<'a> VxParser<'a> {
                     "i4" => SVEC_I32,
                     _ => SVEC_F64,
                 };
-                self.alloc(SVX_NULL, ty, err)
+                self.alloc(SVX_NULL, ty)
             }
             _ if a.len() > 2
                 && matches!(a.as_bytes()[a.len() - 2], b'n' | b'N')
@@ -129,7 +118,7 @@ impl<'a> VxParser<'a> {
                 } else {
                     SVEC_NUM128
                 };
-                let n = self.alloc(SVX_CONST, ty, err)?;
+                let n = self.alloc(SVX_CONST, ty)?;
                 let num = a[..a.len() - 2].parse::<i64>().unwrap_or(0);
                 let scale = i16::from(a.as_bytes()[a.len() - 1] - b'0');
                 unsafe {
@@ -146,7 +135,7 @@ impl<'a> VxParser<'a> {
                 } else {
                     SVEC_F64
                 };
-                let n = self.alloc(SVX_CONST, ty, err)?;
+                let n = self.alloc(SVX_CONST, ty)?;
                 let body = &a[..a.len() - 2];
                 unsafe {
                     if ty == SVEC_F64 {
@@ -160,32 +149,30 @@ impl<'a> VxParser<'a> {
             _ => Err(pg_raise(
                 ERRCODE_SYNTAX_ERROR,
                 &format!("unknown atom \"{a}\""),
-                err,
             )),
         }
     }
-    fn expect_close(&mut self, msg: &str, err: &mut SiftErrBuf) -> TestResult<()> {
+    fn expect_close(&mut self, msg: &str) -> TestResult<()> {
         self.skip_ws();
         if self.pos < self.bytes.len() && self.bytes[self.pos] == b')' {
             self.pos += 1;
             Ok(())
         } else {
-            Err(pg_raise(ERRCODE_SYNTAX_ERROR, msg, err))
+            Err(pg_raise(ERRCODE_SYNTAX_ERROR, msg))
         }
     }
-    fn parse_list(&mut self, err: &mut SiftErrBuf) -> TestResult<*mut CSiftVexprNode> {
+    fn parse_list(&mut self) -> TestResult<*mut CSiftVexprNode> {
         let op = self.read_word();
         if op == "when" || op == "else" {
             return Err(pg_raise(
                 ERRCODE_SYNTAX_ERROR,
                 &format!("\"{op}\" outside a case"),
-                err,
             ));
         }
         if op.len() >= 7 && op.starts_with("cast_n") && op.as_bytes()[6].is_ascii_digit() {
-            let n = self.alloc(SVX_CAST, SVEC_NUM128, err)?;
-            let arg0 = self.parse_expr(err)?;
-            self.expect_close("a list is not closed", err)?;
+            let n = self.alloc(SVX_CAST, SVEC_NUM128)?;
+            let arg0 = self.parse_expr()?;
+            self.expect_close("a list is not closed")?;
             unsafe {
                 (*n).scale = i16::from(op.as_bytes()[6] - b'0');
                 (*n).args[0] = arg0;
@@ -230,11 +217,10 @@ impl<'a> VxParser<'a> {
                 return Err(pg_raise(
                     ERRCODE_SYNTAX_ERROR,
                     &format!("unknown operator \"{op}\""),
-                    err,
                 ));
             }
         };
-        let n = self.alloc(kind, SVEC_I64, err)?;
+        let n = self.alloc(kind, SVEC_I64)?;
         unsafe { (*n).aux = aux };
         if kind == SVX_DATE_TRUNC || kind == SVX_EXTRACT {
             const UNITS: &[&str] = &[
@@ -254,11 +240,10 @@ impl<'a> VxParser<'a> {
                 return Err(pg_raise(
                     ERRCODE_SYNTAX_ERROR,
                     &format!("unknown calendar name \"{word}\""),
-                    err,
                 ));
             };
-            let arg0 = self.parse_expr(err)?;
-            self.expect_close("a list is not closed", err)?;
+            let arg0 = self.parse_expr()?;
+            self.expect_close("a list is not closed")?;
             unsafe {
                 (*n).aux = found as i32;
                 (*n).zone = if aux != 0 { self.zone } else { ptr::null_mut() };
@@ -281,7 +266,7 @@ impl<'a> VxParser<'a> {
                 let is_else = self.bytes[self.pos..].starts_with(b"(else");
                 self.pos += 5;
                 if is_else {
-                    let e = self.parse_expr(err)?;
+                    let e = self.parse_expr()?;
                     unsafe {
                         let na = (*n).nargs as usize;
                         (*n).args[na] = e;
@@ -289,8 +274,8 @@ impl<'a> VxParser<'a> {
                         (*n).flag = true;
                     }
                 } else {
-                    let c = self.parse_expr(err)?;
-                    let t = self.parse_expr(err)?;
+                    let c = self.parse_expr()?;
+                    let t = self.parse_expr()?;
                     unsafe {
                         let na = (*n).nargs as usize;
                         (*n).args[na] = c;
@@ -299,7 +284,7 @@ impl<'a> VxParser<'a> {
                         (*n).aux += 1;
                     }
                 }
-                self.expect_close("a case branch is not closed", err)?;
+                self.expect_close("a case branch is not closed")?;
             }
         } else if kind == SVX_MASK_IN {
             self.skip_ws();
@@ -315,9 +300,9 @@ impl<'a> VxParser<'a> {
                     break;
                 }
                 if unsafe { (*n).nargs as usize } >= SIFT_VEXPR_MAX_ARGS {
-                    return Err(pg_raise(0, "too many arguments", err));
+                    return Err(pg_raise(0, "too many arguments"));
                 }
-                let arg = self.parse_expr(err)?;
+                let arg = self.parse_expr()?;
                 unsafe {
                     let na = (*n).nargs as usize;
                     (*n).args[na] = arg;
@@ -325,7 +310,7 @@ impl<'a> VxParser<'a> {
                 }
             }
         }
-        self.expect_close("a list is not closed", err)?;
+        self.expect_close("a list is not closed")?;
         unsafe {
             if kind == SVX_CAST {
                 (*n).r#type = if aux != 0 { SVEC_F64 } else { SVEC_I64 };
@@ -343,24 +328,20 @@ impl<'a> VxParser<'a> {
         Ok(n)
     }
 }
-fn compile_vx_text(
-    text: &str,
-    prog: &mut CSiftVexprProg,
-    err: *mut SiftErrBuf,
-) -> TestResult<(bool, i32)> {
+fn compile_vx_text(text: &str, prog: &mut CSiftVexprProg) -> TestResult<(bool, i32)> {
     unsafe {
         let mut za = SiftTestPgArgs {
             n0: 7,
             ..Default::default()
         };
-        pg_op(9, &mut za, err)?;
+        pg_op(9, &mut za)?;
         let mut parser = VxParser {
             bytes: text.as_bytes(),
             pos: 0,
             pool: Vec::new(),
             zone: za.p0,
         };
-        let root = parser.parse_expr(&mut *err)?;
+        let root = parser.parse_expr()?;
         let ts_kind = if (*root).kind == SVX_DATE_TRUNC {
             if (*root).zone.is_null() { 1 } else { 2 }
         } else {
@@ -370,13 +351,10 @@ fn compile_vx_text(
         Ok((ok, ts_kind))
     }
 }
-pub fn run_vexpr_compiles(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> TestResult<(u64, bool)> {
-    let text = fc_string(fcinfo, 0, err)?;
+pub fn run_vexpr_compiles(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+    let text = fc_string(fcinfo, 0)?;
     let mut prog: CSiftVexprProg = FromZeros::new_zeroed();
-    let (ok, _) = compile_vx_text(&text, &mut prog, err)?;
+    let (ok, _) = compile_vx_text(&text, &mut prog)?;
     Ok((u64::from(ok), false))
 }
 fn fmt_vx_i128(lo: u64, hi: i64, scale: i16) -> String {
@@ -396,62 +374,55 @@ fn parse_vx_i128(s: &str) -> (u64, i64) {
     }
     (acc as u64, (acc >> 64) as i64)
 }
-pub fn run_vexpr(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> TestResult<(u64, bool)> {
+pub fn run_vexpr(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     unsafe {
-        let rsi = init_srf(fcinfo, err)?;
-        let text = fc_string(fcinfo, 0, err)?;
+        let rsi = init_srf(fcinfo)?;
+        let text = fc_string(fcinfo, 0)?;
         let mut prog: CSiftVexprProg = FromZeros::new_zeroed();
-        let (ok, ts_kind) = compile_vx_text(&text, &mut prog, err)?;
+        let (ok, ts_kind) = compile_vx_text(&text, &mut prog)?;
         if !ok {
             return Err(pg_raise(
                 ERRCODE_FEATURE_NOT_SUPPORTED as i32,
                 "the program is not one the machine runs",
-                err,
             ));
         }
-        let (c0, n0) = read_i64_arr(fcinfo, 1, err)?;
+        let (c0, n0) = read_i64_arr(fcinfo, 1)?;
         let n = c0.len();
         if n > SIFT_VEC_LEN {
-            return Err(pg_raise(0, "at most 2048 rows", err));
+            return Err(pg_raise(0, "at most 2048 rows"));
         }
-        let (c1, n1) = read_i64_arr(fcinfo, 2, err)?;
-        let (c2, n2) = read_i32_arr(fcinfo, 3, &mut *err)?;
-        let (c3, n3) = read_f64_arr(fcinfo, 4, err)?;
-        let (c4, n4) = read_f64_arr(fcinfo, 5, err)?;
-        let (md, mn) = read_bool_arr(fcinfo, 6, err)?;
-        let (dd, dn) = pg_read_jsonb_arr(fcinfo, 7, &mut *err)?;
-        let opt_read = |idx: i32,
-                        f: fn(
-            *mut sift_abi::HostCallInfo,
-            i32,
-            *mut SiftErrBuf,
-        ) -> TestResult<(Vec<u64>, Vec<bool>)>|
-         -> TestResult<Option<(Vec<u64>, Vec<bool>)>> {
-            let (_, isnull, _) = fc_arg(fcinfo, idx, err)?;
-            if isnull {
-                Ok(None)
-            } else {
-                Ok(Some(f(fcinfo, idx, err)?))
-            }
-        };
-        let (_, act_null, _) = fc_arg(fcinfo, 8, err)?;
+        let (c1, n1) = read_i64_arr(fcinfo, 2)?;
+        let (c2, n2) = read_i32_arr(fcinfo, 3)?;
+        let (c3, n3) = read_f64_arr(fcinfo, 4)?;
+        let (c4, n4) = read_f64_arr(fcinfo, 5)?;
+        let (md, mn) = read_bool_arr(fcinfo, 6)?;
+        let (dd, dn) = pg_read_jsonb_arr(fcinfo, 7)?;
+        let opt_read =
+            |idx: i32,
+             f: fn(*mut sift_abi::HostCallInfo, i32) -> TestResult<(Vec<u64>, Vec<bool>)>|
+             -> TestResult<Option<(Vec<u64>, Vec<bool>)>> {
+                let (_, isnull, _) = fc_arg(fcinfo, idx)?;
+                if isnull {
+                    Ok(None)
+                } else {
+                    Ok(Some(f(fcinfo, idx)?))
+                }
+            };
+        let (_, act_null, _) = fc_arg(fcinfo, 8)?;
         let act_arr = if act_null {
             None
         } else {
-            Some(read_bool_arr(fcinfo, 8, err)?)
+            Some(read_bool_arr(fcinfo, 8)?)
         };
-        let (_, c5_null, _) = fc_arg(fcinfo, 9, err)?;
+        let (_, c5_null, _) = fc_arg(fcinfo, 9)?;
         let c5 = if c5_null {
             None
         } else {
-            Some(read_i64_arr(fcinfo, 9, err)?)
+            Some(read_i64_arr(fcinfo, 9)?)
         };
         let c6 = opt_read(10, pg_read_numeric_arr)?;
-        let c7 = opt_read(11, |fc, i, e| read_raw_arr(fc, i, TIMESTAMPOID, e))?;
-        let c8 = opt_read(12, |fc, i, e| read_raw_arr(fc, i, DATEOID, e))?;
+        let c7 = opt_read(11, |fc, i| read_raw_arr(fc, i, TIMESTAMPOID))?;
+        let c8 = opt_read(12, |fc, i| read_raw_arr(fc, i, DATEOID))?;
         let mut valid = [[0u64; SIFT_VEC_WORDS]; 9];
         let mut nan = [[0u64; SIFT_VEC_WORDS]; 9];
         let mut vecs: [CSiftVec; 9] = FromZeros::new_zeroed();
@@ -467,8 +438,7 @@ pub fn run_vexpr(
             (SVEC_I32, 0),
         ];
         for idx in 0..9 {
-            let data =
-                pg_palloc_aligned(SIFT_VEC_LEN * 16 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true, err)?;
+            let data = pg_palloc_aligned(SIFT_VEC_LEN * 16 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true)?;
             vecs[idx] = CSiftVec {
                 data: data.cast(),
                 valid: valid[idx].as_mut_ptr(),
@@ -517,11 +487,11 @@ pub fn run_vexpr(
                     5 => c5.as_ref().map_or(true, |(v, nl)| put_i64(v, nl, i)),
                     6 => match &c6 {
                         Some((v, nl)) => {
-                            if !nl[i] && pg_numeric_is_nan(v[i], &mut *err)? {
+                            if !nl[i] && pg_numeric_is_nan(v[i])? {
                                 is_nan = true;
                                 true
                             } else if !nl[i] {
-                                let s = pg_datum_fmt(0, v[i], 0.0, 0, err)?;
+                                let s = pg_datum_fmt(0, v[i], 0.0, 0)?;
                                 let (lo, hi) = parse_vx_i128(&s);
                                 *data.cast::<CSiftI128>().add(i) = CSiftI128 { lo, hi };
                                 false
@@ -571,7 +541,7 @@ pub fn run_vexpr(
             if !dn[i] {
                 for (k, name) in [(1usize, "a"), (2usize, "b")] {
                     mvalid[k][i >> 6] |= 1u64 << (i & 63);
-                    if pg_jsonb_exists(dd[i], name, &mut *err)? {
+                    if pg_jsonb_exists(dd[i], name)? {
                         bits[k][i >> 6] |= 1u64 << (i & 63);
                     }
                 }
@@ -625,7 +595,7 @@ pub fn run_vexpr(
             n1: n as i32,
             ..Default::default()
         };
-        pg_op(11, &mut ea, err)?;
+        pg_op(11, &mut ea)?;
         let vctx = ea.p0;
         let res: TestResult<()> = (|| {
             for i in 0..n {
@@ -639,7 +609,7 @@ pub fn run_vexpr(
                     rnulls[1] = !known;
                     if known {
                         let tv = ((*vout.true_bits.add(i >> 6)) >> (i & 63)) & 1 != 0;
-                        row[1] = str_to_text_datum(if tv { "true" } else { "false" }, err)?;
+                        row[1] = str_to_text_datum(if tv { "true" } else { "false" })?;
                     }
                 } else {
                     let ov = &*vout.vec;
@@ -653,7 +623,7 @@ pub fn run_vexpr(
                             SVEC_I64 if ts_kind != 0 => {
                                 let ts =
                                     core::ptr::read_unaligned(ov.data.cast::<i64>().add(i)) as u64;
-                                pg_datum_fmt(ts_kind, ts, 0.0, 0, err)?
+                                pg_datum_fmt(ts_kind, ts, 0.0, 0)?
                             }
                             SVEC_I64 => {
                                 core::ptr::read_unaligned(ov.data.cast::<i64>().add(i)).to_string()
@@ -668,13 +638,13 @@ pub fn run_vexpr(
                             }
                             _ => {
                                 let fv = core::ptr::read_unaligned(ov.data.cast::<f64>().add(i));
-                                pg_datum_fmt(3, 0, fv, 0, err)?
+                                pg_datum_fmt(3, 0, fv, 0)?
                             }
                         };
-                        row[1] = str_to_text_datum(&txt, err)?;
+                        row[1] = str_to_text_datum(&txt)?;
                     }
                 }
-                srf_put(rsi.cast(), &row, &rnulls, err)?;
+                srf_put(rsi.cast(), &row, &rnulls)?;
             }
             Ok(())
         })();
@@ -683,7 +653,7 @@ pub fn run_vexpr(
             n0: 3,
             ..Default::default()
         };
-        let _ = pg_op(11, &mut fa, err);
+        let _ = pg_op(11, &mut fa);
         res?;
         Ok((0, false))
     }

@@ -9,9 +9,9 @@ use crate::test::pg::{
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostCallInfo;
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I32, SVEC_I64};
 use sift_abi::pg::{INT4OID, INT8OID};
-use sift_abi::{HostCallInfo, SiftErrBuf};
 use sift_agg_exec::SipFilter;
 use sift_host::MemHost;
 use sift_ht::{
@@ -161,9 +161,9 @@ pub fn run_ht_grow() -> TestResult<(u64, bool)> {
     }
     Ok((bad as u64, false))
 }
-pub fn run_ht_ext(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
-    let seed = fc_i64(fcinfo, 0, err)?;
-    let cases = fc_i32(fcinfo, 1, err)?;
+pub fn run_ht_ext(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+    let seed = fc_i64(fcinfo, 0)?;
+    let cases = fc_i32(fcinfo, 1)?;
     let mut rng = AggSuiteRng::new(seed as u64);
     let mut bad = 0i64;
     for _ in 0..cases.max(0) as usize {
@@ -226,9 +226,9 @@ pub fn run_ht_ext(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult
     }
     Ok((bad as u64, false))
 }
-pub fn run_dist_set(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
-    let seed = fc_i64(fcinfo, 0, err)?;
-    let cases = fc_i32(fcinfo, 1, err)?;
+pub fn run_dist_set(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+    let seed = fc_i64(fcinfo, 0)?;
+    let cases = fc_i32(fcinfo, 1)?;
     let mut rng = AggSuiteRng::new(seed as u64);
     let mut bad = 0i64;
     let host = MemHost::new();
@@ -269,13 +269,10 @@ pub fn run_dist_set(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResu
     }
     Ok((bad as u64, false))
 }
-pub fn run_ht_text_groups(
-    fcinfo: *mut HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> TestResult<(u64, bool)> {
+pub fn run_ht_text_groups(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     unsafe {
-        let (strs, _) = read_text_arr(fcinfo, 0, err)?;
-        let collid = fc_oid(fcinfo, 1, err)?;
+        let (strs, _) = read_text_arr(fcinfo, 0)?;
+        let collid = fc_oid(fcinfo, 1)?;
         let mut ht = CSiftSaltedHT::default();
         sift_ht_init_str(&mut ht, 1, collid, 0, SIFT_HT_NO_EXT);
         for s in &strs {
@@ -299,9 +296,9 @@ pub fn run_ht_text_groups(
         Ok((groups, false))
     }
 }
-pub fn run_salted_ht(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
-    let seed = fc_i64(fcinfo, 0, err)?;
-    let cases = fc_i32(fcinfo, 1, err)?;
+pub fn run_salted_ht(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+    let seed = fc_i64(fcinfo, 0)?;
+    let cases = fc_i32(fcinfo, 1)?;
     let mut rng = AggSuiteRng::new(seed as u64);
     let mut bad = 0i64;
     for _ in 0..cases.max(0) as usize {
@@ -373,15 +370,15 @@ pub fn run_salted_ht(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRes
     }
     Ok((bad as u64, false))
 }
-pub fn run_agg_cost(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
-    let g_eff = fc_f64(fcinfo, 0, err)?;
-    let b_dec = fc_f64(fcinfo, 1, err)?;
-    let n_groups = fc_f64(fcinfo, 2, err)?;
-    let f_join = fc_f64(fcinfo, 3, err)?;
-    let sel = fc_f64(fcinfo, 4, err)?;
-    let par = fc_bool(fcinfo, 5, err)?;
-    let store = fc_bool(fcinfo, 6, err)?;
-    let workers = fc_i32(fcinfo, 7, err)?;
+pub fn run_agg_cost(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+    let g_eff = fc_f64(fcinfo, 0)?;
+    let b_dec = fc_f64(fcinfo, 1)?;
+    let n_groups = fc_f64(fcinfo, 2)?;
+    let f_join = fc_f64(fcinfo, 3)?;
+    let sel = fc_f64(fcinfo, 4)?;
+    let par = fc_bool(fcinfo, 5)?;
+    let store = fc_bool(fcinfo, 6)?;
+    let workers = fc_i32(fcinfo, 7)?;
     let mut inp = SiftCostInputs {
         g_eff,
         b_dec,
@@ -402,14 +399,14 @@ pub fn run_agg_cost(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResu
         b1: store,
         ..Default::default()
     };
-    pg_op(11, &mut a, err)?;
+    pg_op(11, &mut a)?;
     let vals = [a.n1 as u64, a.f0.to_bits(), a.f1.to_bits()];
     let nulls = [false; 3];
-    Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
+    Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
 }
-pub fn run_stream_exec(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
-    let seed = fc_i64(fcinfo, 0, err)?;
-    let cases = fc_i32(fcinfo, 1, err)?;
+pub fn run_stream_exec(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+    let seed = fc_i64(fcinfo, 0)?;
+    let cases = fc_i32(fcinfo, 1)?;
     let mut rng = AggSuiteRng::new(seed as u64);
     let mut bad = 0i64;
     for _ in 0..cases.max(0).min(120) as usize {
@@ -458,7 +455,7 @@ pub fn run_stream_exec(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestR
     }
     Ok((bad as u64, false))
 }
-pub fn run_apipe(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
+pub fn run_apipe(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     unsafe {
         let mut p: CAdaptivePipeline = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_apipe_init(&mut p);
@@ -487,17 +484,14 @@ pub fn run_apipe(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<
             1u64,
         ];
         let nulls = [false; 7];
-        Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
+        Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
     }
 }
-pub fn run_apipe_filter(
-    fcinfo: *mut HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> TestResult<(u64, bool)> {
+pub fn run_apipe_filter(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     unsafe {
-        let (ad, _) = read_i64_arr(fcinfo, 0, err)?;
-        let (bd, _) = read_i64_arr(fcinfo, 1, err)?;
-        let barrier = fc_bool(fcinfo, 2, err)?;
+        let (ad, _) = read_i64_arr(fcinfo, 0)?;
+        let (bd, _) = read_i64_arr(fcinfo, 1)?;
+        let barrier = fc_bool(fcinfo, 2)?;
         let na = ad.len();
         let mut p: CAdaptivePipeline = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_apipe_init(&mut p);
@@ -528,11 +522,7 @@ pub fn run_apipe_filter(
                     } else {
                         let bv = bd[from + r];
                         if bv == 0 {
-                            return Err(pg_raise(
-                                ERRCODE_DIVISION_BY_ZERO,
-                                "division by zero",
-                                err,
-                            ));
+                            return Err(pg_raise(ERRCODE_DIVISION_BY_ZERO, "division by zero"));
                         }
                         live[r] = 1000 / bv > 5;
                     }
@@ -553,20 +543,20 @@ pub fn run_apipe_filter(
         }
         let vals = [matched as u64, p.reorders as u64, u64::from(div_first)];
         let nulls = [false; 3];
-        Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
+        Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
     }
 }
-pub fn run_sip_adapt(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
-    let n1 = fc_i32(fcinfo, 0, err)?.max(0) as u64;
-    let n2 = fc_i32(fcinfo, 2, err)?.max(0) as u64;
+pub fn run_sip_adapt(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+    let n1 = fc_i32(fcinfo, 0)?.max(0) as u64;
+    let n2 = fc_i32(fcinfo, 2)?.max(0) as u64;
     let total = (n1 + n2) * 2048;
     let vals = [total, total, 0, 0, 0, 0, 1, 0];
     let nulls = [false; 8];
-    Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
+    Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
 }
-pub fn run_sip(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
-    let seed = fc_i64(fcinfo, 0, err)?;
-    let cases = fc_i32(fcinfo, 1, err)?;
+pub fn run_sip(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+    let seed = fc_i64(fcinfo, 0)?;
+    let cases = fc_i32(fcinfo, 1)?;
     let mut rng = AggSuiteRng::new(seed as u64);
     let mut bad = 0i64;
     let mut empty = SipFilter::new(100, 64 * 1024);
@@ -577,7 +567,7 @@ pub fn run_sip(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u
         }
     }
     for _ in 0..cases.max(0) as usize {
-        pg_check_interrupts(err)?;
+        pg_check_interrupts()?;
         let n = (rng.next() % 400) as usize;
         let mut f = SipFilter::new(n.max(1) as u64, 64 * 1024);
         let mut keys = Vec::with_capacity(n);
@@ -596,11 +586,11 @@ pub fn run_sip(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u
     }
     Ok((bad as u64, false))
 }
-pub fn run_sip_filter(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
-    let rsi = init_srf(fcinfo, err)?;
-    let (fact, fnl) = read_i64_arr(fcinfo, 0, err)?;
-    let (dim, dnl) = read_i64_arr(fcinfo, 1, err)?;
-    let as_i32 = fc_bool(fcinfo, 2, err)?;
+pub fn run_sip_filter(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+    let rsi = init_srf(fcinfo)?;
+    let (fact, fnl) = read_i64_arr(fcinfo, 0)?;
+    let (dim, dnl) = read_i64_arr(fcinfo, 1)?;
+    let as_i32 = fc_bool(fcinfo, 2)?;
     let mut sip = SipFilter::new(dim.len().max(1) as u64, 64 * 1024);
     for (&v, &nl) in dim.iter().zip(dnl.iter()) {
         if !nl {
@@ -620,16 +610,16 @@ pub fn run_sip_filter(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
                 sip.probe_i64(v)
             };
         let row = [(i + 1) as u64, u64::from(pass)];
-        srf_put(rsi.cast(), &row, &[false, false], err)?;
+        srf_put(rsi.cast(), &row, &[false, false])?;
     }
     Ok((0, false))
 }
-pub fn run_du_bucket(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
-    let k = fc_i64(fcinfo, 0, err)? as u64;
-    let v = fc_i32(fcinfo, 1, err)? as u32;
+pub fn run_du_bucket(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+    let k = fc_i64(fcinfo, 0)? as u64;
+    let v = fc_i32(fcinfo, 1)? as u32;
     Ok(((du64_pair_hash(k, v) >> 58) as i32 as u64, false))
 }
-pub fn run_du_stats(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
+pub fn run_du_stats(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     let st = unsafe {
         let s = sift_du_stats;
         sift_du_stats = CSiftDuStats::default();
@@ -654,17 +644,16 @@ pub fn run_du_stats(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResu
         st.emitted,
     ];
     let nulls = [false; 16];
-    Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
+    Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
 }
-pub fn run_sorts(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
-    let kind = fc_string(fcinfo, 0, err)?;
-    let n = fc_i64(fcinfo, 1, err)?.max(0) as u64;
-    let mem_kb = fc_i32(fcinfo, 2, err)?.max(1) as usize;
+pub fn run_sorts(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+    let kind = fc_string(fcinfo, 0)?;
+    let n = fc_i64(fcinfo, 1)?.max(0) as u64;
+    let mem_kb = fc_i32(fcinfo, 2)?.max(1) as usize;
     if kind != "du64g" {
         return Err(pg_raise(
             0,
             &format!("sift._test_sorts: unknown sort \"{kind}\""),
-            err,
         ));
     }
     let mut set = sift_planner::distinct_du64g::Du64GCore::new(
@@ -685,7 +674,7 @@ pub fn run_sorts(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<
         took += 1;
     }
     let limit = crate::common::host_limit(c"dist_final_scratch", i64::from(u32::MAX)) as u64;
-    set.prepare_groups(limit, None, || pg_check_interrupts(err))?;
+    set.prepare_groups(limit, None, || pg_check_interrupts())?;
     let (mut cursor, mut counted) = (0, 0);
     while let Some((_, count)) = set.groups_next(&mut cursor) {
         counted += count;
@@ -694,22 +683,21 @@ pub fn run_sorts(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<
         return Err(pg_raise(
             0,
             &format!("distinct groups hold {counted} pairs, accepted {took}"),
-            err,
         ));
     }
     Ok((took, false))
 }
-pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
+pub fn run_dist_cells(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     unsafe {
-        let (vals, vnull) = read_i64_arr(fcinfo, 0, err)?;
-        let (_, k_isnull, _) = fc_arg(fcinfo, 1, err)?;
+        let (vals, vnull) = read_i64_arr(fcinfo, 0)?;
+        let (_, k_isnull, _) = fc_arg(fcinfo, 1)?;
         let (keys, _) = if k_isnull {
             (Vec::new(), Vec::new())
         } else {
-            read_i32_arr(fcinfo, 1, &mut *err)?
+            read_i32_arr(fcinfo, 1)?
         };
-        let batch = (fc_i32(fcinfo, 2, err)? as usize).min(SIFT_VEC_LEN).max(1);
-        let fused = fc_bool(fcinfo, 3, err)?;
+        let batch = (fc_i32(fcinfo, 2)? as usize).min(SIFT_VEC_LEN).max(1);
+        let fused = fc_bool(fcinfo, 3)?;
         let keyed = !k_isnull;
         let mut spec: CSiftAggSpec = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut key_col =
@@ -733,10 +721,10 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
             n0: 1,
             ..Default::default()
         };
-        pg_op(11, &mut a, err)?;
+        pg_op(11, &mut a)?;
         let g = a.p1;
-        let kdata = pg_palloc_aligned(SIFT_VEC_LEN * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true, err)?;
-        let adata = pg_palloc_aligned(SIFT_VEC_LEN * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true, err)?;
+        let kdata = pg_palloc_aligned(SIFT_VEC_LEN * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true)?;
+        let adata = pg_palloc_aligned(SIFT_VEC_LEN * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true)?;
         let mut kvalid = [0u64; SIFT_VEC_WORDS];
         let mut avalid = [0u64; SIFT_VEC_WORDS];
         let mut anan = [0u64; SIFT_VEC_WORDS];
@@ -811,7 +799,7 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
             }
             at += batch;
         }
-        let rsi = init_srf(fcinfo, err)?;
+        let rsi = init_srf(fcinfo)?;
         sift_agg_group_finish(g.cast());
         let mut values = [0u64; 3];
         let mut nulls = [false; 3];
@@ -823,21 +811,18 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
                 if naggs > 1 { values[nk + 1] } else { 0 },
             ];
             let on = [!keyed || nulls[0], nulls[nk], naggs < 2];
-            srf_put(rsi.cast(), &out, &on, err)?;
+            srf_put(rsi.cast(), &out, &on)?;
         }
         Ok((0, true))
     }
 }
-pub fn run_aggkern_equiv(
-    fcinfo: *mut HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> TestResult<(u64, bool)> {
-    let seed = fc_i64(fcinfo, 0, err)?;
-    let cases = fc_i32(fcinfo, 1, err)?;
+pub fn run_aggkern_equiv(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+    let seed = fc_i64(fcinfo, 0)?;
+    let cases = fc_i32(fcinfo, 1)?;
     let mut rng = AggSuiteRng::new(seed as u64);
     let mut bad = 0i64;
     for _ in 0..cases.max(0) as usize {
-        pg_check_interrupts(err)?;
+        pg_check_interrupts()?;
         let mut c = [0u8; HT_GROUP_WIDTH];
         for b in &mut c {
             *b = (rng.next() & 0xFF) as u8;
@@ -855,10 +840,7 @@ pub fn run_aggkern_equiv(
     }
     Ok((bad as u64, false))
 }
-pub fn run_aggkern_level(
-    _fcinfo: *mut HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> TestResult<(u64, bool)> {
+pub fn run_aggkern_level(_fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     let name = "scalar";
-    Ok((str_to_text_datum(name, err)?, false))
+    Ok((str_to_text_datum(name)?, false))
 }

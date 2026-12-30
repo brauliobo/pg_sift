@@ -13,7 +13,7 @@ use crate::abi::pg_leaves::{
     cstr_from_ptr, exprCollation, exprType, fast_string, fast_window_tag,
     get_equality_op_for_ordering_op, get_opcode, get_sortgroupclause_expr,
     get_sortgroupref_clause_noerr, lappend, list_copy_head, list_len, list_nth_ptr, makeString,
-    mcxt_cur, node_fields, node_tag, p_u64, plan_op, pwt_pg_entry, sift_path_disabled,
+    mcxt_cur, node_fields, node_tag, plan_param, pwt_pg_entry, sift_path_disabled, sift_plan_init,
     sift_strip_relabel, u64_p,
 };
 use crate::abi::win_topn::{CSiftAggTopNSpec, CSiftTournKey};
@@ -37,7 +37,7 @@ unsafe fn sort_key_text(
     root: *mut sift_abi::HostPlannerInfo,
     e: *mut c_void,
 ) -> Result<String, SiftError> {
-    let mut_e: *mut c_void = u64_p(plan_op(8, &[p_u64(e), p_u64(root)])?[0]);
+    let mut_e = unsafe { c_try(|| sift_plan_init(e.cast(), root))? };
     let p = unsafe { c_try(|| sift_agg_deparse_planning(root, mut_e.cast(), false))? };
     Ok(cstr_from_ptr(p).to_owned())
 }
@@ -206,7 +206,7 @@ pub unsafe fn sift_agg_topn_count_value(
             let pf = node_fields(2, param.cast())?;
             let pid = pf[1];
             let ptype = pf[2] as u32;
-            let prm = plan_op(1, &[p_u64(params), pid])?;
+            let prm = plan_param(params.cast(), pid as i32)?;
             let isnull = prm[1] != 0;
             *out = if isnull {
                 0

@@ -237,17 +237,15 @@ pub unsafe fn sift_rs_group_dist_fold_value(
     text: *const u8,
     len: u32,
     is_text: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let set0 = (*g).set;
         let nk0 = (*set0).nk;
         if nk0 == 0 && !is_text {
-            return crate::common::status(flat_add(g, set0, slot, &value, 1), err);
+            return flat_add(g, set0, slot, &value, 1);
         }
         if nk0 == 0 {
-            let mut ds = ptr::null_mut();
-            crate::try_status!(dict_slot_of(g, set0, slot, &mut ds, err));
+            let ds = dict_slot_of(g, set0, slot)?;
             (*ds).mixed = true;
         }
         sift_r3_dist_fold_value_pg(
@@ -260,7 +258,6 @@ pub unsafe fn sift_rs_group_dist_fold_value(
             text,
             len,
             is_text,
-            err,
         )
     }
 }
@@ -314,15 +311,11 @@ unsafe fn dist_state_release(set: *mut CAggSet) {
         group_dist_dict_pairs_free(owner.cast(), set.cast());
     }
 }
-pub unsafe fn alloc_i32_pair(n: usize, err: &mut SiftErrBuf) -> Option<(*mut i32, *mut i32)> {
+pub unsafe fn alloc_i32_pair(n: usize) -> Result<(*mut i32, *mut i32), sift_host::SiftError> {
     unsafe {
-        let a = alloc_pg_bytes(ptr::null_mut(), n * 4, 4, false, err).cast::<i32>();
-        let b = alloc_pg_bytes(ptr::null_mut(), n * 4, 4, false, err).cast::<i32>();
-        if a.is_null() || b.is_null() {
-            None
-        } else {
-            Some((a, b))
-        }
+        let a = crate::common::pg_alloc_bytes(ptr::null_mut(), n * 4, 4, false)?.cast::<i32>();
+        let b = crate::common::pg_alloc_bytes(ptr::null_mut(), n * 4, 4, false)?.cast::<i32>();
+        Ok((a, b))
     }
 }
 pub unsafe fn ensure_dist_slot_pair<T>(

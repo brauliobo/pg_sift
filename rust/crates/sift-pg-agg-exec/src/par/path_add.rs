@@ -10,9 +10,9 @@ use crate::abi::pg_leaves::{
     add_path, agg_exact_float, c_try, contain_subplans, cpu_operator_cost,
     create_gather_merge_path, create_gather_path, create_projection_path, debug_parallel_query,
     is_parallel_safe, lappend, list_len, list_nth_ptr, node_fields, node_tag, p_u64,
-    parallel_setup_cost, parallel_tuple_cost, plan_op, pwt_pg_entry, sift_agg_ext_piped,
+    parallel_setup_cost, parallel_tuple_cost, pwt_pg_entry, sift_agg_ext_piped,
     sift_agg_par_min_rows, sift_agg_spec_part_is_table, sift_agg_spec_part_oid, sift_mem_fits,
-    sift_parallel_scan, u64_p,
+    sift_parallel_scan, sift_plan_copy, sift_plan_keys, sift_plan_parallel, sift_plan_price, u64_p,
 };
 use crate::abi::spec::CSiftAggSpec;
 use crate::abi::vec::CSiftAggSlot64;
@@ -431,7 +431,7 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
             if wk < 1 {
                 return Ok(c"the granules or work_mem cannot support parallel workers".as_ptr());
             }
-            let loc: *mut u8 = u64_p(plan_op(5, &[1, p_u64(path)])?[0]);
+            let loc = c_try(|| sift_plan_copy(path.cast()))?;
             sp.par_strategy = SAGG_P_ROWS as i32;
             sp.par_workers = wk;
             let part_f = sift_agg_par_participants(wk);
@@ -444,18 +444,7 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
                     ptr::null_mut(),
                 )
             })?;
-            let _ = plan_op(
-                5,
-                &[
-                    2,
-                    p_u64(loc),
-                    wk as u64,
-                    st_cost.to_bits(),
-                    tot_cost.to_bits(),
-                    p_u64(ch),
-                    p_u64(priv_list),
-                ],
-            )?;
+            sift_plan_parallel(loc, wk, st_cost, tot_cost, ch.cast(), priv_list);
             let mut rows = clamp_row_est(f64::from_bits(pf[5]) * part_f);
             let out_f = node_fields(18, out.cast_const().cast())?;
             let reltarget: *mut u8 = u64_p(out_f[0]);
@@ -771,7 +760,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                     &raw mut tg,
                 )
             })?;
-            let _ = plan_op(5, &[0, p_u64(ga), ptot.to_bits(), ptot.to_bits()])?;
+            sift_plan_price(ga.cast(), ptot, ptot);
             c_try(|| add_path(out.cast(), ga.cast()))?;
             let sort_pk: *mut u8 = u64_p(rtf[5]);
             if sp.topk > 0
@@ -779,8 +768,8 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                 && !sort_pk.is_null()
                 && sift_agg_spec_path_avgs(&raw const sp) == 0
             {
-                let ord: *mut u8 = u64_p(plan_op(5, &[1, p_u64(cpath)])?[0]);
-                let _ = plan_op(5, &[3, p_u64(ord), p_u64(sort_pk)])?;
+                let ord = c_try(|| sift_plan_copy(cpath.cast()))?;
+                sift_plan_keys(ord.cast(), sort_pk.cast());
                 let mg = c_try(|| {
                     create_gather_merge_path(
                         root,
@@ -793,7 +782,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                     )
                 })?;
                 let mg_tot = ptot + 2.0 * cpu_operator_cost * tg * f64::from(nw + 1).log2();
-                let _ = plan_op(5, &[0, p_u64(mg), ptot.to_bits(), mg_tot.to_bits()])?;
+                sift_plan_price(mg.cast(), ptot, mg_tot);
                 c_try(|| add_path(out.cast(), mg.cast()))?;
             }
             Ok(ptr::null())

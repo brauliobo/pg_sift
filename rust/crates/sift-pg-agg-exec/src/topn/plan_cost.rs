@@ -9,9 +9,10 @@ use crate::abi::pg_leaves::{
     alloc_null_safe_cstr, c_try, cpu_operator_cost, cpu_tuple_cost, cstr_from_ptr, fast_string,
     get_attavgwidth, get_sortgrouplist_exprs, get_typavgwidth, lappend, lappend_int, lcons,
     list_copy_tail, list_len, list_nth_i32, list_nth_ptr, makeBoolConst, makeConst, makeFuncExpr,
-    makeString, node_fields, node_tag, p_u64, palloc0, plan_op, pwt_pg_entry, sift_agg_arm_priced,
-    sift_agg_arm_refused_by, sift_agg_arm_used, sift_agg_refuse, topn_path_methods,
-    topn_plan_methods, u64_p,
+    makeString, node_fields, node_tag, palloc0, plan_distinct, plan_rte, plan_sort_cost,
+    plan_source_cost, pwt_pg_entry, sift_agg_arm_priced, sift_agg_arm_refused_by,
+    sift_agg_arm_used, sift_agg_refuse, sift_plan_copy, sift_plan_limit, sift_plan_qual_cost,
+    topn_path_methods, topn_plan_methods, u64_p,
 };
 use crate::abi::spec::CSiftAggSpec;
 use crate::abi::win_topn::{CSiftAggTopNSpec, CSiftTournKey};
@@ -129,7 +130,7 @@ fn index_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError> {
             f64::from(p.spec.nkeys)
         };
         if !has_param && defers_secondary && p.spec.nkeys > 1 && !p.lead.is_null() {
-            let vd = plan_op(3, &[p_u64(p.root), p_u64(p.lead)])?;
+            let vd = plan_distinct(p.root, p.lead.cast())?;
             let nd = f64::from_bits(vd[1]);
             if vd[0] == 0 && nd > 1.0 {
                 keys_cost =
@@ -143,16 +144,7 @@ fn index_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError> {
         } else {
             1.0
         };
-        let sp = plan_op(
-            12,
-            &[
-                0,
-                p_u64(p.root),
-                p_u64(p.rel),
-                p_u64(sort_exprs),
-                p_u64(p.src),
-            ],
-        )?;
+        let sp = plan_source_cost(p.root, p.rel.cast(), sort_exprs, p.src.cast())?;
         let open = f64::from_bits(sp[0]);
         let scan = f64::from_bits(sp[1]);
         if walked >= 0.0 {
@@ -183,7 +175,7 @@ fn rows_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError> {
         let rel_tups = f64::from_bits(rf[6]);
         let fetch = sift_agg_fetch_cost(p.spec.is_table);
         let payload = list_len(p.scan_tlist) > p.spec.nkeys;
-        let rte = plan_op(2, &[p_u64(p.root), 0, rf[0], 0])?;
+        let rte = plan_rte(p.root, ptr::null_mut(), rf[0] as u32, 0)?;
         let relid = rte[0] as u32;
         let mut width = 0i32;
         for i in 0..(p.spec.nkeys as usize) {
@@ -200,7 +192,7 @@ fn rows_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError> {
             };
         }
         let kexprs = keyexprs(&p.spec)?;
-        let keys_pt = f64::from_bits(plan_op(4, &[p_u64(kexprs), p_u64(p.root)])?[0]);
+        let keys_pt = c_try(|| sift_plan_qual_cost(kexprs.cast(), p.root))?;
         let (mut open, mut scan) = (0.0f64, 0.0f64);
         c_try(|| {
             sift_agg_source_scan_price(p.root, p.rel.cast(), p.src, 0, &raw mut open, &raw mut scan)
@@ -210,18 +202,7 @@ fn rows_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError> {
             + cpu_operator_cost * rel_tups * f64::from(list_len(p.quals));
         let sort_w = width + if payload { size_of::<u64>() as i32 } else { 0 };
         let sort_lim = if p.spec.with_ties { -1.0 } else { k };
-        let sr = plan_op(
-            12,
-            &[
-                1,
-                p_u64(p.root),
-                in_cost.to_bits(),
-                rel_rows.to_bits(),
-                i64::from(sort_w) as u64,
-                i64::from(work_mem) as u64,
-                sort_lim.to_bits(),
-            ],
-        )?;
+        let sr = plan_sort_cost(p.root, in_cost, rel_rows, sort_w, work_mem, sort_lim)?;
         let st = f64::from_bits(sr[0]);
         let tot = f64::from_bits(sr[1]);
         Ok(st
@@ -435,7 +416,7 @@ unsafe fn push_offsets(final_rel: *mut u8) -> Result<(), SiftError> {
             if spec.is_null() {
                 continue;
             }
-            let pushed: *mut u8 = u64_p(plan_op(5, &[1, p_u64(cp)])?[0]);
+            let pushed = c_try(|| sift_plan_copy(cp.cast()))?;
             let cp_priv: *const u8 = u64_p(node_fields(16, cp)?[5]);
             let new_priv = c_try(|| lcons(spec.cast(), list_copy_tail(cp_priv.cast(), 1)))?;
             let zero_c =
@@ -451,16 +432,7 @@ unsafe fn push_offsets(final_rel: *mut u8) -> Result<(), SiftError> {
                     PG_COERCE_EXPLICIT_CALL as u32,
                 )
             })?;
-            let _ = plan_op(
-                5,
-                &[
-                    4,
-                    p_u64(path),
-                    p_u64(pushed),
-                    p_u64(new_priv),
-                    p_u64(clamped),
-                ],
-            )?;
+            c_try(|| sift_plan_limit(path.cast(), pushed, new_priv, clamped.cast()))?;
         }
     }
     Ok(())

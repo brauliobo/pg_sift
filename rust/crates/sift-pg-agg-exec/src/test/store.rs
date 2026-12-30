@@ -9,7 +9,6 @@ use crate::test::pg::{
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicI32, Ordering};
-use sift_abi::SiftErrBuf;
 use sift_abi::agg::{
     SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SVEC_BOOL,
     SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
@@ -97,20 +96,17 @@ const fn store_att_class(vec_type: u32) -> c_int {
         _ => SAGG_C_DATUM,
     }) as i32
 }
-pub fn run_store_ops(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> TestResult<(u64, bool)> {
+pub fn run_store_ops(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     unsafe {
-        let relid = fc_oid(fcinfo, 0, err)?;
-        let is_table = fc_bool(fcinfo, 1, err)?;
+        let relid = fc_oid(fcinfo, 0)?;
+        let is_table = fc_bool(fcinfo, 1)?;
         let mut a = SiftTestPgArgs {
             u0: u64::from(relid),
             b0: is_table,
             n0: 0,
             ..Default::default()
         };
-        pg_op(13, &mut a, err)?;
+        pg_op(13, &mut a)?;
         if a.p0.is_null() {
             return Ok((0, true));
         }
@@ -121,9 +117,9 @@ pub fn run_store_ops(
             f(relid, is_table, &mut schema);
         }
         if schema.atts.is_null() {
-            let vals = [str_to_text_datum(&name_s, err)?, 0, 0, 0, 0, 0];
+            let vals = [str_to_text_datum(&name_s)?, 0, 0, 0, 0, 0];
             let nulls = [false, true, true, true, true, true];
-            return Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false));
+            return Ok((form_tuple(fcinfo, &vals, &nulls)?, false));
         }
         let mut stats = CStoreStats::default();
         if let Some(f) = ops.stats {
@@ -146,39 +142,35 @@ pub fn run_store_ops(
             holds.push(if h { '1' } else { '0' });
         }
         let vals = [
-            str_to_text_datum(&name_s, err)?,
-            str_to_text_datum(&types, err)?,
+            str_to_text_datum(&name_s)?,
+            str_to_text_datum(&types)?,
             stats.live_rows.to_bits(),
             stats.stored_bytes,
             stats.allvis_frac.to_bits(),
-            str_to_text_datum(&holds, err)?,
+            str_to_text_datum(&holds)?,
         ];
         let nulls = [false; 6];
-        Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
+        Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
     }
 }
-pub fn run_store_rows(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> TestResult<(u64, bool)> {
+pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     unsafe {
-        let rsi = init_srf(fcinfo, err)?;
-        let relid = fc_oid(fcinfo, 0, err)?;
-        let is_table = fc_bool(fcinfo, 1, err)?;
-        let (want, _) = read_i32_arr(fcinfo, 2, &mut *err)?;
-        let (_, q_null, _) = fc_arg(fcinfo, 3, err)?;
+        let rsi = init_srf(fcinfo)?;
+        let relid = fc_oid(fcinfo, 0)?;
+        let is_table = fc_bool(fcinfo, 1)?;
+        let (want, _) = read_i32_arr(fcinfo, 2)?;
+        let (_, q_null, _) = fc_arg(fcinfo, 3)?;
         let mut oa = SiftTestPgArgs {
             u0: u64::from(relid),
             b0: is_table,
             n0: 0,
             ..Default::default()
         };
-        pg_op(13, &mut oa, err)?;
+        pg_op(13, &mut oa)?;
         if oa.p0.is_null() {
             return Err(pg_raise(
                 0,
                 &format!("no storage format owns relation {relid}"),
-                err,
             ));
         }
         let ops = &*oa.p0.cast::<CStoreOpsHead>();
@@ -187,13 +179,13 @@ pub fn run_store_rows(
             n0: 2,
             ..Default::default()
         };
-        pg_op(13, &mut ea, err)?;
+        pg_op(13, &mut ea)?;
         let (estate, _old_cx) = (ea.p0, ea.p1);
         let mut schema: CStoreSchema = FromZeros::new_zeroed();
         if let Some(f) = ops.schema {
             f(relid, is_table, &mut schema);
         }
-        let in_buf = pg_palloc_aligned(10_632, 8, true, err)?;
+        let in_buf = pg_palloc_aligned(10_632, 8, true)?;
         let inp = in_buf.cast::<CSiftAggInput>();
         let mut ia = SiftTestPgArgs {
             p0: in_buf,
@@ -202,7 +194,7 @@ pub fn run_store_rows(
             n0: 1,
             ..Default::default()
         };
-        pg_op(13, &mut ia, err)?;
+        pg_op(13, &mut ia)?;
         let mut outfns = Vec::with_capacity(want.len());
         for (i, &att) in want.iter().enumerate() {
             let sa = &*schema.atts.add((att - 1) as usize);
@@ -214,7 +206,6 @@ pub fn run_store_rows(
                 return Err(pg_raise(
                     0,
                     &format!("attribute {att} of relation {relid} is not a leaf"),
-                    err,
                 ));
             }
             let col = &mut (*inp).col[i];
@@ -228,7 +219,7 @@ pub fn run_store_rows(
                 n1: sa.typid as i32,
                 ..Default::default()
             };
-            pg_op(8, &mut fa, err)?;
+            pg_op(8, &mut fa)?;
             outfns.push(fa.u0 as u32);
         }
         (*inp).ncols = want.len() as i32;
@@ -238,17 +229,17 @@ pub fn run_store_rows(
             n0: 5,
             ..Default::default()
         };
-        pg_op(13, &mut ba, err)?;
+        pg_op(13, &mut ba)?;
         let quals_ptr = if !q_null {
-            let qatt = fc_i32(fcinfo, 3, err)?;
-            let qval = fc_i64(fcinfo, 4, err)?;
+            let qatt = fc_i32(fcinfo, 3)?;
+            let qval = fc_i64(fcinfo, 4)?;
             let sa = &*schema.atts.add((qatt - 1) as usize);
             let key_att = if is_table {
                 qatt
             } else {
                 i32::from((*inp).keys[(qatt - 1) as usize])
             };
-            let qb = pg_palloc_aligned(41_616, 8, true, err)?;
+            let qb = pg_palloc_aligned(41_616, 8, true)?;
             let mut qa = SiftTestPgArgs {
                 p0: in_buf,
                 p1: qb,
@@ -258,12 +249,11 @@ pub fn run_store_rows(
                 n1: key_att,
                 ..Default::default()
             };
-            pg_op(13, &mut qa, err)?;
+            pg_op(13, &mut qa)?;
             if !qa.b0 {
                 return Err(pg_raise(
                     0,
                     &format!("the engine does not compile the qual on attribute {qatt}"),
-                    err,
                 ));
             }
             qb
@@ -286,7 +276,7 @@ pub fn run_store_rows(
                     continue;
                 }
                 let tag = *b.tag.add(r);
-                let tid_p = pg_palloc_aligned(6, 2, true, err)?;
+                let tid_p = pg_palloc_aligned(6, 2, true)?;
                 let blk = (tag >> 16) as u32;
                 let off = (tag & 0xFFFF) as u16;
                 let tp = tid_p.cast::<u16>();
@@ -337,7 +327,7 @@ pub fn run_store_rows(
                                                 f0: fv,
                                                 ..Default::default()
                                             };
-                                            pg_op(8, &mut fa, err)?;
+                                            pg_op(8, &mut fa)?;
                                             fa.u0
                                         } else {
                                             fv.to_bits()
@@ -352,18 +342,18 @@ pub fn run_store_rows(
                                             n1: i32::from(v.scale),
                                             ..Default::default()
                                         };
-                                        pg_op(8, &mut na, err)?;
+                                        pg_op(8, &mut na)?;
                                         na.u0
                                     }
                                     _ => core::ptr::read_unaligned(v.data.cast::<u64>().add(r)),
                                 };
-                                pg_datum_fmt(4, d, 0.0, outfns[i] as i32, err)?
+                                pg_datum_fmt(4, d, 0.0, outfns[i] as i32)?
                             }
                         };
                         row_strs.push(Some(s));
                     }
                 }
-                let row_arr = make_text_array(&row_strs, err)?;
+                let row_arr = make_text_array(&row_strs)?;
                 let mut attnos: Vec<i16> = Vec::with_capacity(want.len());
                 for &att in &want {
                     attnos.push(if is_table {
@@ -393,12 +383,12 @@ pub fn run_store_rows(
                             let s = if { (*b.col.add(i)).r#type } == SVEC_BOOL {
                                 if fvals[i] != 0 { "true" } else { "false" }.to_owned()
                             } else {
-                                pg_datum_fmt(4, fvals[i], 0.0, outfns[i] as i32, err)?
+                                pg_datum_fmt(4, fvals[i], 0.0, outfns[i] as i32)?
                             };
                             fstrs.push(Some(s));
                         }
                     }
-                    Some(make_text_array(&fstrs, err)?)
+                    Some(make_text_array(&fstrs)?)
                 } else {
                     None
                 };
@@ -410,7 +400,7 @@ pub fn run_store_rows(
                     fetched_arr.unwrap_or(0),
                 ];
                 let out_nulls = [false, false, false, false, fetched_arr.is_none()];
-                srf_put(rsi.cast(), &out_vals, &out_nulls, err)?;
+                srf_put(rsi.cast(), &out_vals, &out_nulls)?;
             }
         }
         if let Some(cf) = (*src).close {
@@ -422,7 +412,7 @@ pub fn run_store_rows(
             n0: 3,
             ..Default::default()
         };
-        pg_op(13, &mut ca, err)?;
+        pg_op(13, &mut ca)?;
         Ok((0, true))
     }
 }
@@ -445,10 +435,9 @@ static CARD_RESULT: Mutex<CardResult> = Mutex::new(CardResult {
     calls: 0,
 });
 fn dispatch_bridge_hook(n0: i32, en: i32, a: &mut SiftTestPgArgs) {
-    let mut eb = SiftErrBuf::default();
     a.n0 = n0;
     a.n1 = en;
-    let _ = pg_op(14, a, &mut eb);
+    let _ = pg_op(14, a);
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bridge_upper_hook(
@@ -500,46 +489,40 @@ pub unsafe extern "C" fn sift_rs_bridge_rel_hook(
         }
     }
 }
-pub fn run_agg_guards(
-    _fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> TestResult<(u64, bool)> {
+pub fn run_agg_guards(_fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     let mut a = SiftTestPgArgs {
         n0: 15,
         ..Default::default()
     };
-    pg_op(14, &mut a, err)?;
+    pg_op(14, &mut a)?;
     Ok((a.n1 as u64, false))
 }
-pub fn run_agg_query_rls(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> TestResult<(u64, bool)> {
-    let sql = fc_string(fcinfo, 0, err)?;
+pub fn run_agg_query_rls(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+    let sql = fc_string(fcinfo, 0)?;
     let cs = CString::new(sql).unwrap_or_default();
     let mut a = SiftTestPgArgs {
         p0: cs.as_ptr().cast_mut().cast(),
         n0: 6,
         ..Default::default()
     };
-    pg_op(14, &mut a, err)?;
+    pg_op(14, &mut a)?;
     Ok((u64::from(a.b0), false))
 }
-fn spi_run_lines(sql: &str, bridges: i32, err: *mut SiftErrBuf) -> TestResult<Vec<String>> {
+fn spi_run_lines(sql: &str, bridges: i32) -> TestResult<Vec<String>> {
     let was = BRIDGE_ENABLED.swap(bridges, Ordering::SeqCst);
     let mut h_on = SiftTestPgArgs {
         n0: 2,
         b0: bridges == 0,
         ..Default::default()
     };
-    pg_op(14, &mut h_on, err)?;
+    pg_op(14, &mut h_on)?;
     let cs = CString::new(sql).unwrap_or_default();
     let mut ex = SiftTestPgArgs {
         p0: cs.as_ptr().cast_mut().cast(),
         n0: 4,
         ..Default::default()
     };
-    let res = pg_op(14, &mut ex, err);
+    let res = pg_op(14, &mut ex);
     let mut lines = Vec::new();
     if res.is_ok() {
         for r in 0..ex.u0 {
@@ -551,7 +534,7 @@ fn spi_run_lines(sql: &str, bridges: i32, err: *mut SiftErrBuf) -> TestResult<Ve
                     n1: c,
                     ..Default::default()
                 };
-                pg_op(14, &mut gv, err)?;
+                pg_op(14, &mut gv)?;
                 if c > 1 {
                     line.push('|');
                 }
@@ -570,23 +553,20 @@ fn spi_run_lines(sql: &str, bridges: i32, err: *mut SiftErrBuf) -> TestResult<Ve
         n0: 3,
         ..Default::default()
     };
-    let restored = pg_op(14, &mut h_off, err);
+    let restored = pg_op(14, &mut h_off);
     BRIDGE_ENABLED.store(was, Ordering::SeqCst);
     res?;
     restored?;
     Ok(lines)
 }
-pub fn run_agg_check(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> TestResult<(u64, bool)> {
-    let sql = fc_string(fcinfo, 0, err)?;
-    let node = fc_string(fcinfo, 1, err)?;
-    let (_, b_null, _) = fc_arg(fcinfo, 2, err)?;
+pub fn run_agg_check(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+    let sql = fc_string(fcinfo, 0)?;
+    let node = fc_string(fcinfo, 1)?;
+    let (_, b_null, _) = fc_arg(fcinfo, 2)?;
     let bridges = if b_null {
         0
     } else {
-        let (names, _) = read_text_arr(fcinfo, 2, err)?;
+        let (names, _) = read_text_arr(fcinfo, 2)?;
         let mut m = 0;
         for s in names {
             m |= match s.as_str() {
@@ -600,31 +580,29 @@ pub fn run_agg_check(
         }
         m
     };
-    let ordered = fc_bool(fcinfo, 3, err)?;
+    let ordered = fc_bool(fcinfo, 3)?;
     pg_op(
         14,
         &mut SiftTestPgArgs {
             n0: 0,
             ..Default::default()
         },
-        err,
     )?;
-    let plan = spi_run_lines(&format!("EXPLAIN (COSTS OFF) {sql}"), bridges, err)?;
+    let plan = spi_run_lines(&format!("EXPLAIN (COSTS OFF) {sql}"), bridges)?;
     let needle = if node.is_empty() {
         "Custom Scan (Sift "
     } else {
         node.as_str()
     };
     let found = plan.iter().any(|l| l.contains(needle));
-    let mut with = spi_run_lines(&sql, bridges, err)?;
-    let mut without = spi_run_lines(&sql, 0, err)?;
+    let mut with = spi_run_lines(&sql, bridges)?;
+    let mut without = spi_run_lines(&sql, 0)?;
     pg_op(
         14,
         &mut SiftTestPgArgs {
             n0: 1,
             ..Default::default()
         },
-        err,
     )?;
     let verdict = if !node.is_empty() && !found {
         "the plan has no such node".to_owned()
@@ -650,13 +628,12 @@ pub fn run_agg_check(
         }
         v
     };
-    Ok((str_to_text_datum(&verdict, err)?, false))
+    Ok((str_to_text_datum(&verdict)?, false))
 }
 fn heap_value(
     row: *mut c_void,
     desc: *mut sift_abi::PgTupleDesc,
     att: i32,
-    err: *mut SiftErrBuf,
 ) -> TestResult<Option<u64>> {
     let mut a = SiftTestPgArgs {
         p0: row,
@@ -665,7 +642,7 @@ fn heap_value(
         n1: att,
         ..Default::default()
     };
-    pg_op(14, &mut a, err)?;
+    pg_op(14, &mut a)?;
     Ok((!a.b0).then_some(a.u0))
 }
 fn filter_ids(
@@ -674,22 +651,20 @@ fn filter_ids(
     tcx: *mut sift_abi::HostMemCtx,
     table: &SiftTestPgArgs,
     id_att: i32,
-    err: *mut SiftErrBuf,
 ) -> TestResult<Vec<u64>> {
     use crate::abi::pg_leaves::c_try;
     use crate::vexpr::dkey::sift_vexpr_ctx_new;
     use crate::vexpr::eval::CSiftVexprMaskIn;
     use sift_abi::agg::SVEC_DATUM;
     use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
-    let fail = |e| unsafe { crate::guard::write_error(err, &e) };
-    let ctx = unsafe { c_try(|| sift_vexpr_ctx_new(tcx.cast())) }.map_err(fail)?;
+    let ctx = unsafe { c_try(|| sift_vexpr_ctx_new(tcx.cast())) }?;
     let cols = &input.col[..input.ncols as usize];
     let masks = &input.mask[..input.nmasks as usize];
     let mut vecs = Vec::with_capacity(cols.len());
     for col in cols {
         let mut v = CSiftVec::empty_typed(col.r#type);
-        v.data = pg_palloc_aligned((VEC_LEN + VEC_PAD) * 8, VEC_ALIGN, true, err)?.cast();
-        v.valid = pg_palloc_aligned(VEC_WORDS * 8, VEC_ALIGN, true, err)?.cast();
+        v.data = pg_palloc_aligned((VEC_LEN + VEC_PAD) * 8, VEC_ALIGN, true)?.cast();
+        v.valid = pg_palloc_aligned(VEC_WORDS * 8, VEC_ALIGN, true)?.cast();
         v.scale = col.scale;
         if col.r#type == SVEC_DATUM {
             v.typid = col.typid;
@@ -703,14 +678,8 @@ fn filter_ids(
         unsafe { crate::guard::opt_slice(table.p1.cast::<*mut c_void>(), table.u1 as usize) };
     let mut ids = Vec::new();
     for chunk in rows.chunks(VEC_LEN) {
-        let attr = |row, key: i16| {
-            heap_value(
-                row,
-                table.p3.cast(),
-                input.keys[key as usize - 1].into(),
-                err,
-            )
-        };
+        let attr =
+            |row, key: i16| heap_value(row, table.p3.cast(), input.keys[key as usize - 1].into());
         for (v, col) in vecs.iter_mut().zip(cols) {
             v.len = chunk.len() as u16;
             let valid = unsafe { crate::guard::opt_slice_mut(v.valid, VEC_WORDS) };
@@ -724,9 +693,8 @@ fn filter_ids(
                     SVEC_F64 if col.typid == FLOAT4OID => {
                         unsafe { crate::host::sift_f4_datum_wide(d as usize) }.to_bits()
                     }
-                    SVEC_NUM64 => crate::win::winx_glue::numeric_scaled(d, col.scale.into())
-                        .map_err(fail)?
-                        .ok_or_else(|| pg_raise(0, "invalid scaled numeric", err))?
+                    SVEC_NUM64 => crate::win::winx_glue::numeric_scaled(d, col.scale.into())?
+                        .ok_or_else(|| pg_raise(0, "invalid scaled numeric"))?
                         as u64,
                     _ if col.typid == INT2OID => d as i16 as u64,
                     _ => d,
@@ -773,26 +741,22 @@ fn filter_ids(
                     selected.as_mut_ptr(),
                 )
             })
-        }
-        .map_err(fail)?;
+        }?;
         for (r, &row) in chunk.iter().enumerate() {
             if selected[r / 64] & (1 << (r % 64)) != 0 {
-                ids.extend(heap_value(row, table.p3.cast(), id_att, err)?);
+                ids.extend(heap_value(row, table.p3.cast(), id_att)?);
             }
         }
     }
     Ok(ids)
 }
-pub fn run_agg_filter(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> TestResult<(u64, bool)> {
-    let indexoid = fc_oid(fcinfo, 0, err)?;
-    let where_s = fc_string(fcinfo, 1, err)?;
-    let (p_val, p_null, _) = fc_arg(fcinfo, 2, err)?;
+pub fn run_agg_filter(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+    let indexoid = fc_oid(fcinfo, 0)?;
+    let where_s = fc_string(fcinfo, 1)?;
+    let (p_val, p_null, _) = fc_arg(fcinfo, 2)?;
     let cs = CString::new(where_s).unwrap_or_default();
-    let in_buf = pg_palloc_aligned(10_632, 8, true, err)?;
-    let prog_buf = pg_palloc_aligned(41_616, 8, true, err)?;
+    let in_buf = pg_palloc_aligned(10_632, 8, true)?;
+    let prog_buf = pg_palloc_aligned(41_616, 8, true)?;
     let mut qa = SiftTestPgArgs {
         p0: cs.as_ptr().cast_mut().cast(),
         p1: in_buf,
@@ -803,7 +767,7 @@ pub fn run_agg_filter(
         n0: 9,
         ..Default::default()
     };
-    pg_op(14, &mut qa, err)?;
+    pg_op(14, &mut qa)?;
     if !qa.b1 {
         return Ok((0, true));
     }
@@ -813,14 +777,14 @@ pub fn run_agg_filter(
         n0: 2,
         ..Default::default()
     };
-    pg_op(13, &mut ea, err)?;
+    pg_op(13, &mut ea)?;
     let (estate, _old_cx) = (ea.p0, ea.p1);
     let mut keys = [0i16; 32];
     let mut ca = SiftTestPgArgs {
         n0: 3,
         ..Default::default()
     };
-    pg_op(9, &mut ca, err)?;
+    pg_op(9, &mut ca)?;
     let tcx = ca.p0;
     let mut la = SiftTestPgArgs {
         p0: tcx,
@@ -830,14 +794,13 @@ pub fn run_agg_filter(
         n0: 7,
         ..Default::default()
     };
-    pg_op(14, &mut la, err)?;
+    pg_op(14, &mut la)?;
     let ids = filter_ids(
         unsafe { &*in_buf.cast() },
         prog_buf,
         tcx.cast(),
         &la,
         id_att,
-        err,
     )?;
     pg_op(
         9,
@@ -846,7 +809,6 @@ pub fn run_agg_filter(
             n0: 4,
             ..Default::default()
         },
-        err,
     )?;
     drop(_estate_mcxt);
     pg_op(
@@ -856,19 +818,15 @@ pub fn run_agg_filter(
             n0: 3,
             ..Default::default()
         },
-        err,
     )?;
-    Ok((make_i64_array(&ids, err)?, false))
+    Ok((make_i64_array(&ids)?, false))
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_test_f64_order(value: f64) -> i64 {
     sift_agg_exec::topn::tourn::f64_order_i64(value)
 }
-pub fn run_agg_card(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> TestResult<(u64, bool)> {
-    let sql = fc_string(fcinfo, 0, err)?;
+pub fn run_agg_card(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+    let sql = fc_string(fcinfo, 0)?;
     if let Ok(mut g) = CARD_RESULT.lock() {
         *g = CardResult::default();
     }
@@ -878,16 +836,14 @@ pub fn run_agg_card(
             n0: 0,
             ..Default::default()
         },
-        err,
     )?;
-    let _ = spi_run_lines(&format!("EXPLAIN (COSTS OFF) {sql}"), 16, err)?;
+    let _ = spi_run_lines(&format!("EXPLAIN (COSTS OFF) {sql}"), 16)?;
     pg_op(
         14,
         &mut SiftTestPgArgs {
             n0: 1,
             ..Default::default()
         },
-        err,
     )?;
     let r = CARD_RESULT.lock().map(|g| *g).unwrap_or_default();
     let vals = [
@@ -899,5 +855,5 @@ pub fn run_agg_card(
         r.calls as u64,
     ];
     let nulls = [false; 6];
-    Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
+    Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
 }

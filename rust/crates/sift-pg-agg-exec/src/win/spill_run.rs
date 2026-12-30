@@ -7,8 +7,9 @@ use crate::abi::pg_leaves::{
     FunctionCall2Coll, MakeSingleTupleTableSlot, TTSOpsMinimalTuple, TTSOpsVirtual,
     TupleDescInitEntry, c_try, check_interrupts, cstring_to_text_with_len, datum_copy_try,
     datumEstimateSpace, datumRestore, datumSerialize, fast_clear, fast_store, fast_tuple,
-    getBaseType, int8_numeric, mcxt_alloc, mcxt_create_small, p_u64, palloc, palloc0, pg_op,
-    pg_type_len_byval, pwt_pg_entry, sift_alloc_grow, sift_rs_own, sift_tupdesc_finalize, u64_p,
+    getBaseType, int8_numeric, mcxt_alloc, mcxt_create_small, p_u64, palloc, palloc0,
+    pg_type_len_byval, pwt_pg_entry, pwt_slot_getallattrs, pwt_type, pwt_unpack, sift_alloc_grow,
+    sift_pwt_bytes, sift_rs_own, sift_tupdesc_finalize, u64_p,
 };
 use crate::abi::vec::{
     CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
@@ -98,8 +99,7 @@ unsafe extern "C" fn compare_fixed_row_cb(
     }
 }
 fn bytes_datum(p: *const u8, len: usize) -> Result<u64, SiftError> {
-    let r = pg_op(5, &[0, p_u64(p), len as u64])?;
-    Ok(r[0])
+    unsafe { c_try(|| sift_pwt_bytes(p, len)) }
 }
 unsafe fn key_datum(t: u32, scale: i16, cell: *const c_char) -> Result<u64, SiftError> {
     unsafe {
@@ -226,15 +226,12 @@ pub unsafe fn sift_win_spill_begin(
                     *(*sp).ktype.add(k) = typid;
                     if kind == KEY_TEXT || kind == KEY_NUMERIC || kind == KEY_DATUM {
                         let fdst = (*sp).keq.add(k * FMGR_INFO_SIZE);
-                        let tc = pg_op(
-                            4,
-                            &[
-                                u64::from(typid),
-                                (PG_TC_LT_OPR | PG_TC_GT_OPR | PG_TC_EQ_OPR_FINFO) as u64,
-                                p_u64(fdst),
-                                p_u64(cx),
-                                1,
-                            ],
+                        let tc = pwt_type(
+                            typid,
+                            PG_TC_LT_OPR | PG_TC_GT_OPR | PG_TC_EQ_OPR_FINFO,
+                            fdst.cast(),
+                            cx,
+                            true,
                         )?;
                         *(*sp).klt.add(k) = tc[2] as u32;
                         *(*sp).kgt.add(k) = tc[3] as u32;
@@ -536,8 +533,8 @@ unsafe fn step_peers(
                     let coll = (*sp.spec.ord.add(k)).collid;
                     return Ok(c_try(|| FunctionCall2Coll(fl, coll, a, b))? & 0xff != 0);
                 }
-                let ra = pg_op(5, &[1, a])?;
-                let rb = pg_op(5, &[1, b])?;
+                let ra = pwt_unpack(a)?;
+                let rb = pwt_unpack(b)?;
                 Ok(ra[1] == rb[1]
                     && crate::guard::opt_slice(u64_p::<u8>(ra[0]), ra[1] as usize)
                         == crate::guard::opt_slice(u64_p::<u8>(rb[0]), rb[1] as usize))
@@ -589,9 +586,9 @@ fn next_payload(sp: &mut CSiftWinSpill, len_out: &mut usize) -> Result<*const u8
         if !c_try(|| sift_bsort_get_slot(ts.cast(), true, sl_out.cast()))? {
             return Ok(ptr::null());
         }
-        let _ = pg_op(6, &[3, p_u64(sl_out)])?;
+        pwt_slot_getallattrs(sl_out.cast())?;
         let d = *vals.add(keys + 1);
-        let r = pg_op(5, &[1, d])?;
+        let r = pwt_unpack(d)?;
         *len_out = r[1] as usize;
         Ok(u64_p(r[0]))
     }

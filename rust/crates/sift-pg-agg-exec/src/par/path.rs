@@ -1,9 +1,9 @@
 use crate::abi::par::{SIFT_PAR_ITEMS_MIN, SIFT_PAR_WORD_AGGS, SIFT_ROWS_MORSELS};
 use crate::abi::pg_leaves::{
     agg_exact_float, bms_add_member, c_try, debug_parallel_query, list_concat_copy, list_len,
-    list_nth_ptr, node_fields, p_u64, parallel_setup_cost, parallel_tuple_cost, pg_op, plan_op,
-    pull_var_clause, pwt_pg_entry, sift_agg_elem_ord_slot, sift_card_col, sift_f2_granule_rows,
-    u64_p,
+    list_nth_ptr, node_fields, parallel_setup_cost, parallel_tuple_cost, plan_rte, pull_var_clause,
+    pwt_pg_entry, pwt_statistic, sift_agg_elem_ord_slot, sift_card_col, sift_f2_granule_rows,
+    sift_plan_price, sift_pwt_index_att, u64_p,
 };
 use crate::abi::spec::{CSiftAggSpec, SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_DIMS};
 use crate::abi::win_topn::CSiftAggAggPrice;
@@ -82,8 +82,7 @@ fn spec_hatt(sp: &CSiftAggSpec, attno: i32) -> Result<i16, SiftError> {
         if sp.is_table {
             return Ok(attno as i16);
         }
-        let r = pg_op(8, &[1, u64::from(sp.relid), attno as u64])?;
-        Ok(r[0] as i64 as i16)
+        Ok(unsafe { c_try(|| sift_pwt_index_att(sp.relid, attno))? } as i16)
     }
 }
 unsafe fn is_key_col(sp: *const CSiftAggSpec, ha: i16) -> Result<bool, SiftError> {
@@ -197,8 +196,8 @@ pub unsafe fn key_dist(
             return Ok(0.0);
         }
         let rf = node_fields(17, rel.cast())?;
-        let rte = plan_op(2, &[p_u64(r), 0, rf[0], 0])?;
-        let st = pg_op(8, &[0, rte[0], i64::from(a) as u64])?;
+        let rte = plan_rte(r, ptr::null_mut(), rf[0] as u32, 0)?;
+        let st = pwt_statistic(rte[0] as u32, i32::from(a))?;
         if st[0] == 0 {
             return Ok(0.0);
         }
@@ -536,7 +535,7 @@ pub unsafe extern "C" fn sift_agg_threads_price(
             let o = once.min(old_st);
             let nst = o + (old_st - o) * sh;
             let ntot = o + (old_tot - o) * sh;
-            let _ = plan_op(5, &[0, p_u64(path), nst.to_bits(), ntot.to_bits()])?;
+            sift_plan_price(path.cast(), nst, ntot);
             Ok(())
         });
     }

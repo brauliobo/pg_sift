@@ -62,8 +62,8 @@ sift_pg_base::pg_status! {
     fn sift_check_rel(mask: i32, root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, rte: *mut RangeTblEntry, id: u64, preds: *mut i64, rest: *mut i64, before: *mut f64, after: *mut f64, ok: *mut bool, found: *mut bool);
     fn sift_check_guards(result: *mut i32);
 }
-pub fn pg_op(op: u32, a: &mut SiftTestPgArgs, err: *mut SiftErrBuf) -> TestResult<()> {
-    let st = unsafe {
+pub fn pg_op(op: u32, a: &mut SiftTestPgArgs) -> TestResult<()> {
+    crate::guard::call_host(|err| unsafe {
         match (op, a.n0) {
             (1, _) => sift_check_arg(a.p0.cast(), a.n0, &mut a.n1, &mut a.b0, &mut a.u0),
             (2, 0) => sift_check_cstring(a.u0, (&raw mut a.p0).cast(), err),
@@ -270,6 +270,5 @@ pub fn pg_op(op: u32, a: &mut SiftTestPgArgs, err: *mut SiftErrBuf) -> TestResul
             (14, 15) => sift_check_guards(&mut a.n1, err),
             _ => unreachable!(),
         }
-    };
-    if st.is_ok() { Ok(()) } else { Err(st) }
+    })
 }

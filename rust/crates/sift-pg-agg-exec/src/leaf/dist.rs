@@ -15,13 +15,13 @@ use crate::group::dist::{dist_valued, sift_rs_group_dist_dist_of};
 use crate::group::dist_tiered::sift_ht_ext_ptr;
 use crate::group::fast::CSiftInlineKey16;
 use crate::group::summary::group_dist_note_peak;
-use crate::leaf::{genkeys_is, hash_budget, own_drop};
+use crate::pg::externs::{get_hash_memory_limit, sift_rs_owned_drop};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::group::group_keys_take;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 #[derive(Debug)]
 pub struct DistinctWrap {
     cx: *mut HostMemCtx,
@@ -56,7 +56,9 @@ pub unsafe fn sift_distinct_free(d: *mut DistinctWrap) {
             return;
         }
         let own = (*d).own;
-        own_drop(own.cast_const().cast());
+        if !own.is_null() {
+            sift_rs_owned_drop(own.cast());
+        }
     }
 }
 pub unsafe fn sift_distinct_stats(d: *const DistinctWrap) -> *const CSiftDistinctStats {
@@ -85,7 +87,9 @@ pub unsafe fn sift_fused_spill_free(fs: *mut c_void) {
             return;
         }
         let own = (*fs.cast::<FusedSpillWrap>()).own;
-        own_drop(own.cast_const().cast());
+        if !own.is_null() {
+            sift_rs_owned_drop(own.cast());
+        }
     }
 }
 pub unsafe fn sift_fused_spill_stats(
@@ -114,15 +118,12 @@ unsafe fn dkey_append_vec(
     k: *mut CSiftBytes,
     v: *const CSiftVec,
     r: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        match crate::distinct::key::vector(&mut *k, &*v, u32::from(r), ptr::null()) {
-            Ok(true) => {}
-            Ok(false) => return SiftStatus::Ok,
-            Err(e) => return crate::guard::write_error(err, &e),
+        if !crate::distinct::key::vector(&mut *k, &*v, u32::from(r), ptr::null())? {
+            return Ok(());
         }
-        super::direct::try_pg_err(err, || {
+        super::direct::try_pg(|| {
             crate::vexpr::dkey::sift_dkey_vec(k, v.cast_mut(), u64::from(r) as u32, ptr::null());
         })
     }
@@ -135,9 +136,7 @@ pub unsafe fn dkey_append_row(
     r: u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::call_host(|__eb| {
-            dkey_append_vec(&raw mut (*g).dkey, *argvec.add(j as usize), r, __eb)
-        })?;
+        dkey_append_vec(&raw mut (*g).dkey, *argvec.add(j as usize), r)?;
         let nx = (*a).nxcols;
         if nx > 0 {
             let mut base = 2 * (*(*g).spec).naggs;
@@ -145,14 +144,7 @@ pub unsafe fn dkey_append_row(
                 base += (*(*(*g).spec).agg.add(ii)).nxcols;
             }
             for c in 0..nx {
-                crate::guard::call_host(|__eb| {
-                    dkey_append_vec(
-                        &raw mut (*g).dkey,
-                        *argvec.add((base + c) as usize),
-                        r,
-                        __eb,
-                    )
-                })?;
+                dkey_append_vec(&raw mut (*g).dkey, *argvec.add((base + c) as usize), r)?;
             }
         }
         Ok(())
@@ -193,10 +185,10 @@ pub(crate) unsafe fn try_call_dist_put(
     }
 }
 pub unsafe fn sift_r3_dist_hash_budget() -> u64 {
-    unsafe { hash_budget() }
+    unsafe { get_hash_memory_limit() as u64 }
 }
 pub unsafe fn sift_r3_dist_genkeys_is(gkeys: *const c_void, k: i32) -> bool {
-    unsafe { genkeys_is(gkeys.cast(), i64::from(k)) != 0 }
+    unsafe { crate::host::two_plan_sift_agg_genkeys_is(gkeys.cast(), k) }
 }
 pub(crate) unsafe fn dist_group_state(
     set: *mut CAggSet,
@@ -428,14 +420,15 @@ pub use sift_pg_base::pg::mcxt::register_owned_wrap;
 struct FlatMoveCtx {
     d: *mut c_void,
     slot: u32,
-    pub st: SiftStatus,
-    err: *mut SiftErrBuf,
+    err: Option<sift_host::SiftError>,
 }
 unsafe extern "C" fn move_value_cb(arg: *mut c_void, v: u64) {
     unsafe {
         let c = &mut *arg.cast::<FlatMoveCtx>();
-        if c.st.is_ok() {
-            c.st = crate::common::status(sift_r3_dist_add_u64(c.d, c.slot, v), c.err);
+        if c.err.is_none()
+            && let Err(e) = sift_r3_dist_add_u64(c.d, c.slot, v)
+        {
+            c.err = Some(e);
         }
     }
 }
@@ -443,40 +436,32 @@ pub unsafe fn sift_r3_dist_flat_move(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     slot: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut d = ptr::null_mut();
-        let st = crate::common::status(sift_rs_group_dist_dist_of(g, set, &mut d), err);
-        if !st.is_ok() {
-            return st;
-        }
+        sift_rs_group_dist_dist_of(g, set, &mut d)?;
         let flat_p = (*set).dstate.flat.add(slot as usize);
         let mut ctx = FlatMoveCtx {
             d: d.cast(),
             slot,
-            st: SiftStatus::Ok,
-            err,
+            err: None,
         };
-        let st = super::direct::try_pg_err(err, || {
+        super::direct::try_pg(|| {
             crate::pipe::pg_exec::sift_du64_each(
                 (*flat_p).cast(),
                 (move_value_cb as *const ()).cast(),
                 (&raw mut ctx).cast(),
             )
-        });
-        if !st.is_ok() {
-            return st;
-        }
-        if !ctx.st.is_ok() {
-            return ctx.st;
+        })?;
+        if let Some(e) = ctx.err {
+            return Err(e);
         }
         group_dist_note_peak(g.cast());
-        let st = super::direct::try_pg_err(err, || {
+        let res = super::direct::try_pg(|| {
             crate::pipe::pg_exec::sift_du64_free((*flat_p).cast());
         });
         *flat_p = ptr::null_mut();
         *(*set).dstate.flat_moved.add(slot as usize) = true;
-        st
+        res
     }
 }

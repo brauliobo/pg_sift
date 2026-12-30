@@ -5,9 +5,10 @@ use crate::abi::pg_leaves::{
     FreeExprContext, FunctionCall2Coll, MakeSingleTupleTableSlot, TTSOpsMinimalTuple,
     TTSOpsVirtual, TupleDescInitEntry, TupleDescInitEntryCollation, c_try, check_interrupts,
     fast_clear, fast_phase, fast_relation, fast_scan, fast_store, fast_tuple, fmgr_info,
-    get_equality_op_for_ordering_op, get_opcode, invariant_check, node_fields, p_u64, pg_op,
-    plan_op, pull_var_clause, pwt_pg_entry, sift_agg_offset_value_try, sift_tupdesc_finalize,
-    table_open, u64_p,
+    get_equality_op_for_ordering_op, get_opcode, invariant_check, node_fields,
+    plan_eval, pull_var_clause, pwt_pg_entry, pwt_slot_getattr, sift_agg_offset_value_try,
+    sift_plan_reset, sift_plan_row, sift_plan_slot, sift_pwt_copy, sift_pwt_progress,
+    sift_tupdesc_finalize, table_open, u64_p,
 };
 use crate::abi::win_topn::{
     CSiftAggGpu, CSiftAggTopNDevice, CSiftAggTopNSource, CSiftAggTopNSpec, CSiftTopNWinBatch,
@@ -235,17 +236,13 @@ unsafe fn key_row_init(
             if spec.keyexpr[k].is_null() {
                 st.key_state[k] = ptr::null_mut();
             } else {
-                let mut_e: *mut u8 = u64_p(
-                    plan_op(
-                        11,
-                        &[
-                            2,
-                            p_u64(spec.keyexpr[k]),
-                            row_place_cb as *const () as usize as u64,
-                            p_u64(&raw mut rv),
-                        ],
-                    )?[0],
-                );
+                let mut_e = c_try(|| {
+                    sift_plan_row(
+                        spec.keyexpr[k].cast(),
+                        (row_place_cb as *const ()).cast_mut().cast(),
+                        (&raw mut rv).cast(),
+                    )
+                })?;
                 st.key_state[k] = c_try(|| ExecInitExpr(mut_e.cast(), ptr::null_mut()))?.cast();
             }
         }
@@ -265,7 +262,7 @@ unsafe fn key_row_init(
         st.row_att = rv.row_att;
         st.row = c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsVirtual))?.cast();
         st.keycx = c_try(|| CreateExprContext(estate))?.cast();
-        let _ = plan_op(11, &[1, p_u64(st.keycx), p_u64(st.row)])?;
+        sift_plan_slot(st.keycx.cast(), st.row.cast());
         let _ = pull_var_clause;
         Ok(())
     }
@@ -284,7 +281,7 @@ unsafe fn row_keys(st: &mut TopNState, tag: u64, input: *mut u8) -> Result<bool,
             return Ok(false);
         }
         fast_store(opaque(row));
-        let _ = plan_op(11, &[0, p_u64(st.keycx)])?;
+        c_try(|| sift_plan_reset(st.keycx.cast()))?;
         let mut isf = [0u64; 4];
         fast_tuple(opaque(input), opaque(isf.as_mut_ptr()));
         let ivals: *mut u64 = u64_p(isf[0]);
@@ -296,7 +293,7 @@ unsafe fn row_keys(st: &mut TopNState, tag: u64, input: *mut u8) -> Result<bool,
                 *ivals.add(k) = *rvals.add(from);
                 *inulls.add(k) = *rnulls.add(from);
             } else {
-                let ev = plan_op(10, &[p_u64(st.key_state[k]), p_u64(st.keycx)])?;
+                let ev = plan_eval(st.key_state[k].cast(), st.keycx.cast())?;
                 *ivals.add(k) = ev[0];
                 *inulls.add(k) = ev[1] != 0;
             }
@@ -443,18 +440,16 @@ fn topn_tie(st: &mut TopNState) -> Result<bool, SiftError> {
     unsafe {
         let spec = &*st.spec;
         for k in 0..(spec.nkeys as usize) {
-            let att = (k + 1) as u64;
-            let ga = pg_op(6, &[2, p_u64(st.last), att])?;
-            let gb = pg_op(6, &[2, p_u64(st.sorted), att])?;
-            let na = ga[1] != 0;
-            let nb = gb[1] != 0;
+            let att = (k + 1) as i32;
+            let (va, na) = pwt_slot_getattr(st.last.cast(), att)?;
+            let (vb, nb) = pwt_slot_getattr(st.sorted.cast(), att)?;
             if na != nb {
                 return Ok(false);
             }
             if !na {
                 let eqp = st.eq[k].as_mut_ptr().cast::<c_void>();
                 let coll = spec.collation[k];
-                let eq = c_try(|| FunctionCall2Coll(eqp.cast(), coll, ga[0], gb[0]))?;
+                let eq = c_try(|| FunctionCall2Coll(eqp.cast(), coll, va, vb))?;
                 if (eq & 0xff) == 0 {
                     return Ok(false);
                 }
@@ -474,15 +469,14 @@ pub unsafe fn topn_sorted_next(st: &mut TopNState, slot: *mut u8) -> Result<*mut
         }
         st.given += 1;
         if st.given == st.ties_at {
-            let _ = pg_op(6, &[0, p_u64(st.last), p_u64(st.sorted)])?;
+            c_try(|| sift_pwt_copy(st.last.cast(), st.sorted.cast()))?;
         }
         let mut tsf = [0u64; 4];
         fast_tuple(opaque(slot), opaque(tsf.as_mut_ptr()));
         let vals: *mut u64 = u64_p(tsf[0]);
         let nulls: *mut bool = u64_p(tsf[1]);
         if st.npayload > 0 {
-            let tg = pg_op(6, &[2, p_u64(st.sorted), (nkeys + 1) as u64])?;
-            let tag = tg[0];
+            let (tag, _) = pwt_slot_getattr(st.sorted.cast(), (nkeys + 1) as i32)?;
             let ss = st.sort_src;
             let fetch_fn = (*ss).fetch.unwrap_or_else(|| unreachable!());
             let fetched = c_try(|| {
@@ -504,9 +498,9 @@ pub unsafe fn topn_sorted_next(st: &mut TopNState, slot: *mut u8) -> Result<*mut
         }
         for i in 0..st.attnos.len() {
             if (st.keycol[i] as usize) <= nkeys {
-                let g = pg_op(6, &[2, p_u64(st.sorted), st.keycol[i] as u64])?;
-                *vals.add(i) = g[0];
-                *nulls.add(i) = g[1] != 0;
+                let (v, n) = pwt_slot_getattr(st.sorted.cast(), i32::from(st.keycol[i]))?;
+                *vals.add(i) = v;
+                *nulls.add(i) = n;
             }
         }
         fast_store(opaque(slot));
@@ -676,7 +670,7 @@ pub unsafe fn topn_run(st: &mut TopNState, estate: *mut PgExecutorState) -> Resu
         topn_device(st, snap, source.cast(), &raw mut inp)?;
         let report = st.src.unsorted_f2 && st.gpu.run.is_null();
         if report {
-            let _ = pg_op(12, &[p_u64(source), (*spec).rows])?;
+            c_try(|| sift_pwt_progress(source, (*spec).rows))?;
         }
         c_try(|| sift_agg_source_close(source, (*spec).is_table, 0))?;
         st.tourn = topn_tournament(st.cx, &*(spec), &raw mut st.src)?;

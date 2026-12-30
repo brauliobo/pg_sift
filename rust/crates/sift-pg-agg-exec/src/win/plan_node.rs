@@ -1,7 +1,7 @@
 use crate::abi::par::PWT_TAG_CONST;
 use crate::abi::pg_leaves::{
-    c_try, getBaseType, list_len, list_nth_i32, list_nth_ptr, node_fields, node_tag, p_u64,
-    palloc0, plan_op,
+    c_try, getBaseType, list_len, list_nth_i32, list_nth_ptr, node_fields, node_tag, palloc0,
+    plan_param,
 };
 use crate::abi::vec::{SVEC_DATUM, SVEC_I32, SVEC_I64};
 use crate::abi::win_topn::CSiftWinFrameSpec;
@@ -125,7 +125,7 @@ unsafe fn cond_value(
         };
     } else if !params.is_null() {
         let pf = node_fields(2, n.cast())?;
-        let prm = plan_op(1, &[p_u64(params), pf[1]])?;
+        let prm = plan_param(params.cast(), pf[1] as i32)?;
         k = if prm[1] != 0 {
             0
         } else if (prm[2] as u32) == INT4OID {

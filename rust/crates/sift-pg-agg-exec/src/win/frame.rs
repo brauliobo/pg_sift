@@ -269,16 +269,12 @@ unsafe fn spill_start(fb: &mut CSiftWinFrameBuf) -> Result<(), SiftError> {
                     if fb.var_spill.is_null() {
                         fb.var_spill = crate::leaf::direct::buffile_create_temp(false)?;
                     }
-                    crate::guard::call_host(|eb| {
-                        crate::win::dict::sift_rs_win_dict_spill(
-                            &ff.dict,
-                            fb.part_cx,
-                            fb.var_spill,
-                            &mut fb.var_off,
-                            dlocs.add(f),
-                            eb,
-                        )
-                    })?;
+                    *dlocs.add(f) = crate::win::dict::sift_rs_win_dict_spill(
+                        &ff.dict,
+                        fb.part_cx,
+                        fb.var_spill,
+                        &mut fb.var_off,
+                    )?;
                 }
             }
             for i in 0..fb.nrows {

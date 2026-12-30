@@ -129,9 +129,15 @@ pub unsafe fn sift_r3_rows_sort_skip(sort: *mut u8, n: i64) -> Result<(), sift_h
 }
 pub unsafe fn sift_r3_rows_sort_end(sort: *mut u8, in_slot: *mut u8, out_slot: *mut HostSlot) {
     unsafe {
-        crate::leaf::bsort_end(sort);
-        crate::leaf::release_slot(in_slot);
-        crate::leaf::release_slot(out_slot.cast());
+        if !sort.is_null() {
+            crate::host::sift_bsort_end(sort.cast());
+        }
+        if !in_slot.is_null() {
+            crate::abi::pg_sys::ExecDropSingleTupleTableSlot(in_slot.cast());
+        }
+        if !out_slot.is_null() {
+            crate::abi::pg_sys::ExecDropSingleTupleTableSlot(out_slot);
+        }
     }
 }
 pub unsafe fn sift_r3_rows_text_datum(
@@ -189,12 +195,12 @@ pub unsafe fn sift_r3_rows_key_datum(
     }
 }
 pub unsafe fn sift_r3_rows_int_key_datum(typid: u32, val: i64) -> u64 {
-    unsafe { crate::leaf::int_key_datum(core::ptr::with_exposed_provenance(typid as usize), val) }
+    unsafe { super::direct::sift_leaf_int_key(typid, val) }
 }
 pub unsafe fn sift_r3_rows_datum_f4_wide(d: u64) -> f64 {
-    f64::from_bits(unsafe { crate::leaf::f4_datum_wide(d as i64) })
+    unsafe { crate::host::sift_f4_datum_wide(d as usize) }
 }
-pub(crate) use super::direct_q::sift_leaf_text as sift_r3_rows_text_worst_bytes;
+pub(crate) use super::direct::sift_leaf_text as sift_r3_rows_text_worst_bytes;
 unsafe extern "C" {
     pub fn sift_r3_rows_cand_compare_fn()
     -> unsafe extern "C" fn(*mut c_void, i32, u64, bool, *mut c_void) -> i32;
@@ -238,7 +244,7 @@ pub unsafe fn sift_r3_th_exec_proc_node(
     }
 }
 pub unsafe fn sift_r3_th_plan_rows(ps: *const sift_abi::handles::PlanState) -> f64 {
-    f64::from_bits(unsafe { crate::leaf::th_plan_rows(ps.cast()) })
+    unsafe { super::direct::sift_leaf_rows(ps.cast()) }
 }
 pub unsafe fn sift_r3_th_eval_spine_row(
     h: *mut CTwoHash,
@@ -296,7 +302,7 @@ pub unsafe fn sift_r3_th_save_row_in_rows_cx(
     }
 }
 pub unsafe fn sift_r3_th_finish_eval(h: *mut CTwoHash) {
-    unsafe { crate::leaf::th_finish_eval(h.cast()) };
+    unsafe { super::direct::sift_leaf_finish_eval(h.cast()) };
 }
 pub(crate) fn spine_rows_equal(
     hash: &CTwoHash,
@@ -359,7 +365,7 @@ pub unsafe fn sift_r3_th_eval_match(
     }
 }
 pub unsafe fn sift_r3_th_store_slot(h: *mut CTwoHash, tup: *mut u8) -> *mut u8 {
-    unsafe { (crate::leaf::th_store_slot(h.cast(), tup) as usize as *mut u8).cast() }
+    unsafe { super::direct::sift_leaf_hash_slot(h.cast(), tup.cast()).cast() }
 }
 pub unsafe fn sift_r3_th_probe_eval(
     h: *mut CTwoHash,
@@ -403,7 +409,7 @@ pub unsafe fn sift_r3_th_put_cell_pg(
     }
 }
 pub unsafe fn sift_r3_th_close_pg(h: *mut CTwoHash) {
-    unsafe { crate::leaf::th_close_pg(h.cast()) };
+    unsafe { super::direct::sift_leaf_close_hash(h.cast()) };
 }
 pub unsafe fn sift_r3_th_spill_rewind(
     sp: *mut crate::abi::handles::CSiftSpillSet,
@@ -456,7 +462,7 @@ pub unsafe fn sift_r3_th_spill_put_raw(
     }
 }
 pub unsafe fn sift_r3_th_spill_drop(sp: *mut sift_abi::handles::SiftAggSpec, p: u32) {
-    unsafe { crate::leaf::th_spill_drop(sp.cast(), i64::from(p)) };
+    unsafe { crate::abi::handles::sift_spill_drop(sp.cast(), p) };
 }
 pub fn sift_r3_th_spill_level_part(hash: u64, level: u32, nparts: u32) -> u32 {
     let mixed = if level == 0 {
@@ -483,7 +489,7 @@ pub unsafe fn sift_r3_th_restore_spilled_row(
     }
 }
 pub unsafe fn sift_r3_th_store_min_tup(buf: *const u8, slot: *mut HostSlot) {
-    unsafe { crate::leaf::store_min_tup(buf.cast(), slot.cast()) };
+    unsafe { super::direct::sift_leaf_store(buf.cast_mut().cast(), slot) };
 }
 pub unsafe fn sift_r3_th_call_emit(
     emit: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void),

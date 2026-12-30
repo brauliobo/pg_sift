@@ -157,22 +157,19 @@ unsafe extern "C" fn worker_cancelled() -> bool {
 unsafe extern "C" fn shm_init_cb(ptr: *mut c_void, _size: usize) {
     unsafe { sift_rs_gpu_shm_init(ptr.cast::<CSiftGpuShm>()) };
 }
-pub unsafe fn attach_shm(err: &mut SiftErrBuf) -> Result<*mut CSiftGpuShm, SiftStatus> {
+pub unsafe fn attach_shm() -> Result<*mut CSiftGpuShm, sift_host::SiftError> {
     let cur = SHM_PTR.with(Cell::get);
     if !cur.is_null() {
         return Ok(cur);
     }
     let mut shared_memory = ptr::null_mut();
-    let st = unsafe {
+    crate::guard::call_host(|err| unsafe {
         crate::shared::externs::sift_gpu_pg_attach(
             (shm_init_cb as *mut u8).cast(),
             &raw mut shared_memory,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+    })?;
     let p = shared_memory.cast::<CSiftGpuShm>();
     SHM_PTR.with(|c| c.set(p));
     Ok(p)
@@ -259,7 +256,10 @@ unsafe fn serve_run(
             }
             buf = raw.cast::<c_char>();
             let mut ok = false;
-            let st = sift_rs_gpu_worker_read_wire(s, w.gen_id, stage, buf, &mut ok, eb);
+            let st = crate::common::status(
+                sift_rs_gpu_worker_read_wire(s, w.gen_id, stage, buf, &mut ok),
+                eb,
+            );
             if st != SiftStatus::Ok || !ok {
                 return st;
             }
@@ -307,7 +307,10 @@ unsafe fn serve_run(
         );
         {
             let vk_err = sift_vk_error(w.seat.vk);
-            sift_rs_gpu_worker_write_result(s, w.gen_id, stage, &res, vk_st, vk_err, eb)
+            crate::common::status(
+                sift_rs_gpu_worker_write_result(s, w.gen_id, stage, &res, vk_st, vk_err),
+                eb,
+            )
         }
     }
 }
@@ -553,8 +556,7 @@ pub unsafe extern "C" fn sift_tgv_gpu_worker_main() {
         let my_pid = pid as u32;
         let my_procno = procno as c_int;
         w.basecx = context.cast::<HostMemCtx>();
-        let mut eb = SiftErrBuf::zero();
-        let Ok(shm) = attach_shm(&mut eb) else {
+        let Ok(shm) = attach_shm() else {
             let _ = crate::shared::externs::sift_gpu_pg_exit(1);
             return;
         };

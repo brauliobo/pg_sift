@@ -3,7 +3,7 @@ use crate::abi::par::PG_TC_CMP_PROC_FINFO;
 use crate::abi::pg_leaves::{
     FunctionCall2Coll, PG_MAX_ALLOC_SIZE, c_try, check_interrupts, datum_copy_try, datumGetSize,
     getBaseType, invariant_check, list_len, list_nth_ptr, mcxt_alloc, mcxt_alloc_aligned,
-    mcxt_alloc0, mcxt_create_small, p_u64, pg_op, pg_type_len_byval, pwt_pg_entry,
+    mcxt_alloc0, mcxt_create_small, pg_type_len_byval, pwt_pg_entry, pwt_type,
     sift_collate_is_c, sift_rs_own, varstr_cmp,
 };
 use crate::abi::vec::{
@@ -656,16 +656,7 @@ pub unsafe fn sift_win_regroup_over(
                 if rg.vtype[sl] == SVEC_DATUM && rg.typid[sl] != 0 {
                     let bt = c_try(|| getBaseType(rg.typid[sl]))?;
                     let fdst = (*g).ord_cmp.add(k * FMGR_INFO_SIZE);
-                    let _ = pg_op(
-                        4,
-                        &[
-                            u64::from(bt),
-                            PG_TC_CMP_PROC_FINFO as u64,
-                            p_u64(fdst),
-                            p_u64(cx),
-                            0,
-                        ],
-                    )?;
+                    let _ = pwt_type(bt, PG_TC_CMP_PROC_FINFO, fdst.cast(), cx, false)?;
                 }
             }
             let max_r = sift_host_limit_get(c"win_regroup_rows".as_ptr(), RG_MAX_ROWS) as u64;

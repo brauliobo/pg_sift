@@ -18,8 +18,9 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SCMP_EQ, SCMP_NE, SVEC_BOOL, SVEC_I64};
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_gpu::vk_types::{SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS};
+use sift_host::SiftError;
 #[derive(Default)]
 struct Predicate {
     operator_id: u64,
@@ -62,9 +63,8 @@ impl GpuQueryBox {
         ty: u32,
         a: *const CSiftVexprNode,
         b: *const CSiftVexprNode,
-        eb: &mut SiftErrBuf,
-    ) -> Result<*mut CSiftVexprNode, SiftStatus> {
-        let n = unsafe { pg_alloc_cx(self.cx, size_of::<CSiftVexprNode>(), true, eb) }?
+    ) -> Result<*mut CSiftVexprNode, SiftError> {
+        let n = unsafe { pg_alloc_cx(self.cx, size_of::<CSiftVexprNode>(), true) }?
             .cast::<CSiftVexprNode>();
         unsafe {
             (*n).kind = kind;
@@ -85,9 +85,8 @@ impl GpuQueryBox {
         typid: u32,
         ty: u32,
         d: u64,
-        eb: &mut SiftErrBuf,
-    ) -> Result<*mut CSiftVexprNode, SiftStatus> {
-        let n = unsafe { self.node_new(SVX_CONST, ty, ptr::null(), ptr::null(), eb) }?;
+    ) -> Result<*mut CSiftVexprNode, SiftError> {
+        let n = unsafe { self.node_new(SVX_CONST, ty, ptr::null(), ptr::null()) }?;
         unsafe { sift_vexpr_const_set(n, typid, d) };
         Ok(n)
     }
@@ -96,48 +95,39 @@ impl GpuQueryBox {
         attno: c_int,
         typid: u32,
         as_ty: u32,
-        eb: &mut SiftErrBuf,
-    ) -> Result<*const CSiftVexprNode, SiftStatus> {
+    ) -> Result<*const CSiftVexprNode, SiftError> {
         let slot = unsafe { self.slot_of_attno(attno) };
         if slot < 0 {
             return Ok(ptr::null());
         }
         let vt = sift_rs_gpu_vec_type(typid);
-        let c = unsafe { self.node_new(SVX_COL, vt, ptr::null(), ptr::null(), eb) }?;
+        let c = unsafe { self.node_new(SVX_COL, vt, ptr::null(), ptr::null()) }?;
         unsafe { (*c).aux = slot };
         if vt == as_ty {
             Ok(c.cast_const())
         } else {
             Ok(
-                unsafe { self.node_new(SVX_CAST, as_ty, c.cast_const(), ptr::null(), eb) }?
+                unsafe { self.node_new(SVX_CAST, as_ty, c.cast_const(), ptr::null()) }?
                     .cast_const(),
             )
         }
     }
-    unsafe fn cmp_op_of(
-        &self,
-        opno: u32,
-        attno: c_int,
-        eb: &mut SiftErrBuf,
-    ) -> Result<c_int, SiftStatus> {
+    unsafe fn cmp_op_of(&self, opno: u32, attno: c_int) -> Result<c_int, SiftError> {
         let opf = if !self.index.is_null() {
             let mut operator_id = 0;
-            let st = unsafe {
+            crate::guard::call_host(|_| unsafe {
                 crate::shared::externs::sift_gpu_pg_family(
                     self.index.cast(),
                     i64::from(attno),
                     &mut operator_id,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            })?;
             operator_id as u32
         } else {
             unsafe { *self.q.sch.att_opfamily.add(attno as usize) }
         };
         let (mut strategy_value, mut comparison) = (0, 0);
-        let st = unsafe {
+        crate::guard::call_host(|eb| unsafe {
             crate::shared::externs::sift_gpu_pg_strategy(
                 u64::from(opno),
                 u64::from(opf),
@@ -145,10 +135,7 @@ impl GpuQueryBox {
                 &raw mut comparison,
                 eb,
             )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        })?;
         Ok(sift_rs_gpu_cmp_op(
             strategy_value as c_int,
             comparison as c_int,
@@ -179,12 +166,12 @@ impl GpuQueryBox {
         &mut self,
         kind: i64,
         node: *const sift_abi::PgNode,
-    ) -> Result<Option<(c_int, Predicate)>, SiftStatus> {
+    ) -> Result<Option<(c_int, Predicate)>, SiftError> {
         let mut vc = Predicate::default();
         let (mut matched, mut valid_constant) = (false, false);
         let mut variable = ptr::null_mut();
         let mut attribute = 0;
-        let st = unsafe {
+        crate::guard::call_host(|_| unsafe {
             crate::shared::externs::sift_gpu_pg_predicate(
                 node.cast_mut(),
                 &raw mut matched,
@@ -197,10 +184,7 @@ impl GpuQueryBox {
                 &raw mut vc.variable_type,
                 &raw mut vc.constant_type,
             )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        })?;
         if !matched || (kind == 1 && !valid_constant) {
             return Ok(None);
         }
@@ -213,8 +197,7 @@ impl GpuQueryBox {
     unsafe fn compile_compare(
         &mut self,
         op_node: *const c_void,
-        eb: &mut SiftErrBuf,
-    ) -> Result<*const CSiftVexprNode, SiftStatus> {
+    ) -> Result<*const CSiftVexprNode, SiftError> {
         let Some((attno, vc)) = unsafe { self.inspect_var_const(0, op_node.cast()) }? else {
             return Ok(ptr::null());
         };
@@ -230,7 +213,7 @@ impl GpuQueryBox {
         let vartype = variable_type as u32;
         let consttype = constant_type as u32;
         let constval = constant_value;
-        let cmp = unsafe { self.cmp_op_of(opno, attno, eb) }?;
+        let cmp = unsafe { self.cmp_op_of(opno, attno) }?;
         if sift_rs_gpu_is_text(vartype) {
             if (cmp != SCMP_EQ && cmp != SCMP_NE)
                 || !self.zones
@@ -240,7 +223,7 @@ impl GpuQueryBox {
                 return Ok(ptr::null());
             }
             let mut collation_ok = false;
-            let cs = unsafe {
+            crate::guard::call_host(|eb| unsafe {
                 vector::sift_vx_collation(
                     u64::from(collid),
                     &mut false,
@@ -249,31 +232,27 @@ impl GpuQueryBox {
                     &mut false,
                     eb,
                 )
-            };
-            if cs != SiftStatus::Ok {
-                return Err(cs);
-            }
+            })?;
             if !collation_ok {
                 return Ok(ptr::null());
             }
-            let col = unsafe { self.node_column(attno, vartype, SVEC_I64, eb) }?;
+            let col = unsafe { self.node_column(attno, vartype, SVEC_I64) }?;
             if col.is_null() {
                 return Ok(ptr::null());
             }
             let mut text_bytes = ptr::null_mut();
             let mut text_len = 0;
-            let ts = unsafe { vector::sift_vx_text(constval, &mut text_bytes, &mut text_len, eb) };
-            if ts != SiftStatus::Ok {
-                return Err(ts);
-            }
+            crate::guard::call_host(|eb| unsafe {
+                vector::sift_vx_text(constval, &mut text_bytes, &mut text_len, eb)
+            })?;
             let slen = text_len as u32;
-            let dst = unsafe { pg_alloc_cx(self.cx, slen as usize, false, eb) }?.cast::<u8>();
+            let dst = unsafe { pg_alloc_cx(self.cx, slen as usize, false) }?.cast::<u8>();
             if slen > 0 {
                 unsafe {
                     sift_pg_base::guard::copy_opt(text_bytes.cast::<u8>(), dst, slen as usize)
                 };
             }
-            let code_node = unsafe { self.node_const(INT8OID, SVEC_I64, 0, eb) }?;
+            let code_node = unsafe { self.node_const(INT8OID, SVEC_I64, 0) }?;
             let idx = self.dict.n as usize;
             self.dict.cmp[idx] = CSiftGpuDictCmp {
                 slot: unsafe { self.slot_of_attno(attno) },
@@ -283,7 +262,7 @@ impl GpuQueryBox {
                 code: code_node,
             };
             self.dict.n += 1;
-            let n = unsafe { self.node_new(SVX_CMP, SVEC_BOOL, col, code_node.cast_const(), eb) }?;
+            let n = unsafe { self.node_new(SVX_CMP, SVEC_BOOL, col, code_node.cast_const()) }?;
             unsafe { (*n).aux = cmp };
             return Ok(n.cast_const());
         }
@@ -291,12 +270,12 @@ impl GpuQueryBox {
         if !unsafe { sift_rs_gpu_compare_type(vartype, consttype, cmp, &mut vtype) } {
             return Ok(ptr::null());
         }
-        let col = unsafe { self.node_column(attno, vartype, vtype, eb) }?;
+        let col = unsafe { self.node_column(attno, vartype, vtype) }?;
         if col.is_null() {
             return Ok(ptr::null());
         }
-        let kn = unsafe { self.node_const(consttype, vtype, constval, eb) }?;
-        let n = unsafe { self.node_new(SVX_CMP, SVEC_BOOL, col, kn.cast_const(), eb) }?;
+        let kn = unsafe { self.node_const(consttype, vtype, constval) }?;
+        let n = unsafe { self.node_new(SVX_CMP, SVEC_BOOL, col, kn.cast_const()) }?;
         unsafe { (*n).aux = cmp };
         if self.zones
             && sift_rs_gpu_zone_domain(vartype)
@@ -313,17 +292,13 @@ impl GpuQueryBox {
         }
         Ok(n.cast_const())
     }
-    unsafe fn add_in_list(
-        &mut self,
-        sa_node: *const c_void,
-        eb: &mut SiftErrBuf,
-    ) -> Result<bool, SiftStatus> {
+    unsafe fn add_in_list(&mut self, sa_node: *const c_void) -> Result<bool, SiftError> {
         let Some((attno, vc)) = unsafe { self.inspect_var_const(1, sa_node.cast()) }? else {
             return Ok(false);
         };
         if unsafe {
             let operator_id = vc.operator_id;
-            self.cmp_op_of(operator_id as u32, attno, eb)
+            self.cmp_op_of(operator_id as u32, attno)
         }? != SCMP_EQ
         {
             return Ok(false);
@@ -333,7 +308,7 @@ impl GpuQueryBox {
         let mut element_count = 0;
         let mut elements_value = ptr::null_mut();
         let mut null_flags = ptr::null_mut();
-        let ust = unsafe {
+        crate::guard::call_host(|eb| unsafe {
             crate::shared::externs::sift_gpu_pg_elements(
                 vc.constant_value,
                 &raw mut variable_type,
@@ -342,16 +317,13 @@ impl GpuQueryBox {
                 &raw mut element_count,
                 eb,
             )
-        };
-        if ust != SiftStatus::Ok {
-            return Err(ust);
-        }
+        })?;
         let elemtype = variable_type as u32;
         let n = element_count as usize;
         if !sift_rs_gpu_in_list_ok(count as u32, elemtype, self.q.nin) || n == 0 {
             return Ok(false);
         }
-        let vals = unsafe { pg_alloc_cx(self.cx, n * size_of::<i64>(), false, eb) }?.cast::<i64>();
+        let vals = unsafe { pg_alloc_cx(self.cx, n * size_of::<i64>(), false) }?.cast::<i64>();
         let elems = elements_value.cast::<u64>();
         let nulls = null_flags.cast::<bool>();
         for i in 0..n {
@@ -378,32 +350,28 @@ impl GpuQueryBox {
         prog: *mut CSiftVexprProg,
         scan: bool,
         has: &mut bool,
-        eb: &mut SiftErrBuf,
-    ) -> Result<bool, SiftStatus> {
+    ) -> Result<bool, SiftError> {
         let mut root: *const CSiftVexprNode = ptr::null();
         self.zones = scan;
         let mut qual_count = 0;
-        let lst = unsafe { vector::sift_vx_length(quals.cast_mut().cast(), &mut qual_count) };
-        if lst != SiftStatus::Ok {
-            return Err(lst);
-        }
+        crate::guard::call_host(|_| unsafe {
+            vector::sift_vx_length(quals.cast_mut().cast(), &mut qual_count)
+        })?;
         let nq = qual_count as c_int;
         for i in 0..nq {
             let mut qual = ptr::null_mut();
-            let nst =
-                unsafe { vector::sift_vx_nth(quals.cast_mut().cast(), i64::from(i), &mut qual) };
-            if nst != SiftStatus::Ok {
-                return Err(nst);
-            }
+            crate::guard::call_host(|_| unsafe {
+                vector::sift_vx_nth(quals.cast_mut().cast(), i64::from(i), &mut qual)
+            })?;
             let mut tag = 0;
             unsafe { crate::shared::externs::sift_gpu_pg_tag(qual.cast(), &mut tag) };
             let n = if tag == 1 {
-                if !scan || !unsafe { self.add_in_list(qual, eb) }? {
+                if !scan || !unsafe { self.add_in_list(qual) }? {
                     return Ok(false);
                 }
                 continue;
             } else if tag == 2 {
-                unsafe { self.compile_compare(qual, eb) }?
+                unsafe { self.compile_compare(qual) }?
             } else if tag == 3 {
                 let (mut valid, mut var, mut att, mut typid, mut is_null) =
                     (false, ptr::null_mut(), 0, 0, false);
@@ -425,8 +393,7 @@ impl GpuQueryBox {
                         ptr::null()
                     } else {
                         let vt = typid as u32;
-                        let col =
-                            unsafe { self.node_column(attno, vt, sift_rs_gpu_vec_type(vt), eb) }?;
+                        let col = unsafe { self.node_column(attno, vt, sift_rs_gpu_vec_type(vt)) }?;
                         if col.is_null() {
                             ptr::null()
                         } else {
@@ -435,7 +402,7 @@ impl GpuQueryBox {
                             } else {
                                 SVX_IS_NOT_NULL
                             };
-                            unsafe { self.node_new(kind, SVEC_BOOL, col, ptr::null(), eb) }?
+                            unsafe { self.node_new(kind, SVEC_BOOL, col, ptr::null()) }?
                                 .cast_const()
                         }
                     }
@@ -449,7 +416,7 @@ impl GpuQueryBox {
             root = if root.is_null() {
                 n
             } else {
-                unsafe { self.node_new(SVX_AND, SVEC_BOOL, root, n, eb) }?.cast_const()
+                unsafe { self.node_new(SVX_AND, SVEC_BOOL, root, n) }?.cast_const()
             };
         }
         *has = !root.is_null();

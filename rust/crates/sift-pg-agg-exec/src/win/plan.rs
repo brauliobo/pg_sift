@@ -8,9 +8,9 @@ use crate::abi::pg_leaves::{
     agg_enabled, c_try, copyObjectImpl, cpu_operator_cost, cpu_tuple_cost, cstr_from_ptr,
     estimate_num_groups, fast_window_tag, get_equality_op_for_ordering_op, get_opname, getBaseType,
     lappend, lappend_int, list_concat, list_copy, list_copy_head, list_copy_tail, list_len,
-    list_nth_i32, list_nth_ptr, makeConst, mcxt_cur, node_fields, node_tag, palloc0, pg_op,
-    pwt_pg_entry, sift_agg_arm_refused_by, sift_collation_deterministic, u64_p,
-    window_path_methods, window_plan_methods,
+    list_nth_i32, list_nth_ptr, makeConst, mcxt_cur, node_fields, node_tag, palloc0, pwt_pg_entry,
+    pwt_type, sift_agg_arm_refused_by, sift_collation_deterministic, u64_p, window_path_methods,
+    window_plan_methods,
 };
 use crate::abi::win_topn::{CSiftAggSplitQuals, CSiftWinFrameSpec};
 use crate::consts::INT8OID;
@@ -509,15 +509,12 @@ unsafe fn vars_any(
             }
             if let Some(fl) = flags.as_deref_mut() {
                 let bt = c_try(|| getBaseType(vtype))?;
-                let tc = pg_op(
-                    4,
-                    &[
-                        u64::from(bt),
-                        (PG_TC_CMP_PROC | PG_TC_EQ_OPR | PG_TC_LT_OPR | PG_TC_GT_OPR) as u64,
-                        0,
-                        0,
-                        0,
-                    ],
+                let tc = pwt_type(
+                    bt,
+                    PG_TC_CMP_PROC | PG_TC_EQ_OPR | PG_TC_LT_OPR | PG_TC_GT_OPR,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    false,
                 )?;
                 let cmp_p = tc[0] as u32;
                 let eq_o = tc[1] as u32;

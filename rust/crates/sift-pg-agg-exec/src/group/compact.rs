@@ -6,8 +6,7 @@ use crate::abi::vec::{
 };
 use crate::c::{sift_host_free, sift_host_limit_get};
 use crate::common::{
-    agg_class_of_oid, agg_col_class, alloc_pg_bytes, int_width_of_oid, set_err, vec_int_at,
-    vec_is_valid,
+    agg_class_of_oid, agg_col_class, int_width_of_oid, pg_alloc_bytes, vec_int_at, vec_is_valid,
 };
 use crate::consts::{
     INT2OID, INT4OID, INT8OID, SAGG_AVG, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64,
@@ -23,7 +22,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::NUMERICOID;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_ht::hash::{hash_bytes, hash1};
 use sift_pg_base::guard::opt_slice;
 use sift_vec::VEC_LEN;
@@ -217,21 +216,14 @@ unsafe fn cap_for(g: &CSiftAggGroup, sw: i32) -> u64 {
     }
     cap
 }
-unsafe fn compact_new(
-    g: &CSiftAggGroup,
-    set: &CAggSet,
-    err: &mut SiftErrBuf,
-) -> Result<*mut CSiftCompact, SiftStatus> {
+unsafe fn compact_new(g: &CSiftAggGroup, set: &CAggSet) -> Result<*mut CSiftCompact, SiftError> {
     if g.spilled || set.ht.count != 0 || !set.tlht.is_null() || !set.spill.is_null() {
         return Ok(ptr::null_mut());
     }
     let cx = g.cx;
     let spec = unsafe { &*g.spec };
-    let c_ptr = unsafe { alloc_pg_bytes(cx, size_of::<CSiftCompact>(), 8, true, err) }
-        .cast::<CSiftCompact>();
-    if c_ptr.is_null() {
-        return Err(SiftStatus::ErrOom);
-    }
+    let c_ptr =
+        unsafe { pg_alloc_bytes(cx, size_of::<CSiftCompact>(), 8, true)? }.cast::<CSiftCompact>();
     let c = unsafe { &mut *c_ptr };
     c.cx = cx;
     if !unsafe { compact_plan(g, set, c) } {
@@ -239,11 +231,7 @@ unsafe fn compact_new(
         return Ok(ptr::null_mut());
     }
     let naggs = spec.naggs as usize;
-    let word = unsafe { alloc_pg_bytes(cx, naggs.max(1), 8, false, err) }.cast::<i8>();
-    if word.is_null() {
-        return Err(SiftStatus::ErrOom);
-    }
-    c.word = word;
+    c.word = unsafe { pg_alloc_bytes(cx, naggs.max(1), 8, false)? }.cast::<i8>();
     let mut w = c.sum0;
     for j in 0..naggs {
         let words = state_words(unsafe { &*spec.agg.add(j) });
@@ -251,21 +239,14 @@ unsafe fn compact_new(
         w += words;
     }
     if c.strk >= 0 && c.kw >= 2 {
-        let rowk: *mut u64 =
-            unsafe { alloc_pg_bytes(cx, VEC_LEN * (c.kw as usize) * 8, 8, false, err) }.cast();
-        if rowk.is_null() {
-            return Err(SiftStatus::ErrOom);
-        }
-        c.rowk = rowk;
+        c.rowk = unsafe { pg_alloc_bytes(cx, VEC_LEN * (c.kw as usize) * 8, 8, false)? }.cast();
     }
     let cap = unsafe { cap_for(g, c.sw) };
     if !unsafe { cmp_init(c, cap) } {
-        set_err(
-            err,
-            SiftStatus::ErrOom,
+        return Err(SiftError::oom(
             "out of memory initializing compact group table",
-        );
-        return Err(SiftStatus::ErrOom);
+            "",
+        ));
     }
     Ok(c_ptr)
 }
@@ -273,10 +254,9 @@ unsafe fn codes_of_part(
     c: &mut CSiftCompact,
     g: &CSiftAggGroup,
     kd: &CSiftKeyDict,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     if kd.gen_id != 0 && kd.gen_id == c.map_gen && kd.d.n == c.map_n {
-        return SiftStatus::Ok;
+        return Ok(());
     }
     if kd.d.n > c.code_cap {
         let cx = g.cx;
@@ -291,18 +271,10 @@ unsafe fn codes_of_part(
         }
         if c.strm {
             c.code_id = ptr::null_mut();
-            let p = unsafe { alloc_pg_bytes(cx, (c.code_cap as usize) * 8, 8, false, err) };
-            if p.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            c.code_ent = p.cast();
+            c.code_ent = unsafe { pg_alloc_bytes(cx, (c.code_cap as usize) * 8, 8, false)? }.cast();
         } else {
             c.code_ent = ptr::null_mut();
-            let p = unsafe { alloc_pg_bytes(cx, (c.code_cap as usize) * 4, 8, false, err) };
-            if p.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            c.code_id = p.cast();
+            c.code_id = unsafe { pg_alloc_bytes(cx, (c.code_cap as usize) * 4, 8, false)? }.cast();
         }
     }
     if c.strm {
@@ -318,7 +290,7 @@ unsafe fn codes_of_part(
     c.map_gen = kd.gen_id;
     c.map_n = kd.d.n;
     c.map_filled = 0;
-    SiftStatus::Ok
+    Ok(())
 }
 unsafe fn text_id(c: &mut CSiftCompact, kv: &CSiftVec, r: usize) -> u32 {
     if kv.r#type == SVEC_DICT32 {
@@ -351,8 +323,7 @@ unsafe fn compact_str_fits(
     kv: &CSiftVec,
     n: usize,
     budget: u64,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     let d_ptr = if kv.r#type == SVEC_DICT32 {
         kv.dict.cast::<CSiftKeyDict>()
     } else {
@@ -360,8 +331,7 @@ unsafe fn compact_str_fits(
     };
     if !d_ptr.is_null() {
         let kd = unsafe { &*d_ptr };
-        let st = unsafe { codes_of_part(c, g, kd, err) };
-        st.into_result()?;
+        unsafe { codes_of_part(c, g, kd)? };
         if c.map_filled == kd.d.n {
             return Ok(true);
         }
@@ -473,28 +443,18 @@ pub unsafe fn sift_rs_group_compact_batch(
     bs: *const CSiftBatchSel,
     keyvec: *const *mut CSiftVec,
     cslots_out: *mut *mut u64,
-    n_out: &mut u16,
-    action_out: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(u16, u8), SiftError> {
     let (g, set) = unsafe { (&mut *g_raw, &mut *set_raw) };
     let mut c_ptr = set.cmp;
     if c_ptr.is_null() {
         if set.cmp_off {
-            unsafe { *action_out = 0 };
-            return SiftStatus::Ok;
+            return Ok((0, 0));
         }
-        match unsafe { compact_new(g, set, err) } {
-            Ok(p) => {
-                c_ptr = p;
-                set.cmp_off = c_ptr.is_null();
-                set.cmp = c_ptr;
-                if c_ptr.is_null() {
-                    unsafe { *action_out = 0 };
-                    return SiftStatus::Ok;
-                }
-            }
-            Err(st) => return st,
+        c_ptr = unsafe { compact_new(g, set)? };
+        set.cmp_off = c_ptr.is_null();
+        set.cmp = c_ptr;
+        if c_ptr.is_null() {
+            return Ok((0, 0));
         }
     }
     let c = unsafe { &mut *c_ptr };
@@ -502,8 +462,7 @@ pub unsafe fn sift_rs_group_compact_batch(
         (crate::common::aggk().mask_to_sel16)(g.sel.as_mut_ptr(), (*bs).mask.as_ptr(), (*bs).n_raw)
     };
     if (c.sum32 || c.cnt_hi) && c.rows + u64::from(n) >= CMP_ROWS_MAX {
-        unsafe { *action_out = 2 };
-        return SiftStatus::Ok;
+        return Ok((0, 2));
     }
     let budget = if g.budget == u64::MAX {
         u64::MAX
@@ -523,22 +482,17 @@ pub unsafe fn sift_rs_group_compact_batch(
         let skv = unsafe { &*(*keyvec.add(set.kidx[c.strk as usize] as usize)) };
         let lim = unsafe { spill_arena_limit() };
         let str_budget = budget.min(lim);
-        match unsafe { compact_str_fits(c, g, skv, usize::from(n), str_budget, err) } {
-            Ok(ok) => ok,
-            Err(st) => return st,
-        }
+        unsafe { compact_str_fits(c, g, skv, usize::from(n), str_budget)? }
     } else {
         true
     };
     if !str_ok {
-        unsafe { *action_out = 3 };
-        return SiftStatus::Ok;
+        return Ok((0, 3));
     }
     if c.strm {
         unsafe { sstr_batch(c, g_raw.cast(), first, n) };
         c.rows += u64::from(n);
-        unsafe { *action_out = 1 };
-        return SiftStatus::Ok;
+        return Ok((0, 1));
     }
     if c.kw == 1
         && c.strk < 0
@@ -607,15 +561,12 @@ pub unsafe fn sift_rs_group_compact_batch(
     }
     c.rows += u64::from(n);
     let use_gid = n >= 16 && c.nsum > 0 && (c.count <= u64::from(n) / 2 || c.count < c.cap / 2);
-    unsafe {
-        *n_out = n;
-        *action_out = if c.nsum == 0 {
-            1
-        } else if use_gid {
-            4
-        } else {
-            5
-        };
-    }
-    SiftStatus::Ok
+    let action = if c.nsum == 0 {
+        1
+    } else if use_gid {
+        4
+    } else {
+        5
+    };
+    Ok((n, action))
 }

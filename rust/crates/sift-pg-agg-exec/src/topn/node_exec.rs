@@ -2,8 +2,8 @@ use crate::abi::par::SIFT_TOURN_MAX_KEYS;
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     ExecInitExpr, ExplainPropertyText, c_try, fast_clear, fast_flags, fast_phase, fast_plan_state,
-    fast_scan, fast_set_state, fast_state, list_len, list_nth_ptr, node_fields, p_u64, pg_op,
-    pwt_pg_entry, u64_p,
+    fast_scan, fast_set_state, fast_state, list_len, list_nth_ptr, node_fields, pwt_pg_entry,
+    sift_pwt_rescan, u64_p,
 };
 use crate::abi::win_topn::{CSiftAggGpu, CSiftAggSkipStats, CSiftAggTopNSource};
 use crate::gpu::query_api::sift_agg_gpu_explain;
@@ -171,7 +171,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_rescan(
             if st.ran {
                 topn_rewind(st)?;
             }
-            let _ = pg_op(11, &[p_u64(node)])?;
+            c_try(|| sift_pwt_rescan(node.cast()))?;
             Ok(())
         })
     }

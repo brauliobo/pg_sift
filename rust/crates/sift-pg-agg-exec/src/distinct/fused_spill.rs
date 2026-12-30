@@ -171,10 +171,10 @@ pub(crate) unsafe fn sift_rs_fused_spill_create(
     fs.sync_budget(0);
     Box::into_raw(fs)
 }
-pub unsafe extern "C" fn sift_rs_fused_spill_drop(p: *mut RsFusedSpill) {
+pub unsafe fn sift_rs_fused_spill_drop(p: *mut RsFusedSpill) {
     unsafe { sift_pg_base::guard::drop_raw_box(p) };
 }
-pub unsafe extern "C" fn sift_rs_fused_spill_drop_mem(p: *mut RsFusedSpill) {
+pub unsafe fn sift_rs_fused_spill_drop_mem(p: *mut RsFusedSpill) {
     if let Some(mut fs) = unsafe { sift_pg_base::guard::take_raw_box(p) } {
         if !fs.spill.is_null() {
             unsafe { crate::spill::set::sift_rs_spill_drop_mem(fs.spill.cast()) };

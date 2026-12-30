@@ -31,7 +31,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SAGG_COUNT_DISTINCT;
 use sift_pg_base::guard::opt_slice_mut;
-use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct ParWorkerRowCounter {
@@ -295,7 +294,7 @@ unsafe fn dist_val(arg: *mut c_void, ks: *const u64, ks_s: CSiftStrRef, v: u64, 
                 break;
             }
         }
-        pg_global::call(|eb| {
+        crate::common::pg_run_void(|| {
             crate::group::dist_ops::sift_rs_group_dist_fold_value(
                 p.g,
                 sl,
@@ -306,7 +305,6 @@ unsafe fn dist_val(arg: *mut c_void, ks: *const u64, ks_s: CSiftStrRef, v: u64, 
                 vs.p,
                 vs.len,
                 p.sh.ds.vstr,
-                eb,
             )
         });
     }

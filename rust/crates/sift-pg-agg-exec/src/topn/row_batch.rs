@@ -7,9 +7,10 @@ use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     ExecDropSingleTupleTableSlot, ExecStoreMinimalTuple, MakeSingleTupleTableSlot,
     TTSOpsMinimalTuple, c_try, datum_copy_try, exprType, fast_clear, fast_relation, fast_store,
-    fast_tuple, invariant_check, list_len, list_nth_ptr, mcxt_parent, node_fields, p_u64, pg_op,
-    pg_type_len_byval, plan_op, pwt_pg_entry, sift_agg_spec_source_attno, table_open,
-    table_slot_create, u64_p,
+    fast_tuple, invariant_check, list_len, list_nth_ptr, mcxt_parent, node_fields,
+    pg_type_len_byval, plan_rte, pwt_pg_entry, pwt_release_slot_buf, pwt_slot_getattr,
+    sift_agg_spec_source_attno, sift_pwt_buffer_fetch, sift_pwt_copy, sift_pwt_fetch,
+    sift_pwt_index_fetch, sift_pwt_minimal, table_open, table_slot_create, u64_p,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
 use crate::abi::win_topn::{
@@ -166,7 +167,7 @@ pub unsafe fn sift_topn_win_batch_next(
                             ),
                         )?;
                         fast_store(opaque(slot));
-                        (*b).tups[p] = u64_p(pg_op(6, &[1, p_u64(slot)])?[0]);
+                        (*b).tups[p] = c_try(|| sift_pwt_minimal(slot.cast()))?.cast();
                     }
                     Ok(())
                 })();
@@ -181,7 +182,7 @@ pub unsafe fn sift_topn_win_batch_next(
             c_try(|| {
                 let _ = ExecStoreMinimalTuple(tup.cast(), ms.cast(), false);
             })?;
-            let _ = pg_op(6, &[0, p_u64(slot), p_u64(ms)])?;
+            c_try(|| sift_pwt_copy(slot.cast(), ms.cast()))?;
             Ok(true)
         })
     }
@@ -265,7 +266,7 @@ pub unsafe extern "C" fn sift_agg_row_batch_new(
                         attno[i] = vf[1] as i64 as i16;
                         dim_of_out[i] = d as i32;
                         if dims[d].heap.is_null() {
-                            let rte = plan_op(2, &[0, p_u64(estate), vf[0], 0])?;
+                            let rte = plan_rte(ptr::null_mut(), estate, vf[0] as u32, 0)?;
                             let relid = rte[0] as u32;
                             let heap = c_try(|| {
                                 table_open(relid, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw())
@@ -332,6 +333,23 @@ pub unsafe extern "C" fn sift_agg_row_batch_end(b: *mut CSiftAggRowBatch) {
         });
     }
 }
+#[inline]
+unsafe fn copy_slot_attr(
+    b: &mut CSiftAggRowBatch,
+    p: usize,
+    i: usize,
+    slot: *mut sift_abi::HostSlot,
+    att: i16,
+) -> Result<(), SiftError> {
+    let (v, isnull) = pwt_slot_getattr(slot, i32::from(att))?;
+    b.nulls[p][i] = isnull;
+    b.vals[p][i] = if isnull {
+        0
+    } else {
+        unsafe { datum_copy_try(v, b.typbyval[i], i32::from(b.typlen[i])) }?
+    };
+    Ok(())
+}
 unsafe fn fill_dim_batch(
     b: &mut CSiftAggRowBatch,
     d: usize,
@@ -362,41 +380,33 @@ unsafe fn fill_dim_batch(
             for item in dord.iter().take(dn) {
                 let p = item.pos as usize;
                 if item.tid != last_tid {
-                    let valid = pg_op(
-                        7,
-                        &[
-                            p_u64(dim.heap),
-                            p_u64(dim.slot),
-                            item.tid,
-                            p_u64(snap),
-                            p_u64(&raw mut buf),
-                            p_u64(&raw mut cur_blk),
-                            u64::from(dim.is_heap),
-                        ],
-                    )?[0]
-                        != 0;
+                    let valid = if dim.is_heap {
+                        c_try(|| {
+                            sift_pwt_buffer_fetch(
+                                dim.heap,
+                                dim.slot,
+                                item.tid,
+                                snap,
+                                &raw mut buf,
+                                &raw mut cur_blk,
+                            )
+                        })?
+                    } else {
+                        c_try(|| sift_pwt_fetch(dim.heap, dim.slot, item.tid, snap))?
+                    };
                     invariant_check(valid, "a dimension row the scan kept is not in the heap")?;
                     last_tid = item.tid;
                 }
                 for i in 0..b.nout {
                     if b.dim_of_out[i] == d as i32 {
-                        let g = pg_op(6, &[2, p_u64(dim.slot), i64::from(b.attno[i]) as u64])?;
-                        let isnull = g[1] != 0;
-                        b.nulls[p][i] = isnull;
-                        b.vals[p][i] = if isnull {
-                            0
-                        } else {
-                            let bv = b.typbyval[i];
-                            let tl = i32::from(b.typlen[i]);
-                            datum_copy_try(g[0], bv, tl)?
-                        };
+                        copy_slot_attr(b, p, i, dim.slot, b.attno[i])?;
                     }
                 }
             }
             Ok(())
         })();
         if buf != INVALID_BUFFER {
-            let _ = pg_op(7, &[0, p_u64(dim.slot), 0, 0, p_u64(&raw mut buf), 0, 3]);
+            let _ = pwt_release_slot_buf(dim.slot, &mut buf);
         }
         res
     }
@@ -472,19 +482,9 @@ unsafe fn fill_row_batch(
                     let (p, source) = (item.pos as usize, item.src);
                     let src = &*sources.add(source as usize);
                     if !src.fetch.is_null() {
-                        let ok = pg_op(
-                            7,
-                            &[
-                                p_u64(src.fetch),
-                                p_u64(src.fetch_slot),
-                                item.tid,
-                                p_u64(snap),
-                                0,
-                                0,
-                                2,
-                            ],
-                        )?[0]
-                            != 0;
+                        let ok = c_try(|| {
+                            sift_pwt_index_fetch(src.fetch.cast(), src.fetch_slot, item.tid, snap)
+                        })?;
                         invariant_check(ok, "a row the scan kept is not in the heap")?;
                         if stats.global_order_reads > 0 {
                             stats.global_order_fetches += 1;
@@ -493,16 +493,7 @@ unsafe fn fill_row_batch(
                     for i in 0..b.nout {
                         if (*(*spec).out.add(i)).from == SAGG_OUT_HEAP {
                             let att = sift_agg_spec_source_attno(&*spec, source as i32, b.attno[i]);
-                            let g = pg_op(6, &[2, p_u64(src.fetch_slot), i64::from(att) as u64])?;
-                            let isnull = g[1] != 0;
-                            b.nulls[p][i] = isnull;
-                            b.vals[p][i] = if isnull {
-                                0
-                            } else {
-                                let bv = b.typbyval[i];
-                                let tl = i32::from(b.typlen[i]);
-                                datum_copy_try(g[0], bv, tl)?
-                            };
+                            copy_slot_attr(b, p, i, src.fetch_slot, att)?;
                         }
                     }
                 }

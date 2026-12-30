@@ -1,4 +1,3 @@
-use crate::abi::vec::CSiftBatchSel;
 use crate::host::{sift_rs_group_merge_acc, sift_rs_group_update_set};
 
 use crate::pipe::stream_step::{CSiftStreamBatch, CSiftStreamGroup, CSiftStreamRow};
@@ -7,7 +6,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub unsafe fn sift_r3_sp_arena_limit() -> u64 {
-    unsafe { crate::leaf::spill_arena_limit() }
+    unsafe { super::direct::sift_leaf_spill_limit() }
 }
 pub unsafe fn sift_r3_sp_hbytes_init_cur(hb: *mut u8) -> Result<(), sift_host::SiftError> {
     super::direct::try_pg(|| unsafe {
@@ -113,9 +112,12 @@ pub unsafe fn sift_r3_sp_merge_acc(
     call: *const u8,
     dst: *mut u8,
     src: *const u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_group_merge_acc(g.cast(), call.cast(), dst.cast(), src.cast(), err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        crate::guard::call_host(|err| {
+            sift_rs_group_merge_acc(g.cast(), call.cast(), dst.cast(), src.cast(), err)
+        })
+    }
 }
 pub(crate) unsafe fn sift_r3_sp_tx_reset(
     g: *mut crate::group::abi::CSiftAggGroup,
@@ -212,7 +214,7 @@ pub(crate) unsafe fn sift_r3_sp_tx_reset(
     }
 }
 pub(crate) unsafe fn sift_r3_sp_tarena_reset(tx: *mut u8) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::leaf::tarena_reset(tx) };
+    unsafe { crate::abi::handles::sift_tarena_reset(tx.cast()) };
     Ok(())
 }
 pub(crate) unsafe fn sift_r3_sp_tarena_resize(
@@ -249,7 +251,7 @@ pub(crate) unsafe fn sift_r3_sp_mem_check(
     }
 }
 pub unsafe fn sift_r3_sp_install_own_cbs(set: *mut u8) {
-    unsafe { crate::leaf::install_own_cbs(set) };
+    unsafe { super::direct::sift_leaf_install(set.cast()) };
 }
 pub(crate) unsafe fn sift_r3_sp_tlht_promote(
     g: *mut crate::group::abi::CSiftAggGroup,
@@ -375,13 +377,13 @@ pub unsafe fn sift_r3_sp_datum_size(
     }
 }
 pub unsafe fn sift_r3_rw_gpu_mode() -> c_int {
-    unsafe { crate::leaf::gpu_mode() as c_int }
+    unsafe { crate::abi::pg_sys::sift_gpu_mode }
 }
 pub unsafe fn sift_r3_rw_spec_nvec(spec: *const sift_abi::handles::SiftAggSpec) -> c_int {
-    unsafe { crate::leaf::spec_nvec(spec.cast()) as c_int }
+    unsafe { super::direct::sift_leaf_nvec(spec.cast()) }
 }
 pub unsafe fn sift_r3_rw_acc_op(call: *const u8) -> c_int {
-    unsafe { crate::leaf::group_acc_op(call) as c_int }
+    unsafe { crate::abi::inline::group_acc_op(call.cast()) as c_int }
 }
 pub(crate) unsafe fn sift_r3_rw_alloc_rows(
     g: *mut u8,
@@ -533,21 +535,12 @@ pub unsafe fn sift_r3_rw_update_set(
     n: u16,
     keyvec: *const *mut u8,
     argvec: *const *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut bs: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
-        for w in 0..(n as usize / 64) {
-            bs.mask[w] = u64::MAX;
-        }
-        if (n & 63) != 0 {
-            bs.mask[n as usize / 64] = (1u64 << (n & 63)) - 1;
-        }
-        bs.n_raw = n;
-        bs.n_active = n;
-        bs.all_active = true;
-        bs.has_sel = false;
-        sift_rs_group_update_set(g.cast(), set_idx, &bs, keyvec.cast(), argvec.cast(), err)
+        let bs = crate::common::batch_sel_all(n);
+        crate::guard::call_host(|err| {
+            sift_rs_group_update_set(g.cast(), set_idx, &bs, keyvec.cast(), argvec.cast(), err)
+        })
     }
 }
 pub unsafe fn sift_r3_rw_sort_begin(
@@ -705,7 +698,7 @@ pub unsafe fn sift_r3_stream_call_emit_row(
     })
 }
 pub unsafe fn sift_r3_vet_is_mvcc(snap: *mut sift_abi::HostSnap) -> bool {
-    unsafe { crate::leaf::vet_is_mvcc(snap.cast()) != 0 }
+    unsafe { super::direct::sift_leaf_mvcc(snap) }
 }
 pub unsafe fn sift_r3_vet_vm_all_visible(
     v: *mut CSiftAggVet,
@@ -730,7 +723,7 @@ pub unsafe fn sift_r3_vet_vm_trusted(
     super::direct::try_pg(|| unsafe { fn_ptr(arg.cast()) })
 }
 pub unsafe fn sift_r3_vet_prefetch_dist(heap: *mut HostRel, max_dist: i32) -> i32 {
-    unsafe { crate::leaf::vet_prefetch_dist(heap.cast(), i64::from(max_dist)) as i32 }
+    unsafe { super::direct::sift_leaf_prefetch(heap.cast(), max_dist) }
 }
 pub unsafe fn sift_r3_vet_prefetch_block(
     heap: *mut HostRel,
@@ -792,22 +785,28 @@ pub unsafe fn sift_r3_vet_fetch_ctid(
     st
 }
 pub unsafe fn sift_r3_gpu_pid_alive(pid: i32) -> bool {
-    unsafe { crate::leaf::gpu_pid_alive(i64::from(pid)) != 0 }
+    let rc = unsafe { crate::pg::externs::kill(pid, 0) };
+    rc == 0
+        || std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
+            != crate::shared::f2::storage::ESRCH
 }
 pub unsafe fn sift_r3_gpu_pid_gone(pid: i32) -> bool {
-    unsafe { crate::leaf::gpu_pid_gone(i64::from(pid)) != 0 }
+    let rc = unsafe { crate::pg::externs::kill(pid, 0) };
+    rc != 0
+        && std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
+            == crate::shared::f2::storage::ESRCH
 }
 pub unsafe fn sift_r3_gpu_now_us() -> u64 {
-    unsafe { crate::leaf::gpu_now_us() }
+    unsafe { crate::pg::externs::GetCurrentTimestamp() as u64 }
 }
 pub unsafe fn sift_r3_gpu_my_proc(pid_out: &mut i32, procno_out: &mut i32) {
     unsafe {
-        *pid_out = crate::leaf::gpu_my_pid() as i32;
-        *procno_out = crate::leaf::gpu_my_procno() as i32;
+        *pid_out = crate::pg::externs::MyProcPid;
+        *procno_out = crate::pg::externs::MyProcNumber;
     }
 }
 pub unsafe fn sift_r3_gpu_set_latch(procno: i32) {
-    unsafe { crate::leaf::gpu_set_latch(i64::from(procno)) };
+    unsafe { super::direct::sift_leaf_latch(procno) };
 }
 pub unsafe fn sift_r3_gpu_wait_slice(
     ms: i32,

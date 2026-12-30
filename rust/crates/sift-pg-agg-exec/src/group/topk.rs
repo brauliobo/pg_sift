@@ -5,7 +5,7 @@ use crate::c::sift_host_free;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 pub use sift_pg_base::abi::agg_types::CSiftAggTopKItem;
 #[repr(C)]
@@ -364,49 +364,33 @@ pub(crate) fn wants_candidate(
 }
 unsafe fn gtopk_wants_with(
     t_ptr: *mut CSiftGTopK,
-    wants_out: *mut bool,
-    mut cmp_col: impl FnMut(i32, u64, bool, *mut c_void, *mut i32) -> SiftStatus,
-) -> SiftStatus {
+    mut cmp_col: impl FnMut(i32, u64, bool, *mut c_void) -> Result<i32, SiftError>,
+) -> Result<bool, SiftError> {
     unsafe {
         let t = &*t_ptr;
         let Some(worst) = worst_row(t) else {
-            *wants_out = true;
-            return SiftStatus::Ok;
+            return Ok(true);
         };
         for i in 0..t.nitems {
             let c = t.items[i as usize].pos as usize;
-            let mut cmp = 0i32;
-            crate::try_status!({
-                let ord = sift_r3_gtopk_ssup_at(t.ssup.cast(), i);
-                cmp_col(
-                    i,
-                    *worst.values.add(c),
-                    *worst.isnull.add(c),
-                    ord.cast(),
-                    &mut cmp,
-                )
-            });
+            let ord = sift_r3_gtopk_ssup_at(t.ssup.cast(), i);
+            let cmp = cmp_col(i, *worst.values.add(c), *worst.isnull.add(c), ord.cast())?;
             if cmp != 0 {
-                *wants_out = cmp < 0;
-                return SiftStatus::Ok;
+                return Ok(cmp < 0);
             }
         }
-        *wants_out = t.ties;
-        SiftStatus::Ok
+        Ok(t.ties)
     }
 }
 pub unsafe fn sift_rs_gtopk_wants_compare(
     t_ptr: *mut CSiftGTopK,
     compare: TopKCompareFn,
     ctx: *mut c_void,
-    wants_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
         let ctx = ctx.cast();
-        gtopk_wants_with(t_ptr, wants_out, |i, worst, worst_null, ord, cmp_out| {
-            let order = ord.cast();
-            sift_r3_gtopk_call_compare(compare, ctx, i, worst, worst_null, order, cmp_out, err)
+        gtopk_wants_with(t_ptr, |i, worst, worst_null, ord| {
+            sift_r3_gtopk_call_compare(compare, ctx, i, worst, worst_null, ord.cast())
         })
     }
 }
@@ -414,21 +398,10 @@ pub unsafe fn sift_rs_gtopk_wants(
     t_ptr: *mut CSiftGTopK,
     value: TopKValueFn,
     ctx: *mut c_void,
-    wants_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
-        gtopk_wants_with(t_ptr, wants_out, |i, worst, worst_null, ord, cmp_out| {
-            sift_r3_gtopk_call_value_cmp(
-                value,
-                ctx.cast(),
-                i,
-                worst,
-                worst_null,
-                ord.cast(),
-                cmp_out,
-                err,
-            )
+        gtopk_wants_with(t_ptr, |i, worst, worst_null, ord| {
+            sift_r3_gtopk_call_value_cmp(value, ctx.cast(), i, worst, worst_null, ord.cast())
         })
     }
 }

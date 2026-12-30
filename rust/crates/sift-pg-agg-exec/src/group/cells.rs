@@ -117,9 +117,7 @@ pub(super) unsafe fn dist_nan(
                     let r = (w << 6) + bits.trailing_zeros() as usize;
                     bits &= bits - 1;
                     if acc_nan_row(vref, r) {
-                        crate::guard::call_host(|__eb| {
-                            sift_r3_cells_fold_row(g, a, plain.add(agg as usize), v, r as u16, __eb)
-                        })?;
+                        sift_r3_cells_fold_row(g, a, plain.add(agg as usize), v, r as u16)?;
                     }
                 }
             }
@@ -133,7 +131,7 @@ pub(super) unsafe fn dist_nan(
                 let acc = sift_ht_ext_ptr(ht, g_ref.slots[k])
                     .add(agg_off)
                     .cast::<CAggAcc>();
-                crate::guard::call_host(|__eb| sift_r3_cells_fold_row(g, a, acc, v, r, __eb))?;
+                sift_r3_cells_fold_row(g, a, acc, v, r)?;
             }
         }
     }
@@ -250,7 +248,7 @@ unsafe fn merge_rows_op(
             };
             let src = acc_j.add(r * naggs);
             if acc_combine(op, nmask, &mut *dst.cast::<Acc>(), &*src.cast::<Acc>()).is_err() {
-                crate::guard::call_host(|__eb| sift_r3_cells_merge_acc(g, a, dst, src, __eb))?;
+                sift_r3_cells_merge_acc(g, a, dst, src)?;
             }
         }
     }
@@ -401,9 +399,7 @@ unsafe fn cells_merge_chunk(
                         } else {
                             (*ext_ptrs.add(k)).add(agg_off).cast::<CAggAcc>()
                         };
-                        crate::guard::call_host(|__eb| {
-                            sift_r3_cells_merge_acc(g, a, dst, acc_j.add(r * naggs), __eb)
-                        })?;
+                        sift_r3_cells_merge_acc(g, a, dst, acc_j.add(r * naggs))?;
                     }
                 }
                 kind => {

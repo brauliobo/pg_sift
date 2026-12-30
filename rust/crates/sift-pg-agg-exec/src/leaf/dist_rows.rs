@@ -511,8 +511,7 @@ pub unsafe fn sift_r3_dist_fold_value_pg(
     text: *const u8,
     len: u32,
     is_text: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let set = (*g).set;
         let k = &raw mut (*g).dkey;
@@ -521,66 +520,46 @@ pub unsafe fn sift_r3_dist_fold_value_pg(
             (*g).kbuf.len = 0;
             if (*set).packed {
                 let mut packed = CSiftInlineKey16 { u64s: [0; 2] };
-                sift_pack_key((&raw const (*set).pack), key, nulls, &mut packed);
-                crate::try_status!(crate::common::status(
-                    sift_r3_sp_hbytes_put(
-                        (&raw mut (*g).kbuf).cast(),
-                        (&raw const packed).cast(),
-                        size_of::<CSiftInlineKey16>()
-                    ),
-                    err
-                ));
+                sift_pack_key(&raw const (*set).pack, key, nulls, &mut packed);
+                sift_r3_sp_hbytes_put(
+                    (&raw mut (*g).kbuf).cast(),
+                    (&raw const packed).cast(),
+                    size_of::<CSiftInlineKey16>(),
+                )?;
             } else if (*set).wide {
                 let strs = str_in;
                 for i in 0..(*set).nk as usize {
                     if ((nulls >> i) & 1) == 0 {
                         let si = &*strs.add(i);
-                        crate::try_status!(if !si.p.is_null() {
-                            crate::common::status(
-                                crate::leaf::append_text_key(&raw mut (*g).kbuf, si.p, si.len),
-                                err,
-                            )
+                        if !si.p.is_null() {
+                            crate::leaf::append_text_key(&raw mut (*g).kbuf, si.p, si.len)?;
                         } else {
-                            crate::common::status(
-                                sift_r3_sp_hbytes_put(
-                                    (&raw mut (*g).kbuf).cast(),
-                                    key.add(i).cast(),
-                                    size_of::<i64>(),
-                                ),
-                                err,
-                            )
-                        });
+                            sift_r3_sp_hbytes_put(
+                                (&raw mut (*g).kbuf).cast(),
+                                key.add(i).cast(),
+                                size_of::<i64>(),
+                            )?;
+                        }
                     }
                 }
             } else {
                 let x = if (nulls & 1) != 0 { 0i64 } else { *key };
-                crate::try_status!(crate::common::status(
-                    sift_r3_sp_hbytes_put(
-                        (&raw mut (*g).kbuf).cast(),
-                        (&raw const x).cast(),
-                        size_of::<i64>()
-                    ),
-                    err
-                ));
+                sift_r3_sp_hbytes_put(
+                    (&raw mut (*g).kbuf).cast(),
+                    (&raw const x).cast(),
+                    size_of::<i64>(),
+                )?;
             }
-            crate::try_status!(crate::common::status(
-                put_group_key(k, nulls, (*g).kbuf.buf, (*g).kbuf.len as u32),
-                err
-            ));
+            put_group_key(k, nulls, (*g).kbuf.buf, (*g).kbuf.len as u32)?;
         }
-        crate::try_status!(if is_text {
-            crate::distinct::key::bytes(&mut *k, text.cast(), len)
-                .map_or_else(|e| crate::guard::write_error(err, &e), |_| SiftStatus::Ok)
+        if is_text {
+            crate::distinct::key::bytes(&mut *k, text.cast(), len)?;
         } else {
-            crate::distinct::key::integer(&mut *k, value as i64)
-                .map_or_else(|e| crate::guard::write_error(err, &e), |_| SiftStatus::Ok)
-        });
+            crate::distinct::key::integer(&mut *k, value as i64)?;
+        }
         let mut d = ptr::null_mut();
-        crate::try_status!(crate::common::status(
-            sift_rs_group_dist_dist_of(g, set, &mut d),
-            err
-        ));
-        crate::common::status(sift_r3_dist_add_dkey(d.cast(), slot, k), err)
+        sift_rs_group_dist_dist_of(g, set, &mut d)?;
+        sift_r3_dist_add_dkey(d.cast(), slot, k)
     }
 }
 pub unsafe fn sift_r3_dist_finish_add_fn() -> AggDistKeyFn {
