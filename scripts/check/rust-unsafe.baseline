@@ -1,20 +1,21 @@
-# Permanent per-crate unsafe block / unsafe fn ratchet baseline (only lower; never raise).
+# unsafe blocks and unsafe fns per crate and in total: only lower. See rust_ratchet.py.
+TOTAL	47155	31945
 sift-ffi	340	54
 sift-pg-agg-abi	10	19
-sift-pg-agg-exec	3642	3502
-sift-pg-agg-plan	5168	2320
+sift-pg-agg-exec	3640	3502
+sift-pg-agg-plan	5165	2305
 sift-pg-agg-plan-cold	153	127
 sift-pg-base	258	239
 sift-pg-bm25	2785	1956
 sift-pg-col	1383	944
 sift-pg-core	921	962
 sift-pg-f1	6995	4085
-sift-pg-f2-agg	3235	2537
-sift-pg-f2-scope	1264	770
-sift-pg-f2-scope-maint	6905	5103
+sift-pg-f2-agg	3227	2537
+sift-pg-f2-scope	1262	770
+sift-pg-f2-scope-maint	6904	5102
 sift-pg-f2-storage	7714	5552
 sift-pg-f2-storage-maint	695	297
-sift-pg-runtime	2751	1681
+sift-pg-runtime	2748	1677
 sift-pg-sys	23	13
 sift-pg-table	2865	1760
 sift-simd	67	44

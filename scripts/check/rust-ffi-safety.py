@@ -38,6 +38,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from rust_ratchet import selftest as ratchet_selftest, write_rows
 from rust_ffi_safety_lib import (
     CVOID_BASELINE_REL,
     RATCHET_CEILINGS,
@@ -160,6 +161,7 @@ def run_selftest():
     scratch = "/dev/shm" if os.path.isdir("/dev/shm") else None
     with tempfile.TemporaryDirectory(prefix="rust-ffi-safety-selftest-", dir=scratch) as td:
         root = Path(td)
+        ratchet_selftest(root)
         (root / "rust/crates/sift-ffi/src").mkdir(parents=True)
         (root / "rust/crates/sift-core/src").mkdir(parents=True)
         (root / "postgres").mkdir(parents=True)
@@ -620,20 +622,19 @@ def main():
     root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parents[2]
     gates, audit = scan_rust_safety(root)
     if args.update_cvoid_baseline:
-        rows = ["# Permanent per-crate *c_void ratchet baseline (only lower; never raise)."] + [
-            f"{k}\t{v}" for k, v in sorted(audit["c_void_by_crate"].items())
-        ]
-        (root / CVOID_BASELINE_REL).write_text("\n".join(rows) + "\n", encoding="utf-8")
+        err = write_rows(root / CVOID_BASELINE_REL, "*c_void per crate and in total: only lower. See rust_ratchet.py.", [audit["c_void_by_crate"]])
+        if err:
+            print(f"rust-ffi-safety: {err}")
+            return 1
         print(f"Updated {CVOID_BASELINE_REL}: {audit['c_void_total']} total *c_void across {len(audit['c_void_by_crate'])} crates")
         return 0
     if args.update_unsafe_baseline:
-        all_c = sorted(set(audit["unsafe_blocks_by_crate"]) | set(audit["unsafe_fns_by_crate"]))
-        rows = ["# Permanent per-crate unsafe block / unsafe fn ratchet baseline (only lower; never raise)."] + [
-            f"{k}\t{audit['unsafe_blocks_by_crate'].get(k, 0)}\t{audit['unsafe_fns_by_crate'].get(k, 0)}"
-            for k in all_c
-        ]
-        (root / UNSAFE_BASELINE_REL).write_text("\n".join(rows) + "\n", encoding="utf-8")
-        print(f"Updated {UNSAFE_BASELINE_REL}: {audit['unsafe_blocks_total']} unsafe blocks, {audit['unsafe_fns_total']} unsafe fns across {len(all_c)} crates ({len(audit['forbid_unsafe_crates'])} forbid crates)")
+        columns = [audit["unsafe_blocks_by_crate"], audit["unsafe_fns_by_crate"]]
+        err = write_rows(root / UNSAFE_BASELINE_REL, "unsafe blocks and unsafe fns per crate and in total: only lower. See rust_ratchet.py.", columns)
+        if err:
+            print(f"rust-ffi-safety: {err}")
+            return 1
+        print(f"Updated {UNSAFE_BASELINE_REL}: {audit['unsafe_blocks_total']} unsafe blocks, {audit['unsafe_fns_total']} unsafe fns across {len(set(columns[0]) | set(columns[1]))} crates ({len(audit['forbid_unsafe_crates'])} forbid crates)")
         return 0
     ratchet_errs, elapsed = check_ratchets(root, audit), time.monotonic() - t0
     if args.json:

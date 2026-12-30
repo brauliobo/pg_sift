@@ -2,6 +2,8 @@
 
 import re
 
+from rust_ratchet import growth, read_rows
+
 UNSAFE_BASELINE_REL = "scripts/check/rust-unsafe.baseline"
 FORBID_UNSAFE_FLOOR = 42
 
@@ -337,26 +339,6 @@ def check_unsafe_baseline(root, unsafe_blocks, unsafe_fns, forbid_crates, gates)
     baseline_path = root / UNSAFE_BASELINE_REL
     if not baseline_path.is_file():
         return
-    base_blk, base_fn = {}, {}
-    for line in baseline_path.read_text(encoding="utf-8").splitlines():
-        s = line.strip()
-        if not s or s.startswith("#"):
-            continue
-        parts = s.split()
-        if len(parts) == 3:
-            base_blk[parts[0]] = int(parts[1])
-            base_fn[parts[0]] = int(parts[2])
-    all_crates = sorted(set(unsafe_blocks) | set(unsafe_fns) | set(base_blk) | set(base_fn))
-    for c in all_crates:
-        nb, nf = unsafe_blocks.get(c, 0), unsafe_fns.get(c, 0)
-        lb, lf = base_blk.get(c, 0), base_fn.get(c, 0)
-        if nb > lb:
-            gates["unsafe_ratchet"].append({
-                "file": f"rust/crates/{c}/src", "line": 1,
-                "detail": f"unsafe {{}} blocks grew from {lb} to {nb} (ratchet {UNSAFE_BASELINE_REL})",
-            })
-        if nf > lf:
-            gates["unsafe_ratchet"].append({
-                "file": f"rust/crates/{c}/src", "line": 1,
-                "detail": f"unsafe fn count grew from {lf} to {nf} (ratchet {UNSAFE_BASELINE_REL})",
-            })
+    rows = read_rows(baseline_path)
+    gates["unsafe_ratchet"] += growth("unsafe {} blocks", unsafe_blocks, rows, 0, UNSAFE_BASELINE_REL)
+    gates["unsafe_ratchet"] += growth("unsafe fn count", unsafe_fns, rows, 1, UNSAFE_BASELINE_REL)

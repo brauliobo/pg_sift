@@ -15,6 +15,8 @@ from rust_ffi_safety_ub import (
     scan_rs_extra_ub,
 )
 
+from rust_ratchet import growth, read_rows
+
 C_COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 C_STR_RE = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
 RS_TOKEN_RE = re.compile(
@@ -835,22 +837,7 @@ def scan_rust_safety(root):
     audit["c_void_by_crate"] = dict(sorted((k, v) for k, v in cvoid_counts.items() if v > 0))
     audit["c_void_total"] = sum(cvoid_counts.values())
     if baseline_path.is_file():
-        baseline = {}
-        for line in baseline_path.read_text(encoding="utf-8").splitlines():
-            s = line.strip()
-            if not s or s.startswith("#"):
-                continue
-            parts_b = s.split()
-            if len(parts_b) == 2:
-                baseline[parts_b[0]] = int(parts_b[1])
-        for crate_name, cnt in sorted(cvoid_counts.items()):
-            limit = baseline.get(crate_name, 0)
-            if cnt > limit:
-                gates["c_void_ratchet"].append({
-                    "file": f"rust/crates/{crate_name}/src",
-                    "line": 1,
-                    "detail": f"*c_void count grew from {limit} to {cnt} (ratchet baseline {CVOID_BASELINE_REL})",
-                })
+        gates["c_void_ratchet"] += growth("*c_void count", cvoid_counts, read_rows(baseline_path), 0, CVOID_BASELINE_REL)
 
     audit["unsafe_blocks_by_crate"] = dict(sorted(unsafe_blocks.items()))
     audit["unsafe_fns_by_crate"] = dict(sorted(unsafe_fns.items()))
