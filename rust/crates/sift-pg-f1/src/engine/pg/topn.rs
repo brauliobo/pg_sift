@@ -1,7 +1,6 @@
 use crate::abi::pg_req::{ParallelJson, ParallelPlanner, RootPage};
 use crate::amscan::key_to_tid_d;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
-use crate::engine::gorder::GWalkWinnersOut;
 use crate::engine::gorder_exec::{sift_rs_f1_gwalk_exec, sift_rs_f1_order_scan_rows};
 use crate::engine::pg::gorder::{
     BT_EQUAL, GORD_SCAN_MIN, GORD_SCAN_MULT, SIFT_CORDER_MAX_ROWS, SIFT_TOURN_MAX_KEYS,
@@ -300,7 +299,8 @@ unsafe extern "C" fn topn_fetch_tramp(
                 }
                 s.fetched += 1;
                 for i in 0..n {
-                    let mut rg = pg_leaf!(RootPage; i32s_0: 10, p0: s.slot, i32s_2: i32::from(att_sl[i]));
+                    let mut rg =
+                        pg_leaf!(RootPage; i32s_0: 10, p0: s.slot, i32s_2: i32::from(att_sl[i]));
                     rg.try_call()?;
                     val_sl[i] = rg.u64s_0;
                     nul_sl[i] = rg.b0;
@@ -361,25 +361,15 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             let index = index_open(spec.indexoid, ACCESS_SHARE_LOCK)?;
             let im = rel_meta_info(index)?;
             let heap = table_open(im.indrelid, ACCESS_SHARE_LOCK)?;
-            let (mut w_out, mut answered) = (GWalkWinnersOut::default(), false);
-            let gw_res = sift_rs_f1_gwalk_exec(
-                cx,
-                ptr::from_ref(&sh).cast(),
-                heap,
-                index,
-                snap.cast(),
-                ptr::null_mut(),
-                &mut w_out,
-                &mut answered,
-            );
-            if gw_res.is_err() || !answered {
+            let gw_res = sift_rs_f1_gwalk_exec(cx, &sh, heap, index, snap.cast(), None);
+            let Ok((true, w_out)) = gw_res else {
                 let _ = table_close(heap, NO_LOCK);
                 let _ = index_close(index, NO_LOCK);
                 mcxt_delete(cx);
                 gw_res?;
                 ok = false;
                 return Ok(());
-            }
+            };
             gord_answered(true);
             let mut s = Box::new(TopNSrc {
                 cx,
@@ -388,17 +378,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
                 nkeys: spec.nkeys as usize,
                 typid: [0; SIFT_TOURN_MAX_KEYS],
                 att: [0; SIFT_TOURN_MAX_KEYS],
-                w: SiftF1GWinnersC {
-                    nkeys: sh.nkeys,
-                    n: w_out.n,
-                    room: w_out.room,
-                    skipped: w_out.skipped,
-                    val: w_out.val,
-                    nul: w_out.nul,
-                    tid: w_out.tid,
-                    examined: w_out.examined,
-                    fetched: w_out.fetched,
-                },
+                w: w_out,
                 fetched: w_out.fetched,
                 fetch: ptr::null_mut(),
                 slot: ptr::null_mut(),

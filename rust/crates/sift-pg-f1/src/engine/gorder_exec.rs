@@ -1,40 +1,30 @@
 use crate::col::pg_prim::sift_cpg_mcxt_current;
-use crate::engine::gorder::{GWalkRunSpec, GWalkWinnersOut, sift_rs_f1_gwalk_run};
+use crate::engine::gorder::sift_rs_f1_gwalk_run;
+use crate::engine::pg::gorder::{SiftF1GOrdKeepC, SiftF1GWalkShapeC, SiftF1GWinnersC};
 use crate::engine::pg::gorder_op;
 use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_host::SiftError;
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_f1_gwalk_exec(
+pub(crate) unsafe fn sift_rs_f1_gwalk_exec(
     cx: *mut HostMemCtx,
-    sh: *const c_void,
+    sh: &SiftF1GWalkShapeC,
     heap: *mut HostRel,
     index: *mut HostRel,
     snap: *mut HostSnap,
-    keep: *mut c_void,
-    w_out: *mut GWalkWinnersOut,
-    out_ok: &mut bool,
-) -> Result<(), SiftError> {
+    keep: Option<&mut SiftF1GOrdKeepC>,
+) -> Result<(bool, SiftF1GWinnersC), SiftError> {
     unsafe {
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let res = (|| -> Result<bool, SiftError> {
-            let mut spec = GWalkRunSpec::default();
-            let Some((host, cbs, reader)) =
-                gorder_op::begin_walk(sh, heap, index, snap, keep, &mut spec)?
-            else {
-                return Ok(false);
-            };
-            let mut answered = false;
-            let run_r = sift_rs_f1_gwalk_run(&spec, host, cbs, w_out, &mut answered);
-            gorder_op::end_walk(host, reader, keep.is_null());
-            run_r?;
-            Ok(answered)
-        })();
-        drop(_old_mcxt);
-        *out_ok = res?;
-        Ok(())
+        let close_reader = keep.is_none();
+        let Some((mut host, spec, reader)) = gorder_op::begin_walk(sh, heap, index, snap, keep)?
+        else {
+            return Ok((false, SiftF1GWinnersC::default()));
+        };
+        let result = sift_rs_f1_gwalk_run(&spec, &mut host);
+        gorder_op::end_walk(&host, reader, close_reader);
+        result
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -60,12 +50,11 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
         let simple = totals.is_null() && star.is_null() && next_chunk.is_null();
         if gorder_op::can_use_gorder(spec, index, keys, nkeys, simple) {
             let cx = create_context(caller, c"sift f1 gorder", false)?;
-            let mut w = GWalkWinnersOut::default();
             let r = (|| -> Result<(), SiftError> {
-                let (sh_p, keep_p) = gorder_op::prepare_rows(cx, spec, index, keys, keep, nkeys)?;
-
-                sift_rs_f1_gwalk_exec(cx, sh_p, heap, index, snap, keep_p, &mut w, &mut answered)?;
-                gorder_op::release_rows(rows, stats, &w, spec, answered)
+                let (sh, keep) = gorder_op::prepare_rows(cx, spec, index, keys, keep, nkeys)?;
+                let (ok, w) = sift_rs_f1_gwalk_exec(cx, &sh, heap, index, snap, keep.as_mut())?;
+                answered = ok;
+                gorder_op::release_rows(rows, stats, &w, answered)
             })();
             let dr = host_mcxt_delete(cx);
             r.and(dr)?;
