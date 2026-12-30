@@ -27,8 +27,6 @@ pub mod nodes;
 #[cfg(feature = "host-pg")]
 pub mod owned;
 #[cfg(feature = "host-pg")]
-pub mod rel;
-#[cfg(feature = "host-pg")]
 pub mod scope;
 #[cfg(feature = "host-pg")]
 pub mod scratch;
@@ -46,8 +44,7 @@ pub use error::{check_interrupts, err_from_buf, pg_try};
 #[cfg(feature = "host-pg")]
 pub use gateway::{
     palloc_aligned_checked, palloc_aligned_in_checked, palloc_checked, palloc_in_checked, palloc0_checked,
-    palloc0_in_checked, pstrdup_bytes_in_checked, pstrdup_checked, pstrdup_in_checked, relation_open_try,
-    repalloc_checked,
+    palloc0_in_checked, pstrdup_bytes_in_checked, pstrdup_checked, pstrdup_in_checked, repalloc_checked,
 };
 #[cfg(feature = "host-pg")]
 pub use list::{PgListIter, PgListOidIter, list_iter, list_len, list_nth, list_nth_int, list_nth_oid, list_oids};
@@ -58,8 +55,6 @@ pub use mem::{alloc_typed, alloc_typed_in, grow_typed};
 pub use mem::{checked_array_bytes, checked_grow_cap, zero_grown_tail};
 #[cfg(feature = "host-pg")]
 pub use owned::PgOwned;
-#[cfg(feature = "host-pg")]
-pub use rel::{PgRel, PgRelInfo, PgRelKind, rel_info};
 #[cfg(feature = "host-pg")]
 pub use scratch::{PgBox, PgSlice};
 #[cfg(feature = "host-pg")]

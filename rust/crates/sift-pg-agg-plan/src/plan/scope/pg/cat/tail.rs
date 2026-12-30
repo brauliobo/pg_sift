@@ -288,9 +288,12 @@ pub fn target_list_add(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), Sift
     Ok(())
 }
 pub fn relation_info(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
-    let info = unsafe { sift_pg_base::pg::rel::rel_info(a.cast()) }
-        .ok_or_else(|| SiftError::invariant("missing scope relation"))?;
-    Ok([u64::from(info.oid), 0, 0, 0])
+    if a.is_null() {
+        return Err(SiftError::invariant("missing scope relation"));
+    }
+    // SAFETY: `a` is an open PostgreSQL `Relation`.
+    let oid = unsafe { sift_pg_sys::pg_relation_id(a.cast()) };
+    Ok([u64::from(oid), 0, 0, 0])
 }
 pub fn plan_cost_op(
     a: *mut sift_abi::PgNode,

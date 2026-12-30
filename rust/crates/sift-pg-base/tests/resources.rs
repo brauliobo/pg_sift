@@ -1,7 +1,7 @@
 #![cfg(all(feature = "host-pg", feature = "testing"))]
 
-use core::{cell::Cell, ffi::c_void, ptr};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use core::{cell::Cell, ffi::c_void};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::pg;
 
 thread_local! {
@@ -24,22 +24,7 @@ unsafe extern "C" fn sift_pg_try_call(
     SiftStatus::Ok
 }
 
-use pg::{
-    BufferLock,
-    scope::{Backend, BufferPin},
-};
-use sift_abi::{
-    HostRel, HostSnap,
-    handles::{ErrorContextCallback, ResourceOwnerData},
-};
-
-#[unsafe(no_mangle)]
-static mut CurrentResourceOwner: *mut ResourceOwnerData = ptr::null_mut();
-#[unsafe(no_mangle)]
-static mut CurrentMemoryContext: *mut HostMemCtx = ptr::null_mut();
-#[unsafe(no_mangle)]
-static mut error_context_stack: *mut ErrorContextCallback = ptr::null_mut();
-
+use pg::{BufferLock, scope::BufferPin};
 thread_local! {
     static EVENTS: std::cell::RefCell<Vec<i32>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -49,93 +34,12 @@ fn event(id: i32) {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn relation_open(_: u32, mode: i32) -> *mut HostRel {
-    event(10 + mode);
-    ptr::dangling_mut()
-}
-#[unsafe(no_mangle)]
-extern "C" fn relation_close(_: *mut HostRel, mode: i32) {
-    event(-10 - mode);
-}
-#[unsafe(no_mangle)]
-extern "C" fn table_close(_: *mut HostRel, _: i32) {
-    event(100);
-}
-#[unsafe(no_mangle)]
-extern "C" fn index_close(_: *mut HostRel, _: i32) {
-    event(101);
-}
-#[unsafe(no_mangle)]
-extern "C" fn GetTransactionSnapshot() -> *mut HostSnap {
-    ptr::dangling_mut()
-}
-#[unsafe(no_mangle)]
-extern "C" fn RegisterSnapshot(snap: *mut HostSnap) -> *mut HostSnap {
-    event(20);
-    snap
-}
-#[unsafe(no_mangle)]
-extern "C" fn UnregisterSnapshot(_: *mut HostSnap) {
-    event(-20);
-}
-#[unsafe(no_mangle)]
-extern "C" fn PushActiveSnapshot(_: *mut HostSnap) {
-    event(30);
-}
-#[unsafe(no_mangle)]
-extern "C" fn PopActiveSnapshot() {
-    event(-30);
-}
-#[unsafe(no_mangle)]
 extern "C" fn sift_pg_lock_buffer(_: i32, mode: i32) {
     event(mode);
 }
 #[unsafe(no_mangle)]
 extern "C" fn ReleaseBuffer(id: i32) {
     event(-id);
-}
-
-#[test]
-fn scopes_balance_acquisitions_and_restore_globals() {
-    // SAFETY: only this test accesses the isolated backend globals and stub resources.
-    unsafe {
-        let api = pg::scope::SnapshotApi::new(
-            GetTransactionSnapshot,
-            RegisterSnapshot,
-            PushActiveSnapshot,
-            PopActiveSnapshot,
-        );
-        Backend::run(|backend| {
-            CurrentResourceOwner = ptr::dangling_mut();
-            CurrentMemoryContext = ptr::dangling_mut();
-            error_context_stack = ptr::dangling_mut();
-            backend
-                .with_relation(42, |rel| {
-                    assert!(!rel.as_ptr().is_null());
-                    backend
-                        .with_snapshot(&api, |snap| {
-                            snap.with_active(|| {
-                                snap.with_active(|| {
-                                    FAIL.set(true);
-                                    assert!(snap.with_active(|| ()).is_err());
-                                })
-                                .unwrap();
-                            })
-                            .unwrap();
-                        })
-                        .unwrap();
-                })
-                .unwrap();
-            FAIL.set(true);
-            assert!(backend.with_relation(42, |_| ()).is_err());
-            FAIL.set(true);
-            assert!(backend.with_snapshot(&api, |_| ()).is_err());
-        });
-        assert!(CurrentResourceOwner.is_null());
-        assert!(CurrentMemoryContext.is_null());
-        assert!(error_context_stack.is_null());
-    }
-    assert_eq!(EVENTS.take(), [11, 20, 30, 30, -30, -30, -20, -11]);
 }
 
 #[test]
