@@ -4,10 +4,16 @@ use crate::abi::vec::{
     SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128,
 };
 use crate::c::sift_host_limit_get;
+use crate::consts::{
+    SIFT_VK_ACT_LOAD_COL, SIFT_VK_ACT_MASK_AND, SIFT_VK_ACT_WORDS, SIFT_VK_AK_COUNT_STAR,
+    SIFT_VK_AK_MAX, SIFT_VK_AK_MAX_F, SIFT_VK_AK_MIN, SIFT_VK_AK_MIN_F, SIFT_VK_AK_SUM_F,
+    SIFT_VK_GRANULE_ROWS, SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS, SIFT_VK_NONE8,
+    SIFT_VK_T_F64, SIFT_VK_T_I64, SVF_EPOCH,
+};
 use crate::vexpr::types::{
     CSiftVecOp, CSiftVexprProg, SIFT_VEXPR_MAX_MASKS, VEXPR_EXTRACT, VEXPR_FLAG_CONST_B,
     VEXPR_FLAG_DISTINCT, VEXPR_LOAD_COL, VEXPR_LOAD_CONST, VEXPR_MASK_CONST, VEXPR_MASK_IN,
-    VEXPR_MOD, VEXPR_SKIP_IF_EMPTY,
+    VEXPR_SKIP_IF_EMPTY,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -21,22 +27,13 @@ use sift_abi::pg::{
     BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
     VARCHAROID,
 };
-const MAX_OPS: usize = 64;
-const MAX_REGS: u32 = 16;
-const MAX_SLOTS: u32 = 32;
-const POOL_WORDS: usize = 16_384;
-use crate::consts::{
-    SIFT_VK_ACT_LOAD_COL, SIFT_VK_ACT_MASK_AND, SIFT_VK_ACT_WORDS, SIFT_VK_AK_COUNT_STAR,
-    SIFT_VK_AK_MAX, SIFT_VK_AK_MAX_F, SIFT_VK_AK_MIN, SIFT_VK_AK_MIN_F, SIFT_VK_AK_SUM_F,
-    SIFT_VK_GRANULE_ROWS, SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS, SIFT_VK_NONE8,
-    SIFT_VK_T_F64, SIFT_VK_T_I32, SIFT_VK_T_I64, SVF_EPOCH,
+use sift_gpu::emit_ops::{
+    EMIT_OPERANDS as OPERANDS, EmitRename as Rename, GPU_EMIT_MAX_OPS as MAX_OPS,
+    GPU_EMIT_MAX_REGS as MAX_REGS, GPU_EMIT_MAX_SLOTS as MAX_SLOTS,
+    GPU_EMIT_POOL_WORDS as POOL_WORDS, SIFT_VK_ACT_ACT_AND, SIFT_VK_ACT_IN_SET,
+    SIFT_VK_ACT_MASK_NOT, SIFT_VK_AK_COUNT, SIFT_VK_AK_SUM_I, encode_vk_op, rename_field,
+    svec_type_to_vk,
 };
-const SIFT_VK_ACT_MASK_NOT: u32 = 14;
-const SIFT_VK_ACT_ACT_AND: u32 = 21;
-const SIFT_VK_ACT_IN_SET: u32 = 40;
-const SIFT_VK_T_NUM: u32 = 2;
-const SIFT_VK_AK_COUNT: u8 = 1;
-const SIFT_VK_AK_SUM_I: u8 = 2;
 use sift_pg_base::abi::consts::SIFT_CHINT_AUTO;
 /// C-ABI mirror of `SiftGpuEmit` (`src/agg/ext.h`, size 67776).
 #[repr(C)]
@@ -147,21 +144,26 @@ fn raw_op(
     aux: i32,
     imm: i64,
 ) -> Option<usize> {
-    if (b.nops as usize) >= MAX_OPS {
+    let idx = encode_vk_op(
+        &mut b.ops,
+        &mut b.nops,
+        op,
+        ty,
+        tt,
+        fl,
+        dst,
+        a,
+        bb,
+        c,
+        act,
+        scale,
+        aux,
+        imm,
+    );
+    if idx.is_none() {
         fail(b, c"the program has more operations than the device runs");
-        return None;
     }
-    let idx = (b.nops as usize) * SIFT_VK_ACT_WORDS;
-    b.nops += 1;
-    b.ops[idx] = op | (ty << 8) | (tt << 16) | (fl << 24);
-    b.ops[idx + 1] = dst | (a << 8) | (bb << 16) | (c << 24);
-    b.ops[idx + 2] = act | (((scale as u32) & 0xFFFF) << 8);
-    b.ops[idx + 3] = aux as u32;
-    b.ops[idx + 4] = imm as u64 as u32;
-    b.ops[idx + 5] = ((imm as u64) >> 32) as u32;
-    b.ops[idx + 6] = 0;
-    b.ops[idx + 7] = 0;
-    Some(idx)
+    idx
 }
 fn col_reg(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, slot: i32) -> u32 {
     if slot < 0 || slot >= q.ncols {
@@ -199,51 +201,14 @@ fn col_reg(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, slot: i32) -> u32 {
     b.col_reg[su] as u32
 }
 fn type_of(b: &mut CSiftGpuEmit, t: u32) -> u32 {
-    match t {
-        SVEC_BOOL | SVEC_I32 => SIFT_VK_T_I32,
-        SVEC_I64 => SIFT_VK_T_I64,
-        SVEC_NUM64 => SIFT_VK_T_NUM,
-        SVEC_F64 => SIFT_VK_T_F64,
-        _ => {
-            fail(
-                b,
-                c"an expression of a type the device does not compute (a numeric of more than 18 digits, a string)",
-            );
-            SIFT_VK_T_I64
-        }
-    }
-}
-const OPERANDS: [&[u8; 4]; VEXPR_MOD as usize] = [
-    b"RC--", b"R---", b"R---", b"RR--", b"RRR-", b"RRR-", b"RRR-", b"RRR-", b"RR--", b"RR--",
-    b"SRR-", b"SR--", b"SSS-", b"SSS-", b"SS--", b"SC--", b"S---", b"R---", b"RR--", b"RR-S",
-    b"SA--", b"SAS-", b"SAS-", b"SAS-", b"SAR-", b"A---", b"RR--", b"RR--", b"RR--", b"SS-S",
-    b"S---", b"SS--", b"SAS-",
-];
-#[derive(Copy, Clone)]
-struct Rename {
-    roff: u32,
-    soff: u32,
-    act: u32,
-}
-#[inline]
-const fn rename_field(kind: u8, v: u32, m: &Rename) -> u32 {
-    match kind {
-        b'R' => m.roff + v,
-        b'S' => {
-            if v == 0 {
-                0
-            } else {
-                m.soff + v
-            }
-        }
-        b'A' => {
-            if v == 0 {
-                m.act
-            } else {
-                m.soff + v
-            }
-        }
-        _ => v,
+    if let Some(vk) = svec_type_to_vk(t, SVEC_BOOL, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_F64) {
+        vk
+    } else {
+        fail(
+            b,
+            c"an expression of a type the device does not compute (a numeric of more than 18 digits, a string)",
+        );
+        SIFT_VK_T_I64
     }
 }
 fn emit_op(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, o: &CSiftVecOp, m: &Rename) {

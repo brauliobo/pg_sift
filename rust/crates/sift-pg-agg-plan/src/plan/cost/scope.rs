@@ -1,7 +1,8 @@
 use core::ffi::c_char;
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_cost::{PartitionLeafPrice, price_partitioned_scan};
-use sift_plan_ir::{PgCostParams, RefusalSlug, ScopeReadiness, pg_oid};
+use sift_plan_ir::refusal_tracker::{compute_arm_why, slug_to_c_enum};
+use sift_plan_ir::{PgCostParams, ScopeReadiness, pg_oid};
 use sift_scope_plan::readiness_refusal;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -193,22 +194,9 @@ pub fn sift_rs_refusal_arm_why(
         raw_why,
     }: SiftRsRefusalArmWhyArgs,
 ) -> u32 {
-    if used {
-        return 0;
-    }
-    let refused_larger = why_rows > scan_rows;
-    if scan.is_infinite() || placed || refused_larger {
-        return if raw_why != 0 {
-            raw_why
-        } else {
-            slug_to_c_enum(RefusalSlug::Other)
-        };
-    }
-    if spill > 0.0 && normal >= 0.0 && (scan - spill) <= normal {
-        slug_to_c_enum(RefusalSlug::GroupMemory)
-    } else {
-        slug_to_c_enum(RefusalSlug::Cost)
-    }
+    compute_arm_why(
+        used, scan, normal, spill, placed, why_rows, scan_rows, raw_why,
+    )
 }
 fn leaf_price(l: &SiftRsPartLeafPrice) -> PartitionLeafPrice {
     PartitionLeafPrice {
@@ -220,10 +208,4 @@ fn leaf_price(l: &SiftRsPartLeafPrice) -> PartitionLeafPrice {
         rows: l.rows,
         tuples: l.tuples,
     }
-}
-fn slug_to_c_enum(slug: RefusalSlug) -> u32 {
-    RefusalSlug::ALL
-        .iter()
-        .position(|&s| s == slug)
-        .map_or(0, |i| (i + 1) as u32)
 }

@@ -31,6 +31,7 @@
 
 pub mod build_scope_alg;
 pub mod cfg_plan;
+pub mod chunk_part_plan;
 pub mod chunk_planes;
 pub mod chunk_wire;
 pub mod ctree_flip_exec;

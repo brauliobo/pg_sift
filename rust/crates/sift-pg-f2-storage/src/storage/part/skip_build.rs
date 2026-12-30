@@ -4,81 +4,27 @@ use crate::f2::storage::abi::base::{
     sift_f2d_aux_skip_caps, sift_f2d_dict_code, sift_f2d_limit_skip_off_max,
     sift_f2d_part_buf_append_try,
 };
+use crate::f2::storage::abi::granule::maxalign64;
 use crate::f2::storage::abi::structs::CSiftRows;
 use core::ffi::{c_char, c_int, c_void};
+use sift_f2_part::skip_streams::{
+    IntGranuleSkip, SKIP_HASH_TAB_N as TAB_N, SKIP_TRI_CANCEL_BYTES as TRI_CANCEL_BYTES,
+    SKIP_TRI_TAB_N as TRI_TAB_N, SkipBuilderCore as Builder, SkipCandidate as Candidate,
+    SkipStream as Stream, build_int_granule_skip, encode_dict_bitset_payload,
+    encode_exact_hash_payload,
+};
 use sift_granule::skip::{
     SKIP_DECL_BLOOM, SKIP_DECL_TRIGRAM, SKIP_DESC_EXPLICIT, SKIP_DICT_MAX, SKIP_EXACT_HASHES,
-    SKIP_EXACT_MAX, SKIP_FILTER_MIN_ROWS, SKIP_GRAN_EMPTY, SKIP_GRAN_NONE, SKIP_GRAN_PRESENT,
-    SKIP_MAGIC, SKIP_NKINDS, SKIP_SATURATED_PCT, SKIP_SPAN, SKIP_TRIGRAM_MAX_BLOCKS,
-    SKIP_TRIGRAM_SATURATE, SKIP_VERSION, SkipColDesc, SkipIndexHeader, SkipIntBitset64, SkipKind,
-    skip_hash_bytes, skip_hash_i64, skip_hash_trigram, skip_trigram,
+    SKIP_EXACT_MAX, SKIP_FILTER_MIN_ROWS, SKIP_GRAN_EMPTY, SKIP_GRAN_PRESENT, SKIP_MAGIC,
+    SKIP_NKINDS, SKIP_TRIGRAM_MAX_BLOCKS, SKIP_TRIGRAM_SATURATE, SKIP_VERSION, SkipColDesc,
+    SkipIndexHeader, SkipKind, skip_hash_bytes, skip_hash_i64, skip_hash_trigram, skip_trigram,
 };
 use sift_sketches::sbbf::nblocks as sbbf_nblocks;
 use sift_sketches::{SBBF_BPK, SBBF_BPK_LEAN, Sbbf};
-const TAB_N: usize = 16384;
-const TRI_TAB_N: usize = 32768;
-const TRI_CANCEL_BYTES: usize = 65536;
-use crate::f2::storage::abi::granule::maxalign64;
 pub(crate) unsafe fn needs_dict_bitset(decl: *const u8, col: usize, nd: u32) -> bool {
     nd as usize <= SKIP_DICT_MAX
         && !decl.is_null()
         && unsafe { *decl.add(col) & SKIP_DECL_BLOOM != 0 }
-}
-struct Stream {
-    col: u16,
-    kind: u8,
-    is_explicit: bool,
-    param: u16,
-    data: Vec<u8>,
-    plen: Vec<u32>,
-    flags: Vec<u8>,
-}
-impl Stream {
-    fn new(ng: usize, col: u16, kind: u8, param: u16) -> Self {
-        Self {
-            col,
-            kind,
-            is_explicit: false,
-            param,
-            data: Vec::new(),
-            plen: vec![0u32; ng],
-            flags: vec![SKIP_GRAN_NONE; ng],
-        }
-    }
-    fn put(&mut self, g: usize, payload: &[u8]) {
-        self.flags[g] = SKIP_GRAN_PRESENT;
-        self.plen[g] = payload.len() as u32;
-        self.data.extend_from_slice(payload);
-    }
-}
-struct Builder {
-    ng: usize,
-    streams: Vec<Stream>,
-    bytes: u64,
-    explicit_bytes: u64,
-    tab: Vec<u64>,
-    tris: Vec<u32>,
-    tri_tab: Vec<u32>,
-    sidx: Vec<i32>,
-}
-impl Builder {
-    fn stream_of(&mut self, col: usize, kind: SkipKind, param: u16) -> usize {
-        let slot = col * (SKIP_NKINDS + 1) + (kind as usize);
-        if self.sidx[slot] < 0 {
-            let idx = self.streams.len();
-            self.streams
-                .push(Stream::new(self.ng, col as u16, kind as u8, param));
-            self.sidx[slot] = idx as i32;
-        }
-        self.sidx[slot] as usize
-    }
-}
-struct Candidate {
-    col: usize,
-    kind: SkipKind,
-    want: Vec<bool>,
-    weight: u32,
-    is_explicit: bool,
 }
 #[inline]
 fn col_eligible(c: &CColIn) -> bool {
@@ -147,99 +93,37 @@ fn colin_slice(c: &CColIn, from: usize) -> CColIn {
     }
 }
 fn distinct_hashes(b: &mut Builder, c: &CColIn, n: usize, cap: usize) -> usize {
-    b.tab.fill(0);
-    let mut nd = 0usize;
-    for r in 0..n {
+    b.distinct_hashes_with(n, cap, |r| {
         if is_null(c, r) {
-            continue;
+            None
+        } else {
+            Some(unsafe { row_hash(c, r) })
         }
-        let h = unsafe { row_hash(c, r) };
-        let mut at = ((h >> 40) as usize) & (TAB_N - 1);
-        while b.tab[at] != 0 && b.tab[at] != h {
-            at = (at + 1) & (TAB_N - 1);
-        }
-        if b.tab[at] == 0 {
-            b.tab[at] = h;
-            nd += 1;
-            if nd > cap {
-                return nd;
-            }
-        }
-    }
-    nd
+    })
 }
 fn table_sorted(b: &Builder, out: &mut [u64]) -> usize {
-    let mut m = 0usize;
-    for &v in &b.tab {
-        if v != 0 {
-            out[m] = v;
-            m += 1;
-        }
-    }
-    out[..m].sort_unstable();
-    m
+    b.table_sorted(out)
 }
 fn int_granule(b: &mut Builder, col: usize, g: usize, c: &CColIn, n: usize) -> (bool, bool) {
-    unsafe {
-        let mut min = i64::MAX;
-        let mut max = i64::MIN;
-        let mut nn = 0usize;
-        for r in 0..n {
-            if !is_null(c, r) {
-                let v = *c.i.add(r);
-                min = min.min(v);
-                max = max.max(v);
-                nn += 1;
-            }
+    match build_int_granule_skip(n, |r| {
+        if is_null(c, r) {
+            None
+        } else {
+            Some(unsafe { *c.i.add(r) })
         }
-        if nn == 0 {
-            return (false, true);
-        }
-        if (max as u64).wrapping_sub(min as u64) < SKIP_SPAN {
-            let mut bs = SkipIntBitset64 { base: min, bits: 0 };
-            for r in 0..n {
-                if !is_null(c, r) {
-                    let v = *c.i.add(r);
-                    bs.bits |= 1u64 << ((v as u64).wrapping_sub(min as u64));
-                }
-            }
-            let mut pay = [0u8; 16];
-            pay[0..8].copy_from_slice(&bs.base.to_le_bytes());
-            pay[8..16].copy_from_slice(&bs.bits.to_le_bytes());
+    }) {
+        IntGranuleSkip::AllNull => (false, true),
+        IntGranuleSkip::Bitset64(pay) => {
             let si = b.stream_of(col, SkipKind::IntBitset64, 0);
             b.streams[si].put(g, &pay);
-            return (false, false);
+            (false, false)
         }
-        let mut vals = [0i64; SKIP_EXACT_MAX + 1];
-        let (mut nd, mut few) = (0usize, true);
-        for r in 0..n {
-            if !few {
-                break;
-            }
-            if is_null(c, r) {
-                continue;
-            }
-            let v = *c.i.add(r);
-            if !vals[..nd].contains(&v) {
-                few = nd < SKIP_EXACT_MAX;
-                if few {
-                    vals[nd] = v;
-                    nd += 1;
-                }
-            }
-        }
-        if few {
-            vals[..nd].sort_unstable();
-            let mut pay = Vec::with_capacity(8 + nd * 8);
-            pay.extend_from_slice(&(nd as u32).to_le_bytes());
-            pay.extend_from_slice(&[0u8; 4]);
-            for &v in &vals[..nd] {
-                pay.extend_from_slice(&v.to_le_bytes());
-            }
+        IntGranuleSkip::ExactSet(pay) => {
             let si = b.stream_of(col, SkipKind::ExactSet, 0);
             b.streams[si].put(g, &pay);
+            (false, false)
         }
-        (!few, false)
+        IntGranuleSkip::NeedsBloom => (true, false),
     }
 }
 unsafe fn str_granule(
@@ -263,26 +147,19 @@ unsafe fn str_granule(
         if !dict.is_null() {
             let dn = (*dict).n as usize;
             if dn <= SKIP_DICT_MAX && b.ng > 1 {
-                let nwords = dn.div_ceil(64);
-                let mut bits = [0u64; SKIP_DICT_MAX / 64];
-                for r in 0..n {
+                let (nwords, pay) = encode_dict_bitset_payload(dn, n, |r| {
                     if is_null(c, r) {
-                        continue;
+                        return None;
                     }
-                    let code = if !c.dcode.is_null() {
+                    Some(if !c.dcode.is_null() {
                         *c.dcode.add(r) as usize
                     } else {
                         let s = str_at(c, r);
                         sift_f2d_dict_code(dict, s.as_ptr().cast::<c_char>(), s.len() as u32)
                             as usize
-                    };
-                    bits[code >> 6] |= 1u64 << (code & 63);
-                }
-                let mut pay = Vec::with_capacity(nwords * 8);
-                for &w in &bits[..nwords] {
-                    pay.extend_from_slice(&w.to_le_bytes());
-                }
-                let si = b.stream_of(col, SkipKind::DictBitset, nwords as u16);
+                    })
+                });
+                let si = b.stream_of(col, SkipKind::DictBitset, nwords);
                 b.streams[si].put(g, &pay);
                 return (false, false);
             }
@@ -293,28 +170,14 @@ unsafe fn str_granule(
         }
         let mut h = [0u64; SKIP_EXACT_MAX];
         let m = table_sorted(b, &mut h);
-        let mut pay = Vec::with_capacity(8 + m * 8);
-        pay.extend_from_slice(&(m as u32).to_le_bytes());
-        pay.extend_from_slice(&[0u8; 4]);
-        for &hv in &h[..m] {
-            pay.extend_from_slice(&hv.to_le_bytes());
-        }
+        let pay = encode_exact_hash_payload(&h[..m]);
         let si = b.stream_of(col, SkipKind::ExactSet, SKIP_EXACT_HASHES);
         b.streams[si].put(g, &pay);
         (false, false)
     }
 }
 fn put_unsaturated(s: &mut Stream, g: usize, blocks: &[u8]) {
-    let mut set = 0u64;
-    for chunk in blocks.chunks_exact(8) {
-        let w = u64::from_le_bytes([
-            chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-        ]);
-        set += u64::from(w.count_ones());
-    }
-    if set * 100 < (blocks.len() as u64) * 8 * SKIP_SATURATED_PCT {
-        s.put(g, blocks);
-    }
+    s.put_unsaturated(g, blocks);
 }
 fn bloom_granule(
     b: &mut Builder,

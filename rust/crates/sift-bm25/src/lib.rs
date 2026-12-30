@@ -5,6 +5,7 @@ pub mod analyze;
 pub mod bitmap;
 pub mod build_plan;
 pub mod dict;
+pub mod dispatch_stats;
 pub mod doc_sort;
 pub mod estimate_cache;
 pub mod facet_buf;
@@ -32,6 +33,7 @@ pub mod walk_driver;
 pub mod walk_verify;
 pub mod wbuf_asm;
 pub mod wbuf_codec;
+pub mod wbuf_open_table;
 pub mod wbuf_pack;
 pub mod wbuf_read;
 

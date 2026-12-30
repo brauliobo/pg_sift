@@ -1,18 +1,17 @@
 use crate::gpu::vk::abi::{
     BATCH_GRAN_MAX, CTL_CAP, DJ_MAX, FastShape, PL_DENSE, PL_FAST_DENSE, PL_FAST_HASH,
-    PL_FAST_UNGROUPED, PL_HASH, PL_TOPN, PL_UNGROUPED, SIFT_VK_ACT_WORDS, SIFT_VK_CF_ALL_NULL,
-    SIFT_VK_CF_ALL_VALID, SIFT_VK_CF_LZ4, SIFT_VK_DC_ALL_NULL, SIFT_VK_DC_ALL_VALID, SIFT_VK_DENSE,
-    SIFT_VK_DJ_WORDS, SIFT_VK_FIN_DENSE_COUNT, SIFT_VK_FIN_GROUPS, SIFT_VK_FIN_TOPK,
-    SIFT_VK_FL_NULLS, SIFT_VK_FL_SORT_FLOAT, SIFT_VK_FL_THETA, SIFT_VK_HASH, SIFT_VK_J_AGGFREG,
-    SIFT_VK_J_AGGKIND, SIFT_VK_J_AGGVREG, SIFT_VK_J_CAND_CAP, SIFT_VK_J_CNT_ROWS, SIFT_VK_J_DEAD,
-    SIFT_VK_J_DENSE_G, SIFT_VK_J_DENSE_KMIN, SIFT_VK_J_DENSE_SPAN, SIFT_VK_J_DT,
-    SIFT_VK_J_FAST_IMM, SIFT_VK_J_FLAGS, SIFT_VK_J_GT, SIFT_VK_J_HDR_WORDS, SIFT_VK_J_HT_MASK,
-    SIFT_VK_J_HT_MAXLOAD, SIFT_VK_J_HT_STRIDE, SIFT_VK_J_KEYREG, SIFT_VK_J_NAGGS, SIFT_VK_J_NCOLS,
-    SIFT_VK_J_NGRAN, SIFT_VK_J_NKEYS, SIFT_VK_J_NOPS, SIFT_VK_J_OPS, SIFT_VK_J_POOL,
-    SIFT_VK_J_SORTREG, SIFT_VK_J_THETA, SIFT_VK_J_TOPN_DESC, SIFT_VK_J_TOPN_NULLS, SIFT_VK_J_WHERE,
+    PL_FAST_UNGROUPED, PL_HASH, PL_TOPN, PL_UNGROUPED, SIFT_VK_ACT_WORDS, SIFT_VK_CF_LZ4,
+    SIFT_VK_DC_ALL_NULL, SIFT_VK_DC_ALL_VALID, SIFT_VK_DENSE, SIFT_VK_DJ_WORDS, SIFT_VK_FL_NULLS,
+    SIFT_VK_FL_SORT_FLOAT, SIFT_VK_FL_THETA, SIFT_VK_HASH, SIFT_VK_J_AGGFREG, SIFT_VK_J_AGGKIND,
+    SIFT_VK_J_AGGVREG, SIFT_VK_J_CAND_CAP, SIFT_VK_J_CNT_ROWS, SIFT_VK_J_DEAD, SIFT_VK_J_DENSE_G,
+    SIFT_VK_J_DENSE_KMIN, SIFT_VK_J_DENSE_SPAN, SIFT_VK_J_DT, SIFT_VK_J_FAST_IMM, SIFT_VK_J_FLAGS,
+    SIFT_VK_J_GT, SIFT_VK_J_HDR_WORDS, SIFT_VK_J_HT_MASK, SIFT_VK_J_HT_MAXLOAD,
+    SIFT_VK_J_HT_STRIDE, SIFT_VK_J_KEYREG, SIFT_VK_J_NAGGS, SIFT_VK_J_NCOLS, SIFT_VK_J_NGRAN,
+    SIFT_VK_J_NKEYS, SIFT_VK_J_NOPS, SIFT_VK_J_OPS, SIFT_VK_J_POOL, SIFT_VK_J_SORTREG,
+    SIFT_VK_J_THETA, SIFT_VK_J_TOPN_DESC, SIFT_VK_J_TOPN_NULLS, SIFT_VK_J_WHERE,
     SIFT_VK_MAX_DENSE_WORDS, SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS, SIFT_VK_NONE8,
-    SIFT_VK_RETRY_WORDS, SIFT_VK_SLAB_BYTES, SIFT_VK_TOPN, SIFT_VK_UNGROUPED, SiftVk, SiftVkChunk,
-    SiftVkGranule, SiftVkJob, TAB_BYTES_MAX, UNW_CAP, UP_CAP, VK_NULL, VkHandle,
+    SIFT_VK_RETRY_WORDS, SIFT_VK_TOPN, SIFT_VK_UNGROUPED, SiftVk, SiftVkChunk, SiftVkGranule,
+    SiftVkJob, TAB_BYTES_MAX, UNW_CAP, UP_CAP, VK_NULL, VkHandle,
 };
 use crate::gpu::vk::cache::{
     cache_find_idx, cache_insert, cache_remove_key, cache_touch, sift_vk_fit_cache, tab_find,
@@ -20,6 +19,10 @@ use crate::gpu::vk::cache::{
 };
 use crate::gpu::vk::fast::{fast_pipeline, fast_shape};
 use crate::gpu::vk::mem::{account_job_host, host_alloc_fits, job_host_budget, now_ms, write_cstr};
+use sift_gpu::job_plan::{
+    HashSizingInput, HashSizingOut, dcol_words_for, hash_bytes_total, round2, set_chunk_desc,
+    size_hash_plan,
+};
 const TAB_GRAN_MAX: u32 = 16384;
 pub type CancelFn = Option<unsafe extern "C" fn() -> bool>;
 #[derive(Debug)]
@@ -95,68 +98,39 @@ pub enum BuildStatus {
     NeedBytes,
     Fail,
 }
-fn pow2_ge(x: u64) -> u32 {
-    let mut p = 4096u32;
-    while u64::from(p) < x && p < (1u32 << 30) {
-        p <<= 1;
-    }
-    p
-}
-fn plan_finish(job: &SiftVkJob, p: &mut Plan) -> bool {
-    if job.finish == SIFT_VK_FIN_GROUPS {
-        return true;
-    }
-    p.out_bytes = 0;
-    if job.finish == SIFT_VK_FIN_TOPK {
-        let rec_b = u64::from(p.stride - 1) * 8;
-        p.cand_cap = (SIFT_VK_SLAB_BYTES / rec_b).min(u64::from(p.ht_maxload)) as u32;
-        p.out_bytes = u64::from(p.cand_cap) * rec_b;
-        return job.topk.k > 0 && (1..=2).contains(&job.topk.ncomp);
-    }
-    if job.finish == SIFT_VK_FIN_DENSE_COUNT {
-        if !(2..=3).contains(&job.nkeys) {
-            return false;
-        }
-        let mut g = 1u64;
-        for j in 0..(job.nkeys - 1) as usize {
-            g = g.saturating_mul(u64::from(job.dense_span[j]));
-        }
-        p.groups = g as u32;
-        p.out_bytes = g * 8;
-        return g > 0 && g <= u64::from(SIFT_VK_MAX_DENSE_WORDS);
-    }
-    job.nkeys >= 1
-}
 fn hash_bytes(job: &SiftVkJob, p: &Plan) -> u64 {
-    let out = if job.finish == SIFT_VK_FIN_TOPK {
-        u64::from(p.ht_maxload) * u64::from(p.stride - 1) * 8
-    } else {
-        p.out_bytes
+    let out = HashSizingOut {
+        groups: p.groups,
+        stride: p.stride,
+        ht_mask: p.ht_mask,
+        ht_maxload: p.ht_maxload,
+        ht_bytes: p.ht_bytes,
+        out_bytes: p.out_bytes,
+        cand_cap: p.cand_cap,
     };
-    p.ht_bytes + out + u64::from(p.retry_words) * 8
+    hash_bytes_total(job.finish, p.retry_words, &out)
 }
 fn size_hash(job: &SiftVkJob, room: u64, p: &mut Plan) -> bool {
-    let est = if job.est_groups != 0 {
-        job.est_groups
-    } else {
-        4096
+    let inp = HashSizingInput {
+        finish: job.finish,
+        nkeys: job.nkeys,
+        naggs: job.naggs,
+        est_groups: job.est_groups,
+        dense_span: job.dense_span,
+        topk: job.topk,
     };
-    p.stride = job.nkeys + 3 + 3 * job.naggs;
-    let mut slots = u64::from(pow2_ge(est * 2));
-    while slots >= 4096 {
-        p.ht_mask = (slots as u32) - 1;
-        p.ht_maxload = ((slots / 4) * 3) as u32;
-        p.ht_bytes = slots * u64::from(p.stride) * 8;
-        p.out_bytes = u64::from(p.ht_maxload) * u64::from(p.stride - 1) * 8;
-        if !plan_finish(job, p) {
-            return false;
-        }
-        if hash_bytes(job, p) <= room {
-            return true;
-        }
-        slots >>= 1;
+    let mut out = HashSizingOut::default();
+    if !size_hash_plan(&inp, p.retry_words, room, &mut out) {
+        return false;
     }
-    false
+    p.groups = out.groups;
+    p.stride = out.stride;
+    p.ht_mask = out.ht_mask;
+    p.ht_maxload = out.ht_maxload;
+    p.ht_bytes = out.ht_bytes;
+    p.out_bytes = out.out_bytes;
+    p.cand_cap = out.cand_cap;
+    true
 }
 pub fn sift_vk_job_tables(job: &SiftVkJob) -> u64 {
     let j = job;
@@ -283,47 +257,11 @@ pub fn plan_free(vk: &mut SiftVk, p: &mut Plan) {
         p.tab_host_bytes = 0;
     }
 }
-#[inline]
-const fn round2(x: u32) -> u32 {
-    (x + 1) & !1
-}
 fn dcol_words(c: &SiftVkChunk) -> (u32, u32) {
-    let dw = if c.w != 0 {
-        round2((c.nrows * c.w).div_ceil(4))
-    } else {
-        0
-    };
-    let vw = if (c.flags & (SIFT_VK_CF_ALL_VALID | SIFT_VK_CF_ALL_NULL)) != 0 {
-        0
-    } else {
-        round2(c.nrows.div_ceil(32))
-    };
-    (dw + vw, vw)
+    dcol_words_for(c.nrows, c.w, c.flags)
 }
 fn set_desc(c: &SiftVkChunk, woff: u32, vw: u32) -> [u32; 8] {
-    let dw = if c.w != 0 {
-        round2((c.nrows * c.w).div_ceil(4))
-    } else {
-        0
-    };
-    let voff = if (c.flags & SIFT_VK_CF_ALL_NULL) != 0 {
-        SIFT_VK_DC_ALL_NULL
-    } else if vw == 0 {
-        SIFT_VK_DC_ALL_VALID
-    } else {
-        woff + dw
-    };
-    let base_u = c.base as u64;
-    [
-        woff,
-        voff,
-        base_u as u32,
-        (base_u >> 32) as u32,
-        c.w,
-        c.nrows,
-        0,
-        0,
-    ]
+    set_chunk_desc(c.nrows, c.w, c.flags, c.base, woff, vw)
 }
 fn stage_chunk(
     vk: &mut SiftVk,

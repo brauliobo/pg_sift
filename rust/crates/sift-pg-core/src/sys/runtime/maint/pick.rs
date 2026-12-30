@@ -4,65 +4,20 @@ use crate::sys::runtime::maint::sched::{
     SIFT_MAINT_DBSTATE_HASH, SIFT_MAINT_REL_HOLDS, SIFT_REFRESH_BUILDING_FAST,
     SIFT_REFRESH_BUILDING_SCOPE, heap_cmp_slots, sift_maint_rel_bucket, slot_part_parallel,
 };
-use sift_maint::sched::heaps::{HeapKind, frontier_sift_down_by};
-use sift_maint::types::{
-    MAINT_DEFER_STARVE_US, MAINT_DERIVED_INCR_BYTES, MAINT_SLOTS, MAX_WORKERS, MaintKind,
-    MaintPhase, MaintPool, PacerTier, STARVED_NAPS, SlotState, pool_of_tier,
+pub use sift_maint::pick_alg::{CAdmission, CDeferDbs, defer_starved};
+use sift_maint::pick_alg::{
+    CLAIM_HEAVY_BIT as CLAIM_HEAVY, CLAIM_INDEX_MASK, CLAIM_RELATION_BIT as CLAIM_RELATION,
+    HeapFrontierCore, claim_hash_start,
 };
-use sift_shm::{fmix32, fmix64, fold64};
-pub(crate) const CLAIM_SLOTS: usize = 4 * MAX_WORKERS;
-pub(crate) const DB_SLOTS: usize = 2 * SIFT_MAINT_DBSTATE;
-const CLAIM_RELATION: u32 = 0x8000_0000;
-const CLAIM_HEAVY: u32 = 0x4000_0000;
-const CLAIM_INDEX_MASK: u32 = CLAIM_HEAVY - 1;
-const PICK_FRONTIER_CAP: usize = 512;
-const DEFER_DBS_MAX: usize = 64;
-/// Exact 352-byte mirror of `SiftMaintDeferDbs` in `src/core/maint/ffi.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDeferDbs {
-    pub db: [u32; DEFER_DBS_MAX],
-    pub n: i32,
-    pub overflow: bool,
-    pub cold_exhausted: bool,
-    pub _pad: [u8; 2],
-    pub overflow_probes: u32,
-    pub overflow_bloom: [u64; 8],
-    pub skip: u32,
-    pub _pad2: u32,
-    pub ready_by: i64,
-}
-impl CDeferDbs {
-    pub fn has(&self, db: u32) -> bool {
-        let count = (self.n.max(0) as usize).min(DEFER_DBS_MAX);
-        if self.db[..count].contains(&db) {
-            return true;
-        }
-        if self.cold_exhausted {
-            return true;
-        }
-        if self.overflow {
-            let h1 = (fmix32(db) & 511) as usize;
-            let h2 = (fmix32(db ^ 0x9e37_79b9) & 511) as usize;
-            return ((self.overflow_bloom[h1 >> 6] >> (h1 & 63)) & 1) != 0
-                && ((self.overflow_bloom[h2 >> 6] >> (h2 & 63)) & 1) != 0;
-        }
-        false
-    }
-}
-/// Exact 4112-byte mirror of `SiftMaintAdmission` in `src/core/maint/ffi.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CAdmission {
-    pub claims: [u32; CLAIM_SLOTS],
-    pub mask: u32,
-    pub derived_avail: i32,
-    pub now: i64,
-}
-#[inline]
-pub fn defer_starved(first_due: i64, now: i64) -> bool {
-    now.saturating_sub(first_due) >= MAINT_DEFER_STARVE_US
-}
+pub(crate) use sift_maint::pick_alg::{
+    PICK_CLAIM_SLOTS as CLAIM_SLOTS, PICK_DB_SLOTS as DB_SLOTS, db_index,
+};
+use sift_maint::sched::heaps::HeapKind;
+use sift_maint::types::{
+    MAINT_DERIVED_INCR_BYTES, MAINT_SLOTS, MAX_WORKERS, MaintKind, MaintPhase, MaintPool,
+    PacerTier, STARVED_NAPS, SlotState, pool_of_tier,
+};
+use sift_shm::fmix32;
 #[inline]
 pub(crate) fn slot_runnable(s: &CMaintSlot, db: u32, allow_cold: bool, now: i64) -> bool {
     s.state == SlotState::Queued as u8
@@ -164,65 +119,25 @@ pub(crate) fn db_worker_count_raw(v: &CMaintShmemView, db: u32) -> i32 {
 #[derive(Debug)]
 pub(crate) struct HeapFrontier<'a> {
     slots: &'a [CMaintSlot],
-    h: &'a [u16],
     kind: HeapKind,
-    len: usize,
+    core: HeapFrontierCore<'a>,
     pub overflowed: bool,
-    pos: [usize; PICK_FRONTIER_CAP],
 }
 impl<'a> HeapFrontier<'a> {
     pub fn new(slots: &'a [CMaintSlot], h: &'a [u16], kind: HeapKind) -> Self {
-        let mut f = Self {
+        Self {
             slots,
-            h,
             kind,
-            len: 0,
+            core: HeapFrontierCore::new(h),
             overflowed: false,
-            pos: [0; PICK_FRONTIER_CAP],
-        };
-        if !h.is_empty() {
-            f.push(0);
         }
-        f
-    }
-    fn push(&mut self, hpos: usize) {
-        if hpos >= self.h.len() {
-            return;
-        }
-        if self.len >= PICK_FRONTIER_CAP {
-            self.overflowed = true;
-            return;
-        }
-        let mut k = self.len;
-        self.len += 1;
-        while k > 0 {
-            let p = (k - 1) >> 1;
-            if !heap_cmp_slots(self.slots, self.kind, self.h[hpos], self.h[self.pos[p]]) {
-                break;
-            }
-            self.pos[k] = self.pos[p];
-            k = p;
-        }
-        self.pos[k] = hpos;
     }
     pub fn pop(&mut self) -> Option<usize> {
-        if self.len == 0 {
-            return None;
-        }
-        let top = self.pos[0];
-        self.len -= 1;
-        let last = self.pos[self.len];
-        if self.len > 0 {
-            let slots = self.slots;
-            let h = self.h;
-            let kind = self.kind;
-            frontier_sift_down_by(&mut self.pos, self.len, last, |a, b| {
-                heap_cmp_slots(slots, kind, h[a], h[b])
-            });
-        }
-        self.push((top << 1) + 1);
-        self.push((top << 1) + 2);
-        Some(self.h[top] as usize)
+        let slots = self.slots;
+        let kind = self.kind;
+        let res = self.core.pop_by(|a, b| heap_cmp_slots(slots, kind, a, b));
+        self.overflowed = self.core.overflowed;
+        res
     }
 }
 fn claim_index(
@@ -233,8 +148,7 @@ fn claim_index(
     part: u64,
     flags: u32,
 ) -> usize {
-    let rel = (u64::from(s.db) << 32) | u64::from(s.rel);
-    let mut i = (fmix64(fold64(rel, part) ^ u64::from(flags)) as usize) & mask;
+    let mut i = claim_hash_start(s.db, s.rel, part, flags, mask);
     while claims[i] != 0 {
         let entry = claims[i];
         let c = &slots[((entry & CLAIM_INDEX_MASK) - 1) as usize];
@@ -305,15 +219,6 @@ pub fn stepped(slots: &[CMaintSlot], claims: &[u32], mask: u32, s: &CMaintSlot) 
     }
     claims[claim_index(slots, claims, m, s, 0, 0)] != 0
         || claims[claim_index(slots, claims, m, s, part, 0)] != 0
-}
-#[inline]
-pub(crate) fn db_index(dbs: &[u32; DB_SLOTS], db: u32) -> usize {
-    let mask = DB_SLOTS - 1;
-    let mut i = (fmix32(db) as usize) & mask;
-    while dbs[i] != 0 && dbs[i] != db {
-        i = (i + 1) & mask;
-    }
-    i
 }
 pub(crate) fn index_databases(v: &CMaintShmemView, dbs: &mut [u32; DB_SLOTS], now: i64) {
     dbs.fill(0);

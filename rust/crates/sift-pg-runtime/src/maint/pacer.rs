@@ -5,7 +5,6 @@ use super::{
     SIFT_PACE_MODERATE, SIFT_PACE_THROTTLED, fetch_shmem_ptrs, maint_opts, maintenance_reads,
     my_db_id, now_ts, pg_call, rel_id, sift_am_oid_is_derived,
 };
-use crate::abi::consts::{LOCK_YIELD_SLOTS, PACER_DB_SLOTS, WAL_REL_SLOTS};
 use crate::crt::worker::{sift_worker_paced, sift_worker_tier};
 use crate::maint::pg;
 use crate::runtime::pacer::{
@@ -20,8 +19,12 @@ use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering, fence};
-use sift_pg_base::zero::FromZeros;
+use core::sync::atomic::{AtomicU64, Ordering, fence};
+pub use sift_maint::pacer_telemetry::CPacerSnapshot;
+use sift_maint::pacer_telemetry::{
+    PacerDbSlot, PacerFg, PacerTelemetry, PacerWorker, SIFT_TIERS_COUNT as SIFT_TIERS,
+    find_or_alloc_db_slot, slot_counters_init, spin_lock, spin_unlock, telemetry_counters_init,
+};
 const SAMPLE_US: i64 = 20_000;
 const LOCK_YIELD_US: i64 = 2_000_000;
 const WAL_REL_WINDOW_US: i64 = 10_000_000;
@@ -29,62 +32,6 @@ const DEFER_CAP_US: i64 = 120_000_000;
 const FOREGROUND_EVERY: u32 = 64;
 const FG_RECORD_EVERY_US: i64 = 50_000;
 const FG_IDLE_US: i64 = 1_000_000;
-const SIFT_TIERS: usize = 4;
-#[repr(C, align(64))]
-struct PacerFg {
-    fg_lat_ewma_us: AtomicU64,
-    fg_lat_base_us: AtomicU64,
-    last_fg_ts: AtomicU64,
-}
-#[repr(C, align(64))]
-struct PacerWorker {
-    last_sample_ts: AtomicU64,
-    defer_until: AtomicU64,
-    deferred_since: AtomicU64,
-    defer_logged_at: AtomicU64,
-    starved_at: [AtomicU64; SIFT_TIERS],
-    active_oltp: AtomicU32,
-    pacer_mode: AtomicU32,
-    share_pm: AtomicU32,
-    eff_delay_ms: AtomicU32,
-}
-#[repr(C, align(64))]
-struct PacerLockYield {
-    lock: AtomicBool,
-    db: AtomicU32,
-    rel: AtomicU32,
-    at: AtomicU64,
-}
-#[repr(C, align(64))]
-struct PacerDbSlot {
-    db: AtomicU32,
-    fg: PacerFg,
-    w: PacerWorker,
-}
-struct PacerRelWrite {
-    lock: AtomicBool,
-    db: AtomicU32,
-    rel: AtomicU32,
-    bytes: AtomicU64,
-    next: AtomicU64,
-    window_start: AtomicU64,
-}
-#[repr(C, align(64))]
-struct PacerTelemetry {
-    fg: PacerFg,
-    w: PacerWorker,
-    dbs: [PacerDbSlot; PACER_DB_SLOTS],
-    yield_slots: [PacerLockYield; LOCK_YIELD_SLOTS],
-    rel_wal: [PacerRelWrite; WAL_REL_SLOTS],
-}
-/// Mirror of `SiftPacerSnapshot` (`src/core/runtime.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CPacerSnapshot {
-    pub active_oltp: u32,
-    pub mode: u32,
-    pub delay_ms: c_int,
-}
 struct PacerLocal {
     tel: *mut PacerTelemetry,
     own: Option<Box<PacerTelemetry>>,
@@ -115,44 +62,10 @@ sift_pg_base::pg_backend_local! {
         })
     };
 }
-fn spin_lock(l: &AtomicBool) {
-    while l
-        .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
-        .is_err()
-    {
-        core::hint::spin_loop();
-    }
-}
-fn spin_unlock(l: &AtomicBool) {
-    l.store(false, Ordering::Release);
-}
-fn slot_counters_init(fg: &PacerFg, w: &PacerWorker) {
-    fg.fg_lat_ewma_us.store(0, Ordering::Relaxed);
-    fg.fg_lat_base_us.store(0, Ordering::Relaxed);
-    fg.last_fg_ts.store(0, Ordering::Relaxed);
-    w.last_sample_ts.store(0, Ordering::Relaxed);
-    w.defer_until.store(0, Ordering::Relaxed);
-    w.deferred_since.store(0, Ordering::Relaxed);
-    w.defer_logged_at.store(0, Ordering::Relaxed);
-    for s in &w.starved_at {
-        s.store(0, Ordering::Relaxed);
-    }
-    w.active_oltp.store(0, Ordering::Relaxed);
-    w.pacer_mode.store(SIFT_PACE_FULL, Ordering::Relaxed);
-    w.share_pm.store(0, Ordering::Relaxed);
-    w.eff_delay_ms.store(0, Ordering::Relaxed);
-}
-fn telemetry_counters_init(t: &PacerTelemetry) {
-    slot_counters_init(&t.fg, &t.w);
-    for s in &t.dbs {
-        s.db.store(0, Ordering::Relaxed);
-        slot_counters_init(&s.fg, &s.w);
-    }
-}
 pub unsafe extern "C" fn sift_rs_maint_pacer_tel_init_cb(raw: *mut c_void) {
     unsafe {
         let aligned = ((raw as usize + 63) & !63) as *mut PacerTelemetry;
-        sift_pg_base::zero::zero_slice(aligned, 1);
+        ptr::write(aligned, PacerTelemetry::default());
         telemetry_counters_init(&*aligned);
     }
 }
@@ -177,7 +90,7 @@ fn telemetry() -> &'static PacerTelemetry {
         PACER_LOC.with(|l| {
             let mut loc = l.borrow_mut();
             if ptr_out.is_null() {
-                let mut b: Box<PacerTelemetry> = Box::new(FromZeros::new_zeroed());
+                let mut b: Box<PacerTelemetry> = Box::new(PacerTelemetry::default());
                 telemetry_counters_init(&b);
                 ptr_out = (&raw mut *b);
                 loc.own = Some(b);
@@ -206,76 +119,9 @@ fn count_backends_matching(mut pred: impl FnMut(&CBackendActivity) -> bool) -> c
 pub fn sift_pacer_running_backends(db: u32) -> c_int {
     count_backends_matching(|s| s.btype == super::B_BACKEND && (db == 0 || s.db == db) && s.running)
 }
-fn slot_activity(s: &PacerDbSlot) -> u64 {
-    let mut ts =
-        s.fg.last_fg_ts
-            .load(Ordering::Relaxed)
-            .max(s.w.last_sample_ts.load(Ordering::Relaxed));
-    for st in &s.w.starved_at {
-        ts = ts.max(st.load(Ordering::Relaxed));
-    }
-    ts
-}
 fn db_slot(t: &PacerTelemetry, db: u32, create: bool) -> Option<&PacerDbSlot> {
     let start = sift_rs_pacer_db_slot_start(db) as usize;
-    let mut empty: Option<&PacerDbSlot> = None;
-    let mut victim: Option<(&PacerDbSlot, u32, u64)> = None;
-    for k in 0..PACER_DB_SLOTS {
-        let s = &t.dbs[(start + k) % PACER_DB_SLOTS];
-        let cur = s.db.load(Ordering::Relaxed);
-        if cur == db {
-            return Some(s);
-        }
-        if empty.is_none() && cur == 0 {
-            empty = Some(s);
-        } else if create && cur != 0 {
-            let ts = slot_activity(s);
-            if victim.is_none_or(|(_, _, vt)| ts < vt) {
-                victim = Some((s, cur, ts));
-            }
-        }
-    }
-    if !create {
-        return None;
-    }
-    if let Some(e) = empty {
-        match e
-            .db
-            .compare_exchange(0, db, Ordering::AcqRel, Ordering::Acquire)
-        {
-            Ok(_) => return Some(e),
-            Err(cur) if cur == db => return Some(e),
-            Err(_) => {}
-        }
-    }
-    for k in 0..PACER_DB_SLOTS {
-        let s = &t.dbs[(start + k) % PACER_DB_SLOTS];
-        let cur = s.db.load(Ordering::Relaxed);
-        if cur == db {
-            return Some(s);
-        }
-        if cur == 0 {
-            match s
-                .db
-                .compare_exchange(0, db, Ordering::AcqRel, Ordering::Acquire)
-            {
-                Ok(_) => return Some(s),
-                Err(v) if v == db => return Some(s),
-                Err(_) => {}
-            }
-        }
-    }
-    if let Some((v, vdb, _)) = victim {
-        if v.db
-            .compare_exchange(vdb, db, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok()
-        {
-            slot_counters_init(&v.fg, &v.w);
-            fence(Ordering::Release);
-            return Some(v);
-        }
-    }
-    None
+    find_or_alloc_db_slot(t, db, start, create)
 }
 pub fn sift_pacer_forget_db(db: u32) {
     if let Some(s) = db_slot(telemetry(), db, false) {
@@ -819,5 +665,3 @@ pub extern "C" fn sift_pacer_test_reset() {
     });
     let _ = Cell::new(0);
 }
-
-sift_pg_base::from_zeros!(PacerTelemetry);

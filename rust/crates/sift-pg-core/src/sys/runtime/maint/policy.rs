@@ -1,116 +1,41 @@
 use crate::sys::runtime::maint::sched::maint_kind_from_u8;
 use core::ffi::{CStr, c_char, c_int};
-use core::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::AtomicU64;
 use sift_maint::crash::CRASH_LIMIT;
-use sift_maint::horizon::{
-    HORIZON_RING_SLOTS, HORIZON_SAMPLE_SECS, STANDBY_SAFE_LAG_SECS, wraparound_urgent,
+pub use sift_maint::crash_fs::CCrashReapEvent;
+use sift_maint::crash_fs::{
+    CRASH_SUBDIR, ensure_crash_dir, read_crash_count, unlink_ignore_enoent, write_atomic,
 };
-use sift_maint::standby::{
-    ReplicationKind, WalSenderSample, WalSenderState, blocks_tail, evaluate_senders,
+use sift_maint::horizon::wraparound_urgent;
+pub use sift_maint::horizon_ring::{
+    CHorizonSample, CStandbyHorizon, CStandbyResult, CWalSenderSample,
 };
+use sift_maint::horizon_ring::{evaluate_standby_c, horizon_ring_lagged, horizon_ring_record};
 use sift_maint::step_fsm::kind_backoff_us;
 use sift_maint::vacuum_policy::{
     VacuumPolicyAction, VacuumRewritePolicy, rewrite_budget, rewrite_cap,
 };
 use sift_maint::wal_budget::{WalRateBucket, f2_step_budget, pace_deadline_us, pace_units};
 use std::fs;
-use std::io::Write;
-use std::path::{Path, PathBuf};
-const SAMPLE_INTERVAL_US: i64 = HORIZON_SAMPLE_SECS * 1_000_000;
-const SAFE_LAG_US: i64 = STANDBY_SAFE_LAG_SECS * 1_000_000;
-#[repr(C)]
-#[derive(Debug)]
-pub struct CHorizonSample {
-    pub ts: AtomicI64,
-    pub horizon: AtomicU64,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct CStandbyHorizon {
-    pub version: AtomicU32,
-    pub head: AtomicU32,
-    pub slot: [CHorizonSample; HORIZON_RING_SLOTS],
-}
-sift_pg_base::from_zeros!(CStandbyHorizon);
+use std::path::PathBuf;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_horizon_ring_init(r: *mut CStandbyHorizon) {
     if r.is_null() {
         return;
     }
-    unsafe { *r = sift_pg_base::zero::FromZeros::new_zeroed() };
+    unsafe { *r = CStandbyHorizon::default() };
 }
 pub unsafe fn sift_horizon_ring_record(r: *mut CStandbyHorizon, now: i64, raw: u64) -> bool {
     if r.is_null() {
         return false;
     }
-    let ring = unsafe { &*r };
-    let v = ring.version.load(Ordering::Acquire);
-    if (v & 1) != 0
-        || ring
-            .version
-            .compare_exchange(v, v.wrapping_add(1), Ordering::Acquire, Ordering::Relaxed)
-            .is_err()
-    {
-        return false;
-    }
-    let head = ring.head.load(Ordering::Acquire);
-    if head > 0 {
-        let prev = ((head - 1) as usize) % HORIZON_RING_SLOTS;
-        let prev_ts = ring.slot[prev].ts.load(Ordering::Acquire);
-        if now.saturating_sub(prev_ts) < SAMPLE_INTERVAL_US {
-            ring.version.store(v, Ordering::Release);
-            return false;
-        }
-    }
-    let idx = (head as usize) % HORIZON_RING_SLOTS;
-    ring.slot[idx].ts.store(now, Ordering::Release);
-    ring.slot[idx].horizon.store(raw, Ordering::Release);
-    ring.head.store(head.wrapping_add(1), Ordering::Release);
-    ring.version.store(v.wrapping_add(2), Ordering::Release);
-    true
+    horizon_ring_record(unsafe { &*r }, now, raw)
 }
 pub unsafe fn sift_rs_horizon_ring_lagged(r: *const CStandbyHorizon, now: i64, raw: u64) -> u64 {
     if r.is_null() {
         return raw;
     }
-    let ring = unsafe { &*r };
-    let mut copy = [(0i64, 0u64); HORIZON_RING_SLOTS];
-    let mut ok = false;
-    for _ in 0..1000 {
-        let v = ring.version.load(Ordering::Acquire);
-        if (v & 1) != 0 {
-            continue;
-        }
-        let _ = ring.head.load(Ordering::Acquire);
-        for (i, dst) in copy.iter_mut().enumerate() {
-            dst.0 = ring.slot[i].ts.load(Ordering::Acquire);
-            dst.1 = ring.slot[i].horizon.load(Ordering::Acquire);
-        }
-        if ring.version.load(Ordering::Relaxed) == v {
-            ok = true;
-            break;
-        }
-    }
-    if !ok {
-        return raw;
-    }
-    let mut best: Option<(i64, u64)> = None;
-    let mut oldest: Option<(i64, u64)> = None;
-    for (ts, h) in copy {
-        if ts == 0 {
-            continue;
-        }
-        if oldest.is_none_or(|(ots, _)| ts < ots) {
-            oldest = Some((ts, h));
-        }
-        if now.saturating_sub(ts) >= SAFE_LAG_US && best.is_none_or(|(bts, _)| ts > bts) {
-            best = Some((ts, h));
-        }
-    }
-    let Some((_, h)) = best.or(oldest) else {
-        return raw;
-    };
-    h.min(raw)
+    horizon_ring_lagged(unsafe { &*r }, now, raw)
 }
 pub fn sift_rs_horizon_wraparound_urgent(
     next_xid: u32,
@@ -135,24 +60,6 @@ pub unsafe fn sift_rs_wal_reserve(bucket: *mut u64, now_us: u64, bytes: u64, kbp
     let atom = unsafe { &*bucket.cast::<AtomicU64>() };
     WalRateBucket::reserve_atomic(atom, now_us, bytes, kbps)
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CWalSenderSample {
-    pub pid: i32,
-    pub is_physical: bool,
-    pub is_catchup_or_streaming: bool,
-    pub sync_priority: i32,
-    pub apply_lsn: u64,
-    pub write_lsn: u64,
-    pub flush_lsn: u64,
-}
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CStandbyResult {
-    pub found: bool,
-    pub blocks_tail: bool,
-    pub max_lag_bytes: u64,
-    pub replay_floor_lsn: u64,
-}
 pub fn sift_rs_standby_evaluate(
     insert_lsn: u64,
     samples: &[CWalSenderSample],
@@ -160,33 +67,7 @@ pub fn sift_rs_standby_evaluate(
     standby_conflicts: bool,
     out: &mut CStandbyResult,
 ) {
-    let converted: Vec<WalSenderSample> = samples
-        .iter()
-        .map(|s| WalSenderSample {
-            pid: s.pid,
-            kind: if s.is_physical {
-                ReplicationKind::Physical
-            } else {
-                ReplicationKind::Logical
-            },
-            state: if s.is_catchup_or_streaming {
-                WalSenderState::Streaming
-            } else {
-                WalSenderState::Startup
-            },
-            sync_priority: s.sync_priority,
-            apply_lsn: s.apply_lsn,
-            write_lsn: s.write_lsn,
-            flush_lsn: s.flush_lsn,
-        })
-        .collect();
-    let status = evaluate_senders(insert_lsn, &converted, sync_only);
-    *out = CStandbyResult {
-        found: status.active_replaying > 0,
-        blocks_tail: blocks_tail(standby_conflicts, status),
-        max_lag_bytes: status.max_lag_bytes,
-        replay_floor_lsn: status.replay_floor_lsn,
-    };
+    *out = evaluate_standby_c(insert_lsn, samples, sync_only, standby_conflicts);
 }
 pub fn sift_rs_vacuum_rewrite_cap(limit_mb: i32) -> u64 {
     rewrite_cap(limit_mb.max(0) as u32)
@@ -199,16 +80,6 @@ pub fn sift_rs_vacuum_parallel_defer(in_parallel_mode: bool, has_active_snapshot
         VacuumRewritePolicy::check_parallel_space_step(in_parallel_mode, has_active_snapshot),
         VacuumPolicyAction::DeferToPreCommit
     )
-}
-const CRASH_SUBDIR: &str = "pg_sift/maint_crash";
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CCrashReapEvent {
-    pub db: u32,
-    pub rel: u32,
-    pub kind: u8,
-    pub escalate: bool,
-    pub crashes: u32,
-    pub backoff_us: i64,
 }
 fn cstr_path(p: *const c_char) -> Option<PathBuf> {
     if p.is_null() {
@@ -223,80 +94,6 @@ fn write_err_msg(dst: *mut c_char, cap: usize, msg: &str) {
         let n = bytes.len().min(cap - 1);
         unsafe { sift_pg_base::guard::write_cstr(dst.cast::<u8>(), &bytes[..n]) };
     }
-}
-fn ensure_crash_dir(data_dir: &Path) -> Result<PathBuf, String> {
-    let pg_sift = data_dir.join("pg_sift");
-    fs::create_dir_all(&pg_sift).map_err(|e| {
-        format!(
-            "sift: could not create directory \"{}\": {e}",
-            pg_sift.display()
-        )
-    })?;
-    let dir = data_dir.join(CRASH_SUBDIR);
-    fs::create_dir_all(&dir).map_err(|e| {
-        format!(
-            "sift: could not create directory \"{}\": {e}",
-            dir.display()
-        )
-    })?;
-    Ok(dir)
-}
-fn write_atomic(path: &Path, content: &str, pid: i32, label: &str) -> Result<(), String> {
-    let tmp = PathBuf::from(format!("{}.tmp.{pid}", path.display()));
-    let mut f = fs::File::create(&tmp)
-        .map_err(|e| format!("sift: could not create {label} \"{}\": {e}", tmp.display()))?;
-    if let Err(e) = f.write_all(content.as_bytes()) {
-        let _ = fs::remove_file(&tmp);
-        return Err(format!(
-            "sift: could not write {label} \"{}\": {e}",
-            tmp.display()
-        ));
-    }
-    drop(f);
-    if let Err(e) = fs::rename(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        return Err(format!(
-            "sift: could not rename {label} \"{}\" to \"{}\": {e}",
-            tmp.display(),
-            path.display()
-        ));
-    }
-    Ok(())
-}
-fn unlink_ignore_enoent(path: &Path) -> Result<(), String> {
-    match fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!(
-            "sift: could not remove file \"{}\": {e}",
-            path.display()
-        )),
-    }
-}
-fn read_crash_count(dir: &Path, db: u32, rel: u32, kind: u8) -> Result<u32, (i32, String)> {
-    let path = dir.join(format!("cnt_{db}_{rel}_{kind}"));
-    let raw = match fs::read_to_string(&path) {
-        Ok(s) => s,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
-        Err(e) => {
-            return Err((
-                1,
-                format!(
-                    "sift: could not read crash counter \"{}\": {e}",
-                    path.display()
-                ),
-            ));
-        }
-    };
-    raw.split_whitespace()
-        .next()
-        .and_then(|tok| tok.parse::<u32>().ok())
-        .ok_or_else(|| {
-            (
-                2,
-                format!("sift: malformed crash counter \"{}\"", path.display()),
-            )
-        })
 }
 #[derive(Debug)]
 pub struct SiftRsCrashBeginArgs {

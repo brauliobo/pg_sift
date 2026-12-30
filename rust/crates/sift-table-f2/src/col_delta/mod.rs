@@ -7,6 +7,8 @@ pub mod fold_btree;
 pub mod fold_engine;
 pub mod fold_idx;
 pub mod foreign;
+pub mod group_payload;
+pub mod map_writers;
 pub mod page;
 pub mod trail;
 pub mod watch;

@@ -8,39 +8,7 @@ pub struct Buf {
     pub size: u64,
     pub host: bool,
 }
-#[derive(Copy, Clone, Debug)]
-pub struct Slab {
-    pub used: u32,
-    pub ent_head: u32,
-    pub ent_count: u32,
-    pub stamp: u64,
-    pub pin: u64,
-    pub slab_gen: u64,
-    pub held: bool,
-}
-impl Default for Slab {
-    fn default() -> Self {
-        Self {
-            used: 0,
-            ent_head: VK_ENT_NONE,
-            ent_count: 0,
-            stamp: 0,
-            pin: 0,
-            slab_gen: 0,
-            held: false,
-        }
-    }
-}
-#[derive(Copy, Clone, Default, Debug)]
-pub struct Ent {
-    pub key: SiftVkKey,
-    pub desc: [u32; 8],
-    pub hash: u32,
-    pub slab: u32,
-    pub slab_prev: u32,
-    pub slab_next: u32,
-    pub used: u8,
-}
+pub use sift_gpu::slab_cache::{Ent, Slab};
 #[derive(Copy, Clone, Debug)]
 pub struct FastPipe {
     pub pl: usize,

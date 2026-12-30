@@ -13,6 +13,7 @@ pub mod dir_substrate {
 }
 
 pub mod chunk_codec;
+pub mod chunk_enc;
 pub mod dict;
 pub mod enc;
 pub mod f1_preagg;

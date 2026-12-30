@@ -33,19 +33,8 @@ pub(super) fn wrap_alg(opt: &CChunkOpts) -> c_int {
     }
 }
 fn f8_take_sample(vals: *const f64, nn: u32, samp: &mut [f64], win: usize) -> u32 {
-    unsafe {
-        let cap = SIFT_F8_SAMPLE_WINS * win;
-        if (nn as usize) <= cap {
-            sift_pg_base::guard::copy_opt(vals, samp.as_mut_ptr(), nn as usize);
-            return nn;
-        }
-        for w in 0..SIFT_F8_SAMPLE_WINS {
-            let off = (((nn as u64 - win as u64) * (w as u64)) / (SIFT_F8_SAMPLE_WINS as u64 - 1))
-                as usize;
-            sift_pg_base::guard::copy_opt(vals.add(off), samp.as_mut_ptr().add(w * win), win);
-        }
-        cap as u32
-    }
+    let slice = unsafe { opt_slice(vals, nn as usize) };
+    sift_f2_wire::alprd_encode::f8_take_sample_slice(slice, samp, win)
 }
 fn f8_est_bss(vals: *const f64, nn: u32, alg: c_int) -> u64 {
     unsafe {
@@ -97,77 +86,27 @@ fn f8_select_plan(vals: *const f64, nn: u32, opt: &CChunkOpts, is_f4: bool) -> F
         }
     }
 }
-fn put_rd_bits(dst: *mut u8, at: u64, v: u64, w: i32) {
-    unsafe {
-        let shift = (at & 7) as i32;
-        let x = v << shift;
-        let p = dst.add((at >> 3) as usize);
-        let mut j = 0;
-        while j * 8 < w + shift {
-            *p.add(j as usize) |= (x >> (8 * j)) as u8;
-            j += 1;
-        }
-    }
-}
 fn put_alp_rd(
     s: &mut CStringInfoData,
     vals: &[f64],
-    nn: c_int,
+    _nn: c_int,
     tz: i32,
     raw_cap: u64,
 ) -> Result<bool, SiftError> {
-    let val_slice = vals;
-    let Some(sel) = sift_codec::float::alprd_select_best(val_slice, tz as u8) else {
+    let Some(sel) = sift_codec::float::alprd_select_best(vals, tz as u8) else {
         return Ok(false);
     };
     if sel.body_len >= raw_cap {
         return Ok(false);
     }
-    let lb = i32::from(sel.lb);
-    let rb = 64 - lb - tz;
-    let clen = maxalign(((nn as usize) * 3).div_ceil(8));
-    let rlen = maxalign(((nn as usize) * (rb as usize)).div_ceil(8));
-    let mut codes = vec![0u8; clen];
-    let mut rights = vec![0u8; rlen];
-    let mut exc_pos = Vec::with_capacity((nn as usize) / 16 + 1);
-    let mut exc_left = Vec::with_capacity((nn as usize) / 16 + 1);
-    let (dict, n_dict) = (sel.dict, sel.n_dict);
-    let rmask = if rb >= 64 { u64::MAX } else { (1u64 << rb) - 1 };
-    for (i, &v) in val_slice.iter().enumerate() {
-        let u = v.to_bits();
-        let left = (u >> (64 - lb)) as u16;
-        let d = match dict[..n_dict].iter().position(|&v| v == left) {
-            Some(pos) => pos,
-            None => {
-                exc_pos.push(i as u16);
-                exc_left.push(left);
-                0
-            }
-        };
-        put_rd_bits(codes.as_mut_ptr(), (i as u64) * 3, d as u64, 3);
-        put_rd_bits(
-            rights.as_mut_ptr(),
-            (i as u64) * (rb as u64),
-            (u >> tz) & rmask,
-            rb,
-        );
-    }
-    let n_exc = exc_pos.len() as u32;
-    let mut hdr = [0u8; 8];
-    hdr[0] = lb as u8;
-    hdr[1] = n_dict as u8;
-    hdr[2] = tz as u8;
-    hdr[3] = if n_exc > 0 { SIFT_ALPRD_HAS_EXC } else { 0 };
-    hdr[4..8].copy_from_slice(&n_exc.to_ne_bytes());
-    sb_append(s, &hdr)?;
-    sb_append_raw(s, dict.as_ptr().cast::<u8>(), SIFT_ALP_RD_DICT * 2)?;
-    sb_append(s, &codes)?;
-    sb_append(s, &rights)?;
-    if n_exc > 0 {
-        sb_append_raw(s, exc_pos.as_ptr().cast::<u8>(), exc_pos.len() * 2)?;
-        sb_append_raw(s, exc_left.as_ptr().cast::<u8>(), exc_left.len() * 2)?;
-        sb_pad8(s)?;
-    }
+    let body = sift_f2_wire::alprd_encode::encode_alp_rd_body(
+        vals,
+        i32::from(sel.lb),
+        tz,
+        &sel.dict[..SIFT_ALP_RD_DICT],
+        sel.n_dict,
+    );
+    sb_append(s, &body)?;
     Ok(true)
 }
 fn put_alp(

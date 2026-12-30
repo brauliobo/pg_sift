@@ -3,8 +3,7 @@ use crate::core::chunk::{bitmap_count, decode_chunk_i64_inner, decode_strs_inner
 use crate::core::{
     COLK_MAGIC, COLK_TABFIRST, COLU_MAGIC, SIFT_COL_DICT_MAX_ENTRY, SIFT_COLC_KINDS,
     SIFT_COLC_NULLS, SIFT_COLC_OVF, SIFT_COLC_TAGS, SIFT_COLENC_CC, SIFT_COLENC_CONST,
-    SIFT_COLENC_FOR, SIFT_COLENC_ISTR, SIFT_COLENC_PACK, SIFT_COLENC_STRS, SIFT_COLZ_CONST,
-    SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_NAN, SIFT_COLZ_NOSUM, SIFT_COLZ_OVERFLOW,
+    SIFT_COLENC_FOR, SIFT_COLENC_ISTR, SIFT_COLENC_PACK, SIFT_COLENC_STRS, SIFT_COLZ_OVERFLOW,
     SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SCAN_INLINE, SiftCChunkC, SiftCValsC, SiftCZoneC,
     SiftColBatchC, bit_test, codec_paylen, codec_valid, str_prefix, tags_bytes, words_of,
 };
@@ -17,27 +16,31 @@ use crate::table::host_helpers::{si_append, si_len, si_pad};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::col::{
-    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR, SIFT_COLTAG_JNULL,
-    SIFT_COLTAG_MAX, SIFT_COLTAG_UNSURE,
+    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_VAR, SIFT_COLTAG_MAX, SIFT_COLTAG_UNSURE,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_codec::{CcKind, CcPolicy, CcScan, CcScanSum, encode_chunk, encode_strs, f8_from_key};
+use sift_codec::{CcKind, CcPolicy, CcScan, CcScanSum, encode_chunk, encode_strs};
+use sift_f1_store::chunk_enc::{
+    ChunkZoneSummary, istr_zone_slice, pad_vec, put_bitmap_slice, put_codec_payload,
+    put_tags_slice, zone_jnull, zone_keys_slice,
+};
 use sift_host::SiftError;
+
 #[inline]
-fn pad_vec(out: &mut Vec<u8>, align: usize) {
-    let rem = out.len() % align;
-    if rem != 0 {
-        out.resize(out.len() + (align - rem), 0);
+fn zone_to_c(s: ChunkZoneSummary) -> SiftCZoneC {
+    SiftCZoneC {
+        nvals: s.nvals,
+        nnull: s.nnull,
+        flags: s.flags,
+        min: s.min,
+        max: s.max,
+        sum_i: s.sum_i,
+        sum_f: s.sum_f,
+        set: s.set,
+        ..SiftCZoneC::default()
     }
 }
-#[inline]
-fn zone_jnull(kmask: u32) -> u32 {
-    if ((kmask >> SIFT_COLTAG_JNULL) & 1) != 0 {
-        SIFT_COLZ_JNULL
-    } else {
-        0
-    }
-}
+
 fn zone_keys_inner(
     key: &[i64],
     nulls: *const u64,
@@ -45,58 +48,10 @@ fn zone_keys_inner(
     n: u32,
     store: u8,
 ) -> SiftCZoneC {
-    unsafe {
-        let mut z = SiftCZoneC {
-            nvals: n,
-            ..SiftCZoneC::default()
-        };
-        let mut mn = i64::MAX;
-        let mut mx = i64::MIN;
-        let (mut carry, mut sum, mut nnull) = (0i64, 0u64, 0u32);
-        for (i, &k) in key.iter().take(n as usize).enumerate() {
-            if bit_test(nulls, i as u32) {
-                nnull += 1;
-                continue;
-            }
-            mn = mn.min(k);
-            mx = mx.max(k);
-            if store == SIFT_COLS_INT || store == SIFT_COLS_VAR {
-                let before = sum;
-                sum = sum.wrapping_add(k as u64);
-                carry += i64::from(sum < before) - i64::from(k < 0);
-            } else if store == SIFT_COLS_STR {
-                let b = (k & 255) as usize;
-                z.set[b >> 6] |= 1u64 << (k & 63);
-            } else {
-                let d = f8_from_key(k);
-                z.sum_f += d;
-                if d.is_nan() {
-                    z.flags |= SIFT_COLZ_NAN;
-                }
-            }
-        }
-        z.nnull = nnull;
-        if nnull < n {
-            z.min = mn;
-            z.max = mx;
-            if mn == mx {
-                z.flags |= SIFT_COLZ_CONST;
-            }
-        }
-        let nosum = !((carry == 0 && (sum as i64) >= 0) || (carry == -1 && (sum as i64) < 0));
-        z.sum_i = if nosum { 0 } else { sum as i64 };
-        if nosum {
-            z.flags |= SIFT_COLZ_NOSUM;
-        }
-        if !ovf.is_null() {
-            let nw = words_of(n);
-            let os = crate::guard::opt_slice(ovf, nw);
-            if os.iter().any(|&w| w != 0) {
-                z.flags |= SIFT_COLZ_OVERFLOW;
-            }
-        }
-        z
-    }
+    let nw = words_of(n);
+    let nulls_s = (!nulls.is_null()).then(|| unsafe { crate::guard::opt_slice(nulls, nw) });
+    let ovf_s = (!ovf.is_null()).then(|| unsafe { crate::guard::opt_slice(ovf, nw) });
+    zone_to_c(zone_keys_slice(key, nulls_s, ovf_s, n, store))
 }
 pub unsafe fn sift_cchunk_zone_keys(
     key: &[i64],
@@ -110,45 +65,14 @@ pub unsafe fn sift_cchunk_zone_keys(
         if z.is_null() {
             return;
         }
-        let ks = key;
-        let out = zone_keys_inner(ks, nulls, ovf, n, store as u8);
-        *z = out;
+        *z = zone_keys_inner(key, nulls, ovf, n, store as u8);
     }
 }
 fn istr_zone(nulls: *const u64, ovf: *const u64, n: u32, off: &[u32], bytes: &[u8]) -> SiftCZoneC {
-    unsafe {
-        let mut z = SiftCZoneC {
-            nvals: n,
-            flags: SIFT_COLZ_INLINE,
-            set: [u64::MAX; 4],
-            ..SiftCZoneC::default()
-        };
-        let mut mn = i64::MAX;
-        let mut mx = i64::MIN;
-        for i in 0..(n as usize) {
-            if bit_test(nulls, i as u32) {
-                z.nnull += 1;
-                continue;
-            }
-            let s0 = off[i] as usize;
-            let s1 = off[i + 1] as usize;
-            let k = str_prefix(&bytes[s0..s1]);
-            mn = mn.min(k);
-            mx = mx.max(k);
-        }
-        if z.nnull < n {
-            z.min = mn;
-            z.max = mx;
-        }
-        if !ovf.is_null() {
-            let nw = words_of(n);
-            let os = crate::guard::opt_slice(ovf, nw);
-            if os.iter().any(|&w| w != 0) {
-                z.flags |= SIFT_COLZ_OVERFLOW;
-            }
-        }
-        z
-    }
+    let nw = words_of(n);
+    let nulls_s = (!nulls.is_null()).then(|| unsafe { crate::guard::opt_slice(nulls, nw) });
+    let ovf_s = (!ovf.is_null()).then(|| unsafe { crate::guard::opt_slice(ovf, nw) });
+    zone_to_c(istr_zone_slice(nulls_s, ovf_s, n, off, bytes, str_prefix))
 }
 pub unsafe extern "C" fn sift_rs_cchunk_zone(
     c: *const SiftCChunkC,
@@ -206,70 +130,18 @@ fn codec_choose(span: u64, n: u32) -> (u8, u8) {
         (SIFT_COLENC_FOR, fw)
     }
 }
-fn put_codec_payload(out: &mut Vec<u8>, enc: u8, bits: u8, u: &[u64], n: u32) {
-    if enc == SIFT_COLENC_FOR {
-        for &val in &u[..n as usize] {
-            match bits {
-                8 => out.push(val as u8),
-                16 => out.extend_from_slice(&(val as u16).to_le_bytes()),
-                32 => out.extend_from_slice(&(val as u32).to_le_bytes()),
-                _ => out.extend_from_slice(&val.to_le_bytes()),
-            }
-        }
-    } else {
-        let total_slots = words_of(n) * 64;
-        let b = u32::from(bits);
-        for s in (0..total_slots).step_by(64) {
-            let (mut acc, mut nb) = (0u64, 0u32);
-            for j in 0..64usize {
-                let i = s + j;
-                let val = if i < (n as usize) { u[i] } else { 0 };
-                acc |= val << nb;
-                nb += b;
-                if nb >= 32 {
-                    out.extend_from_slice(&(acc as u32).to_le_bytes());
-                    acc >>= 32;
-                    nb -= 32;
-                }
-            }
-        }
-    }
-}
 fn put_bitmap(out: &mut Vec<u8>, bits: *const u64, n: u32) {
-    let nw = words_of(n);
-    for w in 0..nw {
-        let mut x = if !bits.is_null() {
-            unsafe { *bits.add(w) }
-        } else {
-            0
-        };
-        if w == (n / 64) as usize {
-            x &= (1u64 << (n % 64)) - 1;
-        }
-        out.extend_from_slice(&x.to_le_bytes());
-    }
+    let bits_s = (!bits.is_null()).then(|| unsafe { crate::guard::opt_slice(bits, words_of(n)) });
+    put_bitmap_slice(out, bits_s, n);
 }
 fn put_tags(out: &mut Vec<u8>, vals: &SiftCValsC) {
     unsafe {
         let nov = bitmap_count(vals.ovf, vals.n);
-        let at = out.len();
-        out.resize(at + tags_bytes(nov), 0);
-        if vals.otag.is_null() || vals.ovf.is_null() {
-            return;
-        }
         let nw = words_of(vals.n);
-        let ovf = crate::guard::opt_slice(vals.ovf, nw);
-        let mut k = 0usize;
-        for (w, &word) in ovf.iter().enumerate() {
-            let mut m = word;
-            while m != 0 {
-                let tz = m.trailing_zeros() as usize;
-                let tag = *vals.otag.add(w * 64 + tz);
-                out[at + k / 2] |= tag << ((k % 2) * 4);
-                k += 1;
-                m &= m - 1;
-            }
-        }
+        let ovf = (!vals.ovf.is_null()).then(|| crate::guard::opt_slice(vals.ovf, nw));
+        let otag =
+            (!vals.otag.is_null()).then(|| crate::guard::opt_slice(vals.otag, vals.n as usize));
+        put_tags_slice(out, ovf, otag, tags_bytes(nov));
     }
 }
 fn kinds_mask(vals: &SiftCValsC) -> u32 {
@@ -549,22 +421,26 @@ fn unit_put_directory(out: &mut Vec<u8>, keys: &[u64], sb: u32) {
     let mut rowstart = Vec::with_capacity(SIFT_SB_PAGES + 1);
     let mut maxoff = Vec::with_capacity(SIFT_SB_PAGES);
     let (mut sparse, mut r) = (Vec::new(), 0usize);
-    for grp in keys.chunk_by(|a, b| (a >> 16) == (b >> 16)) {
-        let blk = (grp[0] >> 16) as u32;
+    while r < keys.len() {
+        let blk = (keys[r] >> 16) as u32;
         let page = (blk - sb * (SIFT_SB_PAGES as u32)) as usize;
-        let mo = (grp[grp.len() - 1] & 0xFFFF) as u32;
+        let mut j = r;
+        while j < keys.len() && ((keys[j] >> 16) as u32) == blk {
+            j += 1;
+        }
+        let mo = (keys[j - 1] & 0xFFFF) as u32;
         pagemask[page / 64] |= 1u64 << (page % 64);
         rowstart.push(r as u32);
         maxoff.push(mo as u16);
-        if mo != grp.len() as u32 {
+        if mo != (j - r) as u32 {
             let at = sparse.len();
             sparse.resize(at + mo.div_ceil(8) as usize, 0);
-            for &key in grp {
+            for &key in &keys[r..j] {
                 let bit = ((key & 0xFFFF) as usize) - 1;
                 sparse[at + bit / 8] |= 1u8 << (bit % 8);
             }
         }
-        r += grp.len();
+        r = j;
     }
     let np = maxoff.len() as u32;
     rowstart.push(nrows);
@@ -591,19 +467,22 @@ fn bits_for(v: u32) -> u32 {
 fn unit_put_directory_keyed(out: &mut Vec<u8>, keys: &[u64], body: Option<&mut Vec<u8>>) {
     let (nrows, mut delta, mut cnt) = (keys.len(), Vec::new(), Vec::new());
     let mut off = Vec::with_capacity(nrows);
-    let (mut blk0, mut prev) = (0u32, 0u32);
-    for grp in keys.chunk_by(|a, b| (a >> 16) == (b >> 16)) {
-        let blk = (grp[0] >> 16) as u32;
-        for &key in grp {
-            off.push(((key & 0xFFFF) as u32) - 1);
+    let (mut blk0, mut prev, mut r) = (0u32, 0u32, 0usize);
+    while r < nrows {
+        let blk = (keys[r] >> 16) as u32;
+        let mut j = r;
+        while j < nrows && ((keys[j] >> 16) as u32) == blk {
+            off.push(((keys[j] & 0xFFFF) as u32) - 1);
+            j += 1;
         }
         if cnt.is_empty() {
             blk0 = blk;
         } else {
             delta.push(blk - prev - 1);
         }
-        cnt.push((grp.len() - 1) as u32);
+        cnt.push((j - r - 1) as u32);
         prev = blk;
+        r = j;
     }
     let np = cnt.len() as u32;
     let mx0 = delta.iter().copied().fold(0u32, |a, x| a | x);

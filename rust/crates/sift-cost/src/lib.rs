@@ -5,6 +5,7 @@
 //! Mirrors `src/agg/cost/*`, `src/agg/star/cost.*`, `src/agg/hybrid/{hybrid,sel}.*`,
 //! and `src/agg/plan/part_price.c`.
 
+pub mod abi_inputs;
 pub mod analytical_cost;
 pub mod card_est;
 pub mod card_est_test;
@@ -15,6 +16,7 @@ pub mod hybrid_cost;
 pub mod join_plan;
 pub mod join_push;
 pub mod model;
+pub mod par_path_cost;
 pub mod plan_cost;
 pub mod plan_tail;
 pub mod price;

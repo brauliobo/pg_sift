@@ -1,6 +1,6 @@
 use crate::gpu::vk::abi::{
-    Buf, Ent, K_DEVICE, MIN_SLABS, SIFT_VK_CACHE_MIN, SIFT_VK_DC_ALL_NULL, SIFT_VK_VRAM_FIXED,
-    SLAB_BYTES, SLAB_WORDS, SiftVk, SiftVkJob, SiftVkKey, Slab, TAB_BYTES_MAX, TAB_MAX, UP_CAP,
+    Buf, Ent, K_DEVICE, MIN_SLABS, SIFT_VK_CACHE_MIN, SIFT_VK_DC_ALL_NULL, SLAB_BYTES, SLAB_WORDS,
+    SiftVk, SiftVkJob, SiftVkKey, Slab, TAB_BYTES_MAX, TAB_MAX, UP_CAP,
     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
     VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_ENT_NONE, VkBufferCopy,
 };
@@ -10,38 +10,17 @@ use crate::gpu::vk::mem::{
 };
 use crate::gpu::vk::pipe::{bind_buffers, slots_alloc, slots_release};
 use crate::gpu::vk::run::{copy_buffer, settle_all};
-const ENT_PER_SLAB: u64 = 1024;
-const ENT_START_SLAB: u64 = 128;
+use sift_gpu::slab_cache::{
+    ENT_PER_SLAB, cache_delete_slot as pure_cache_delete_slot, cache_find_idx_raw,
+    cache_slabs_for_budget, compute_ent_sizes, ent_grow_table, release_held_slabs,
+    slab_evict as pure_slab_evict, slab_for as pure_slab_for, slab_link as pure_slab_link,
+    slab_lru as pure_slab_lru, vk_key_hash,
+};
 const ARENA_USAGE: u32 = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
     | VK_BUFFER_USAGE_TRANSFER_DST_BIT
     | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-fn key_hash(k: &SiftVkKey) -> u64 {
-    let words = [
-        u64::from(k.spc) | (u64::from(k.db) << 32),
-        k.rel,
-        u64::from(k.part_id) | (u64::from(k.col_id) << 32),
-        k.part_gen,
-        u64::from(k.granule_id) | (u64::from(k.flags) << 32),
-    ];
-    let mut h = 0x9E37_79B9_7F4A_7C15u64;
-    for w in words {
-        h ^= w
-            .wrapping_add(0x9E37_79B9_7F4A_7C15)
-            .wrapping_add(h << 6)
-            .wrapping_add(h >> 2);
-        h = h.wrapping_mul(0xff51_afd7_ed55_8ccd);
-        h ^= h >> 33;
-    }
-    h
-}
 fn cache_slabs(vk: &SiftVk, bytes: u64) -> u32 {
-    let limit = u64::from(vk.props.max_storage_buffer_range()).min((4u64 << 30) - SLAB_BYTES);
-    let room = if vk.envelope > SIFT_VK_VRAM_FIXED {
-        vk.envelope - SIFT_VK_VRAM_FIXED
-    } else {
-        SIFT_VK_CACHE_MIN
-    };
-    (bytes.min(limit).min(room) / SLAB_BYTES) as u32
+    cache_slabs_for_budget(vk.props.max_storage_buffer_range(), vk.envelope, bytes)
 }
 pub fn release_cache(vk: &mut SiftVk) {
     let slab_bytes = (vk.slab.len() * core::mem::size_of::<Slab>()) as i64;
@@ -90,14 +69,7 @@ pub fn make_cache(vk: &mut SiftVk, bytes: u64) -> bool {
     vk.arena = arena;
     vk.nslab = n;
     vk.slab = vec![Slab::default(); n as usize];
-    let mut nent_max = 4096u32;
-    while u64::from(nent_max) < u64::from(n) * ENT_PER_SLAB * 2 {
-        nent_max <<= 1;
-    }
-    let mut nent = 4096u32;
-    while u64::from(nent) < u64::from(n) * ENT_START_SLAB * 2 {
-        nent <<= 1;
-    }
+    let (nent, nent_max) = compute_ent_sizes(n);
     vk.nent_max = nent_max;
     vk.used = 0;
     vk.ent = vec![Ent::default(); nent as usize];
@@ -110,22 +82,7 @@ pub fn make_cache(vk: &mut SiftVk, bytes: u64) -> bool {
     true
 }
 pub fn cache_find_idx(vk: &SiftVk, k: &SiftVkKey) -> Option<usize> {
-    if vk.ent.is_empty() {
-        return None;
-    }
-    let h = key_hash(k) as u32;
-    let mask = (vk.ent.len() as u32) - 1;
-    let mut i = h & mask;
-    loop {
-        let e = &vk.ent[i as usize];
-        if e.used == 0 {
-            return None;
-        }
-        if e.hash == h && e.key == *k {
-            return Some(i as usize);
-        }
-        i = (i + 1) & mask;
-    }
+    cache_find_idx_raw(&vk.ent, k)
 }
 pub fn cache_touch(vk: &mut SiftVk, idx: usize) {
     let si = vk.ent[idx].slab as usize;
@@ -133,141 +90,23 @@ pub fn cache_touch(vk: &mut SiftVk, idx: usize) {
     vk.slab[si].stamp = vk.clock;
     vk.slab[si].pin = vk.batch;
 }
-fn slab_link(vk: &mut SiftVk, idx: u32) {
-    let si = vk.ent[idx as usize].slab as usize;
-    let head = vk.slab[si].ent_head;
-    vk.ent[idx as usize].slab_prev = VK_ENT_NONE;
-    vk.ent[idx as usize].slab_next = head;
-    if head != VK_ENT_NONE {
-        vk.ent[head as usize].slab_prev = idx;
-    }
-    vk.slab[si].ent_head = idx;
-    vk.slab[si].ent_count += 1;
-}
-fn slab_unlink(vk: &mut SiftVk, idx: u32) {
-    let e = vk.ent[idx as usize];
-    let si = e.slab as usize;
-    if e.slab_prev != VK_ENT_NONE {
-        vk.ent[e.slab_prev as usize].slab_next = e.slab_next;
-    } else {
-        vk.slab[si].ent_head = e.slab_next;
-    }
-    if e.slab_next != VK_ENT_NONE {
-        vk.ent[e.slab_next as usize].slab_prev = e.slab_prev;
-    }
-    vk.slab[si].ent_count = vk.slab[si].ent_count.saturating_sub(1);
-}
-fn slab_moved(vk: &mut SiftVk, to: u32) {
-    let e = vk.ent[to as usize];
-    if e.slab_prev != VK_ENT_NONE {
-        vk.ent[e.slab_prev as usize].slab_next = to;
-    } else {
-        vk.slab[e.slab as usize].ent_head = to;
-    }
-    if e.slab_next != VK_ENT_NONE {
-        vk.ent[e.slab_next as usize].slab_prev = to;
-    }
-}
-fn cache_delete_slot(vk: &mut SiftVk, mut hole: u32) {
-    let mask = (vk.ent.len() as u32) - 1;
-    let mut cur = hole;
-    slab_unlink(vk, hole);
-    vk.used = vk.used.saturating_sub(1);
-    loop {
-        cur = (cur + 1) & mask;
-        let e = vk.ent[cur as usize];
-        if e.used == 0 {
-            break;
-        }
-        if (cur.wrapping_sub(e.hash) & mask) >= (cur.wrapping_sub(hole) & mask) {
-            vk.ent[hole as usize] = e;
-            slab_moved(vk, hole);
-            hole = cur;
-        }
-    }
-    vk.ent[hole as usize].used = 0;
-}
 pub fn cache_remove_key(vk: &mut SiftVk, k: &SiftVkKey) {
     if let Some(idx) = cache_find_idx(vk, k) {
-        cache_delete_slot(vk, idx as u32);
+        pure_cache_delete_slot(&mut vk.slab, &mut vk.ent, &mut vk.used, idx as u32);
     }
 }
 fn slab_evict(vk: &mut SiftVk, si: usize) {
-    while vk.slab[si].ent_head != VK_ENT_NONE {
-        let head = vk.slab[si].ent_head;
-        cache_delete_slot(vk, head);
-    }
-    vk.slab[si].used = 0;
-    vk.slab[si].slab_gen += 1;
-    vk.evict_gen += 1;
-}
-fn slab_lru(vk: &SiftVk) -> Option<usize> {
-    let mut best: Option<usize> = None;
-    for i in 0..vk.nslab as usize {
-        let s = &vk.slab[i];
-        if (s.ent_head != VK_ENT_NONE || s.used > 0)
-            && s.pin <= vk.done_batch
-            && !s.held
-            && best.is_none_or(|b| s.stamp < vk.slab[b].stamp)
-        {
-            best = Some(i);
-        }
-    }
-    best
-}
-fn slab_for(vk: &mut SiftVk, words: u32) -> Option<usize> {
-    if vk.cur >= 0 {
-        let c = vk.cur as usize;
-        if vk.slab[c].used + words <= SLAB_WORDS {
-            return Some(c);
-        }
-    }
-    let mut fit: Option<usize> = None;
-    for i in 0..vk.nslab as usize {
-        let s = &vk.slab[i];
-        if s.used > 0
-            && s.used + words <= SLAB_WORDS
-            && fit.is_none_or(|f| s.used > vk.slab[f].used)
-        {
-            fit = Some(i);
-        }
-    }
-    if fit.is_some() {
-        return fit;
-    }
-    for i in 0..vk.nslab as usize {
-        let s = &vk.slab[i];
-        if s.used == 0 && s.pin <= vk.done_batch {
-            return Some(i);
-        }
-    }
-    if let Some(best) = slab_lru(vk) {
-        slab_evict(vk, best);
-        return Some(best);
-    }
-    None
+    pure_slab_evict(
+        &mut vk.slab,
+        &mut vk.ent,
+        &mut vk.used,
+        &mut vk.evict_gen,
+        si,
+    );
 }
 fn ent_grow(vk: &mut SiftVk) -> bool {
-    let old_n = vk.ent.len();
-    let n = old_n * 2;
-    let mask = (n as u32) - 1;
-    let old = core::mem::replace(&mut vk.ent, vec![Ent::default(); n]);
-    for i in 0..vk.nslab as usize {
-        vk.slab[i].ent_head = VK_ENT_NONE;
-        vk.slab[i].ent_count = 0;
-    }
-    for e in old {
-        if e.used == 0 {
-            continue;
-        }
-        let mut j = e.hash & mask;
-        while vk.ent[j as usize].used != 0 {
-            j = (j + 1) & mask;
-        }
-        vk.ent[j as usize] = e;
-        slab_link(vk, j);
-    }
-    account(vk, ((n - old_n) * core::mem::size_of::<Ent>()) as i64);
+    let delta = ent_grow_table(&mut vk.slab, &mut vk.ent, vk.nslab as usize);
+    account(vk, delta);
     true
 }
 pub fn cache_insert(vk: &mut SiftVk, k: &SiftVkKey, words: u32, woff: &mut u32) -> Option<usize> {
@@ -275,12 +114,27 @@ pub fn cache_insert(vk: &mut SiftVk, k: &SiftVkKey, words: u32, woff: &mut u32) 
         if (vk.ent.len() as u32) < vk.nent_max && ent_grow(vk) {
             continue;
         }
-        let lru = slab_lru(vk)?;
-        slab_evict(vk, lru);
+        let lru = pure_slab_lru(&vk.slab, vk.nslab as usize, vk.done_batch)?;
+        pure_slab_evict(
+            &mut vk.slab,
+            &mut vk.ent,
+            &mut vk.used,
+            &mut vk.evict_gen,
+            lru,
+        );
     }
-    let si = slab_for(vk, words)?;
+    let si = pure_slab_for(
+        &mut vk.slab,
+        &mut vk.ent,
+        vk.nslab as usize,
+        vk.cur,
+        vk.done_batch,
+        &mut vk.used,
+        &mut vk.evict_gen,
+        words,
+    )?;
     vk.cur = si as i64;
-    let h = key_hash(k) as u32;
+    let h = vk_key_hash(k) as u32;
     let mask = (vk.ent.len() as u32) - 1;
     let mut i = h & mask;
     while vk.ent[i as usize].used != 0 {
@@ -301,7 +155,7 @@ pub fn cache_insert(vk: &mut SiftVk, k: &SiftVkKey, words: u32, woff: &mut u32) 
         used: 1,
     };
     vk.used += 1;
-    slab_link(vk, i);
+    pure_slab_link(&mut vk.slab, &mut vk.ent, i);
     Some(i as usize)
 }
 pub unsafe fn job_resident(vk: &mut SiftVk, job: &SiftVkJob) -> bool {
@@ -328,9 +182,7 @@ pub unsafe fn job_resident(vk: &mut SiftVk, job: &SiftVkJob) -> bool {
     }
 }
 pub fn job_release(vk: &mut SiftVk) {
-    for s in &mut vk.slab[..vk.nslab as usize] {
-        s.held = false;
-    }
+    release_held_slabs(&mut vk.slab, vk.nslab as usize);
 }
 pub unsafe extern "C" fn sift_vk_resident_share(
     vk: *mut SiftVk,

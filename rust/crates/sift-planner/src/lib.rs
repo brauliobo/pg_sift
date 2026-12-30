@@ -27,6 +27,7 @@ pub mod rewrite_rules;
 pub mod runtime_layout;
 pub mod single;
 pub mod sort_layout;
+pub mod star_intersect;
 pub mod star_run_plan;
 pub mod tourn_sched;
 pub mod transforms;

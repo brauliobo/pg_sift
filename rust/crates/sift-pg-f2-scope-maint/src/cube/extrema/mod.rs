@@ -4,14 +4,13 @@ use crate::f2::cube::abi::{
     SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeLeafAggC,
     SiftScopeNeedMaskC, SiftScopeShapeC,
 };
-use crate::f2::cube::{palloc, pfree};
+use crate::f2::cube::pfree;
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
 use sift_f2_wire::meas_mask::SiftMeasMask;
 pub(crate) mod dset;
-use crate::f2::consts::SIFT_EXT_TOP2_CNT_SAT;
 pub(crate) use dset::*;
 pub(crate) trait ExtFields {
     fn ext_fields_mut(&mut self) -> (&mut i64, &mut i64, &mut u32, &mut u32, &mut u32, &mut u32);
@@ -332,26 +331,3 @@ pub(crate) fn leaf_bin_merge(l: &mut SiftScopeLeafAggC, o: &SiftScopeLeafAggC) {
     }
 }
 pub(crate) use crate::f2::cube::dirty_sub::leaf_bin_sub;
-use sift_f2_cube::shape::{ext_pack_cnt, ext_pack_delta, ext_pack_make};
-#[inline]
-const fn cmp3_i64(a: i64, b: i64) -> i32 {
-    if a > b {
-        1
-    } else if a < b {
-        -1
-    } else {
-        0
-    }
-}
-#[inline]
-fn ext_sub_bound(matched: bool, dcnt: &mut u64, scnt: u64) -> bool {
-    if !matched {
-        return false;
-    }
-    if *dcnt > 0 && scnt > 0 && *dcnt > scnt {
-        *dcnt -= scnt;
-        return false;
-    }
-    *dcnt = 0;
-    true
-}

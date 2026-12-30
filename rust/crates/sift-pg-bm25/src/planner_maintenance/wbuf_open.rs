@@ -6,33 +6,17 @@ use crate::consts::{
 };
 use crate::planner_maintenance::write_buffer;
 use core::cell::Cell;
-use core::hint::spin_loop;
-use core::ptr;
-use core::sync::atomic::{AtomicU64, Ordering, fence};
 use sift_abi::ffi::CRelFileLocator;
+use sift_bm25::wbuf_open_table::{
+    SIFT_WBUF_HEADER_SIZE, SIFT_WBUF_SUMMARY_SEALED, WBUF_OPEN_SLOTS, WbufOpenSlot,
+    WbufSummaryData, decode_wbuf_summary, init_open_slots, wbuf_open_add_with,
+    wbuf_open_clear_with, wbuf_open_tag as pure_wbuf_open_tag, wbuf_open_totals_with,
+};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE};
-const WBUF_OPEN_SLOTS: usize = 256;
-const WBUF_OPEN_PROBES: usize = 8;
-const SIFT_WBUF_SUMMARY_SEALED: u32 = 0x0001;
-const SIFT_WBUF_HEADER_SIZE: usize = 104;
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub(super) struct WbufSummaryData {
-    magic: u32,
-    pub(super) flags: u32,
-    ndocs: u64,
-    sum_dl: u64,
-}
 const _: () = assert!(SIFT_WBUF_HEADER_SIZE == 104);
 const _: () = assert!(SIFT_WBUF_SUMMARY_OFF == 104);
 const _: () = assert!(core::mem::size_of::<WbufSummaryData>() == 24);
-#[repr(C)]
-struct WbufOpenSlot {
-    tag: AtomicU64,
-    ndocs: AtomicU64,
-    sum_dl: AtomicU64,
-}
 #[derive(Copy, Clone)]
 struct OpenTablePtr {
     base: *mut u8,
@@ -63,29 +47,11 @@ fn slot_ref(t: OpenTablePtr, idx: usize) -> &'static WbufOpenSlot {
 }
 pub(crate) unsafe fn init_open_table_raw(base: *mut u8, stride: usize) {
     let t = OpenTablePtr { base, stride };
-    for i in 0..WBUF_OPEN_SLOTS {
-        let s = slot_ref(t, i);
-        s.tag.store(0, Ordering::Relaxed);
-        s.ndocs.store(0, Ordering::Relaxed);
-        s.sum_dl.store(0, Ordering::Relaxed);
-    }
-}
-#[inline]
-fn splitmix64(mut x: u64) -> u64 {
-    x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    x ^ (x >> 31)
+    init_open_slots(|i| slot_ref(t, i));
 }
 #[inline]
 fn wbuf_open_tag(loc: &CRelFileLocator, seg_gen: u64) -> u64 {
-    let k0 = (u64::from(loc.spc_oid) << 32) | u64::from(loc.db_oid);
-    let k1 = u64::from(loc.rel_number);
-    let h = splitmix64(k0 ^ 0x5742_5546)
-        ^ splitmix64(k1.wrapping_mul(0x9E37_79B1))
-        ^ splitmix64(seg_gen);
-    let even = h & !1u64;
-    if even == 0 { 2 } else { even }
+    pure_wbuf_open_tag(loc.spc_oid, loc.db_oid, loc.rel_number, seg_gen)
 }
 pub(crate) fn wbuf_open_add(
     loc: &CRelFileLocator,
@@ -97,78 +63,9 @@ pub(crate) fn wbuf_open_add(
         return Ok(());
     }
     let t = open_table()?;
-    let tag = wbuf_open_tag(loc, seg_gen);
-    let base = ((tag >> 1) as usize) & (WBUF_OPEN_SLOTS - 1);
-    for i in 0..WBUF_OPEN_PROBES {
-        let s = slot_ref(t, base + i);
-        if s.tag.load(Ordering::Acquire) == tag {
-            s.ndocs.fetch_add(ndocs, Ordering::Relaxed);
-            s.sum_dl.fetch_add(sum_dl, Ordering::Relaxed);
-            return Ok(());
-        }
-    }
-    for attempt in 0..1024 {
-        let mut first_empty = None;
-        let mut saw_busy = false;
-        for i in 0..WBUF_OPEN_PROBES {
-            let s = slot_ref(t, base + i);
-            let cur = s.tag.load(Ordering::Acquire);
-            if cur == tag {
-                s.ndocs.fetch_add(ndocs, Ordering::Relaxed);
-                s.sum_dl.fetch_add(sum_dl, Ordering::Relaxed);
-                return Ok(());
-            }
-            if cur == 1 {
-                saw_busy = true;
-            } else if cur == 0 && first_empty.is_none() {
-                first_empty = Some(i);
-            }
-        }
-        // Wait for any in-flight initializer in the probe window before claiming a slot,
-        // so concurrent first writers to a new open buffer do not create duplicate slots.
-        if saw_busy {
-            if attempt >= 16 {
-                std::thread::yield_now();
-            } else {
-                spin_loop();
-            }
-            continue;
-        }
-        if let Some(i) = first_empty {
-            let s = slot_ref(t, base + i);
-            if s.tag
-                .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Relaxed)
-                .is_ok()
-            {
-                s.ndocs.store(ndocs, Ordering::Relaxed);
-                s.sum_dl.store(sum_dl, Ordering::Relaxed);
-                fence(Ordering::Release);
-                s.tag.store(tag, Ordering::Release);
-                return Ok(());
-            }
-            spin_loop();
-            continue;
-        }
-        let s = slot_ref(t, base);
-        let cur = s.tag.load(Ordering::Acquire);
-        if cur == tag {
-            s.ndocs.fetch_add(ndocs, Ordering::Relaxed);
-            s.sum_dl.fetch_add(sum_dl, Ordering::Relaxed);
-            return Ok(());
-        }
-        if (cur & 1) == 0
-            && s.tag
-                .compare_exchange(cur, 1, Ordering::AcqRel, Ordering::Relaxed)
-                .is_ok()
-        {
-            s.ndocs.store(ndocs, Ordering::Relaxed);
-            s.sum_dl.store(sum_dl, Ordering::Relaxed);
-            fence(Ordering::Release);
-            s.tag.store(tag, Ordering::Release);
-            return Ok(());
-        }
-        spin_loop();
-    }
+    wbuf_open_add_with(wbuf_open_tag(loc, seg_gen), ndocs, sum_dl, |i| {
+        slot_ref(t, i)
+    });
     Ok(())
 }
 pub(crate) fn wbuf_open_clear(loc: &CRelFileLocator, seg_gen: u64) -> Result<(), SiftError> {
@@ -176,14 +73,7 @@ pub(crate) fn wbuf_open_clear(loc: &CRelFileLocator, seg_gen: u64) -> Result<(),
         return Ok(());
     }
     let t = open_table()?;
-    let tag = wbuf_open_tag(loc, seg_gen);
-    let base = ((tag >> 1) as usize) & (WBUF_OPEN_SLOTS - 1);
-    for i in 0..WBUF_OPEN_PROBES {
-        let s = slot_ref(t, base + i);
-        let _ = s
-            .tag
-            .compare_exchange(tag, 0, Ordering::AcqRel, Ordering::Relaxed);
-    }
+    wbuf_open_clear_with(wbuf_open_tag(loc, seg_gen), |i| slot_ref(t, i));
     Ok(())
 }
 pub(crate) fn wbuf_open_totals(
@@ -194,60 +84,17 @@ pub(crate) fn wbuf_open_totals(
         return Ok(None);
     }
     let t = open_table()?;
-    let tag = wbuf_open_tag(loc, seg_gen);
-    let base = ((tag >> 1) as usize) & (WBUF_OPEN_SLOTS - 1);
-    for attempt in 0..64 {
-        let mut found = false;
-        let mut retry = false;
-        let (mut tot_nd, mut tot_dl) = (0u64, 0u64);
-        for i in 0..WBUF_OPEN_PROBES {
-            let s = slot_ref(t, base + i);
-            let cur = s.tag.load(Ordering::Acquire);
-            if cur == 1 {
-                retry = true;
-                break;
-            }
-            if cur == tag {
-                fence(Ordering::Acquire);
-                let nd = s.ndocs.load(Ordering::Relaxed);
-                let dl = s.sum_dl.load(Ordering::Relaxed);
-                fence(Ordering::Acquire);
-                if s.tag.load(Ordering::Acquire) != tag {
-                    retry = true;
-                    break;
-                }
-                tot_nd += nd;
-                tot_dl += dl;
-                found = true;
-            }
-        }
-        if !retry {
-            return Ok(found.then_some((tot_nd, tot_dl)));
-        }
-        if attempt >= 16 {
-            std::thread::yield_now();
-        } else {
-            spin_loop();
-        }
-    }
-    Ok(None)
+    Ok(wbuf_open_totals_with(wbuf_open_tag(loc, seg_gen), |i| {
+        slot_ref(t, i)
+    }))
 }
 #[inline]
 pub(super) unsafe fn read_summary_from_page(
     page_data: *const u8,
     used: usize,
 ) -> Option<WbufSummaryData> {
-    if used < SIFT_WBUF_SUMMARY_OFF + core::mem::size_of::<WbufSummaryData>() {
-        return None;
-    }
-    let sum = unsafe {
-        ptr::read_unaligned(
-            page_data
-                .add(SIFT_WBUF_SUMMARY_OFF)
-                .cast::<WbufSummaryData>(),
-        )
-    };
-    (sum.magic == SIFT_WBUF_SUMMARY_MAGIC).then_some(sum)
+    let slice = unsafe { sift_pg_base::guard::opt_slice(page_data, used) };
+    decode_wbuf_summary(slice, SIFT_WBUF_SUMMARY_OFF, SIFT_WBUF_SUMMARY_MAGIC)
 }
 pub(crate) fn wbuf_stamp_summary(
     index: *mut sift_abi::HostRel,

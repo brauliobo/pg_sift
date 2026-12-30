@@ -77,6 +77,7 @@ name = "sift-col-am"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
+ "sift-codec",
  "sift-col-api",
  "sift-f2-wire",
  "sift-host",

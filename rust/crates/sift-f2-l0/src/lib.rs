@@ -5,6 +5,7 @@
 //! Safe `RowBuf` & `GBuf`, Bulk Staged Builder (`LoserTree` + `P1Summary`), and
 //! Unique Constraint Enforcement (`sift-f2-l0`).
 
+pub mod cluster_order;
 pub mod del_route;
 pub mod delvec;
 pub mod delvec_algo;

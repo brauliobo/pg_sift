@@ -2,27 +2,15 @@ use crate::plan::abi::star::{
     CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SSC_F64, SSC_STR, SSP_EXACT, SSP_NONE,
     star_anti, star_dense_row, star_hash_bytes64, star_keeps_fact, star_mix64, star_period,
 };
+pub use crate::plan::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM};
 use crate::plan::star::push::{push_hash_col_with, sift_star_push};
 use core::ffi::c_int;
-use sift_pg_agg_abi::acc_par_wordsink::SAGG_SRC_ATTR;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
-const SIFT_INTERSECT_MAX_HT_CAP: u32 = 262_144;
-const SIFT_INTERSECT_MAX_BYTES: u64 = 4 * 1024 * 1024;
-const SIFT_INTERSECT_MAX_KEEP: u64 = 256 * 1024;
-pub use crate::plan::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM};
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftStarXDimMeta {
-    pub mode: u32,
-    pub nkeys: c_int,
-    pub kx: [c_int; SIFT_STAR_MAX_KEYS],
-    pub fsrc: [u32; SIFT_STAR_MAX_KEYS],
-    pub fatt: [c_int; SIFT_STAR_MAX_KEYS],
-    pub fdim: [c_int; SIFT_STAR_MAX_KEYS],
-    pub fslot: [c_int; SIFT_STAR_MAX_KEYS],
-    pub ftype: [u32; SIFT_STAR_MAX_KEYS],
-    pub ktype: [u32; SIFT_STAR_MAX_KEYS],
-}
+pub use sift_planner::star_intersect::CSiftStarXDimMeta;
+use sift_planner::star_intersect::{
+    INTERSECT_MAX_KEEP as SIFT_INTERSECT_MAX_KEEP, StarDimSummary, StarIntersectPlan, SubsetFilter,
+    overlap_ht_capacity,
+};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStarIntersectOut {
@@ -32,17 +20,13 @@ pub struct CSiftStarIntersectOut {
     pub push: CSiftStarPush,
 }
 sift_pg_base::from_zeros!(CSiftStarIntersectOut);
-#[derive(Copy, Clone)]
-struct SubsetFilter {
-    dim_idx: usize,
-    map: [usize; SIFT_STAR_MAX_KEYS],
-}
 struct IntersectCtx<'a> {
     xdim: &'a [CSiftStarXDimMeta],
     dim: &'a [CSiftStarDim],
     pushes: [bool; SIFT_STAR_MAX_DIMS],
     eligible: [bool; SIFT_STAR_MAX_DIMS],
     budget: u64,
+    plan: StarIntersectPlan<'a>,
 }
 impl<'a> IntersectCtx<'a> {
     fn new(
@@ -55,6 +39,7 @@ impl<'a> IntersectCtx<'a> {
     ) -> Self {
         let mut pushes = [false; SIFT_STAR_MAX_DIMS];
         let mut eligible = [false; SIFT_STAR_MAX_DIMS];
+        let mut summaries = [StarDimSummary::default(); SIFT_STAR_MAX_DIMS];
         for d in 0..xdim.len() {
             let dm = &dim[d];
             pushes[d] = pushes_in[d];
@@ -67,6 +52,15 @@ impl<'a> IntersectCtx<'a> {
                 && !star_anti(dm.shape.mode)
                 && dm.shape.nkeys > 0
                 && dm.ndistinct > 0;
+            summaries[d] = StarDimSummary {
+                nkeys: dm.shape.nkeys,
+                ndistinct: dm.ndistinct,
+                kcls: dm.shape.kcls,
+                null_safe: dm.shape.null_safe,
+                date_to_ts_mask: dm.shape.date_to_ts_mask,
+                dim_date_to_ts_mask: dm.shape.dim_date_to_ts_mask,
+                eligible: eligible[d],
+            };
         }
         Self {
             xdim,
@@ -74,74 +68,8 @@ impl<'a> IntersectCtx<'a> {
             pushes,
             eligible,
             budget,
+            plan: StarIntersectPlan::new(xdim, summaries),
         }
-    }
-    fn keys_match(&self, da: usize, ka: usize, db: usize, kb: usize) -> bool {
-        let xa = &self.xdim[da];
-        let xb = &self.xdim[db];
-        let a = &self.dim[da];
-        let b = &self.dim[db];
-        let ma = a.shape.date_to_ts_mask | a.shape.dim_date_to_ts_mask;
-        let mb = b.shape.date_to_ts_mask | b.shape.dim_date_to_ts_mask;
-        if xa.kx[ka] != 0 || xb.kx[kb] != 0 || xa.fsrc[ka] != xb.fsrc[kb] {
-            return false;
-        }
-        match xa.fsrc[ka] {
-            SAGG_SRC_ATTR => {
-                if xa.fatt[ka] != xb.fatt[kb] {
-                    return false;
-                }
-            }
-            SAGG_SRC_ELEM => {
-                if xa.fslot[ka] != xb.fslot[kb] {
-                    return false;
-                }
-            }
-            SAGG_SRC_DIM => {
-                if xa.fdim[ka] != xb.fdim[kb] || xa.fslot[ka] != xb.fslot[kb] {
-                    return false;
-                }
-            }
-            _ => return false,
-        }
-        if a.shape.kcls[ka] != b.shape.kcls[kb] {
-            return false;
-        }
-        if ((a.shape.null_safe >> ka) & 1) != 0 || ((b.shape.null_safe >> kb) & 1) != 0 {
-            return false;
-        }
-        if ((ma >> ka) & 1) != ((mb >> kb) & 1) {
-            return false;
-        }
-        if a.shape.kcls[ka] == SSC_STR
-            && (xa.ftype[ka] != xb.ftype[kb] || xa.ktype[ka] != xb.ktype[kb])
-        {
-            return false;
-        }
-        true
-    }
-    fn map_subset(&self, da: usize, db: usize, map: &mut [usize; SIFT_STAR_MAX_KEYS]) -> bool {
-        let na = self.dim[da].shape.nkeys as usize;
-        let nb = self.dim[db].shape.nkeys as usize;
-        for (kb, slot) in map.iter_mut().enumerate().take(nb) {
-            let mut found = None;
-            for ka in 0..na {
-                if self.keys_match(da, ka, db, kb) {
-                    found = Some(ka);
-                    break;
-                }
-            }
-            let Some(ka) = found else {
-                return false;
-            };
-            *slot = ka;
-        }
-        true
-    }
-    fn same_key_set(&self, da: usize, db: usize) -> bool {
-        let mut m1 = [0usize; SIFT_STAR_MAX_KEYS];
-        let mut m2 = [0usize; SIFT_STAR_MAX_KEYS];
-        self.map_subset(da, db, &mut m1) && self.map_subset(db, da, &mut m2)
     }
     fn map_overlap(
         &self,
@@ -150,58 +78,13 @@ impl<'a> IntersectCtx<'a> {
         ka_out: &mut [usize; SIFT_STAR_MAX_KEYS],
         kb_out: &mut [usize; SIFT_STAR_MAX_KEYS],
     ) -> usize {
-        let na = self.dim[da].shape.nkeys as usize;
-        let nb = self.dim[db].shape.nkeys as usize;
-        let mut nc = 0usize;
-        for ka in 0..na {
-            for kb in 0..nb {
-                if self.keys_match(da, ka, db, kb) {
-                    ka_out[nc] = ka;
-                    kb_out[nc] = kb;
-                    nc += 1;
-                    break;
-                }
-            }
-        }
-        nc
+        self.plan.map_overlap(da, db, ka_out, kb_out)
     }
     fn find_dominated(&self) -> [bool; SIFT_STAR_MAX_DIMS] {
-        let mut dominated = [false; SIFT_STAR_MAX_DIMS];
-        let nd = self.xdim.len();
-        for d in 0..nd {
-            if !self.eligible[d] || dominated[d] || self.dim[d].shape.nkeys < 2 {
-                continue;
-            }
-            for e in (d + 1)..nd {
-                if !self.eligible[e]
-                    || dominated[e]
-                    || self.dim[e].shape.nkeys < 2
-                    || !self.same_key_set(d, e)
-                {
-                    continue;
-                }
-                if self.dim[e].ndistinct < self.dim[d].ndistinct {
-                    dominated[d] = true;
-                    break;
-                }
-                dominated[e] = true;
-            }
-        }
-        dominated
+        self.plan.find_dominated()
     }
     fn collect_subsets(&self, d: usize, subs: &mut [SubsetFilter; SIFT_STAR_MAX_DIMS]) -> usize {
-        let mut nsubs = 0usize;
-        for e in 0..self.xdim.len() {
-            if e == d || !self.eligible[e] {
-                continue;
-            }
-            let mut map = [0usize; SIFT_STAR_MAX_KEYS];
-            if self.map_subset(d, e, &mut map) {
-                subs[nsubs] = SubsetFilter { dim_idx: e, map };
-                nsubs += 1;
-            }
-        }
-        nsubs
+        self.plan.collect_subsets(d, subs)
     }
 }
 #[inline]
@@ -320,17 +203,10 @@ fn probe_all_subsets(
     true
 }
 fn build_overlap_ht(b: &CSiftStarDim, bcols: &[usize], budget: u64) -> Option<Vec<u32>> {
-    let lim = (budget / 4).min(SIFT_INTERSECT_MAX_BYTES);
-    if b.dense || b.ndistinct == 0 {
+    if b.dense {
         return None;
     }
-    let mut cap = 16u32;
-    while u64::from(cap) < u64::from(b.ndistinct) * 2 && cap < SIFT_INTERSECT_MAX_HT_CAP {
-        cap *= 2;
-    }
-    if u64::from(cap) < u64::from(b.ndistinct) * 2 || u64::from(cap) * 4 > lim {
-        return None;
-    }
+    let cap = overlap_ht_capacity(b.ndistinct, budget)?;
     let mut ht = vec![0u32; cap as usize];
     let mask = cap - 1;
     for &head in unsafe { sift_pg_base::guard::opt_slice(b.head, b.ht_cap as usize) } {

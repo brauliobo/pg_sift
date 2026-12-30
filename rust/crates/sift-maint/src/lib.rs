@@ -5,12 +5,17 @@
 //!
 //! Built entirely in `#![forbid(unsafe_code)]` Rust over `sift-shm` and `sift-quarantine`.
 
+pub mod cache_limit;
 pub mod crash;
+pub mod crash_fs;
 pub mod explain;
 pub mod format_ux;
 pub mod horizon;
+pub mod horizon_ring;
 pub mod orch;
 pub mod pacer;
+pub mod pacer_telemetry;
+pub mod pick_alg;
 pub mod progress_fmt;
 pub mod sched;
 pub mod standby;

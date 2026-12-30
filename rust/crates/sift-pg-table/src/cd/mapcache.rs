@@ -10,76 +10,17 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 pub(super) use sift_abi::pg::BLCKSZ;
-use sift_abi::xid::{xid_follows, xid_precedes};
+use sift_abi::xid::xid_precedes;
 use sift_shm::RelFileLocator;
+pub(super) use sift_table_f2::col_delta::map_writers::{
+    MapWriters, advance_max_xid as advance_max,
+};
 use std::collections::{HashMap, HashSet, VecDeque};
 pub(super) const ALL_ATTRS: u64 = u64::MAX;
 pub(super) const PG_UINT32_MAX: u32 = u32::MAX;
 pub use crate::col_delta_abi::CSiftColDeltaWatch;
 use crate::common::SIFT_XSTAT_COMMITTED;
 pub(super) use sift_pg_col::host::types::MapKey;
-#[derive(Clone, Debug, Default)]
-pub(super) struct MapWriters {
-    pub(super) settled_through: u32,
-    pub(super) min_recent: u32,
-    pub(super) max_recent: u32,
-    pub(super) recent: HashSet<u32>,
-}
-impl MapWriters {
-    pub(super) fn clear_recent(&mut self) {
-        let _ = core::mem::take(&mut self.recent);
-        self.min_recent = 0;
-        self.max_recent = 0;
-    }
-    pub(super) fn clear(&mut self) {
-        self.clear_recent();
-        self.settled_through = 0;
-    }
-    pub(super) fn add(&mut self, xid: u32) {
-        if self.recent.insert(xid) {
-            if self.min_recent == 0 || xid_precedes(xid, self.min_recent) {
-                self.min_recent = xid;
-            }
-            if self.max_recent == 0 || xid_follows(xid, self.max_recent) {
-                self.max_recent = xid;
-            }
-        }
-    }
-    pub(super) fn prune(&mut self, xmin: u32) {
-        if self.max_recent == 0 || !xid_precedes(self.min_recent, xmin) {
-            return;
-        }
-        if xid_precedes(self.max_recent, xmin) {
-            advance_max(&mut self.settled_through, self.max_recent);
-            self.clear_recent();
-            return;
-        }
-        let mut min_x = 0u32;
-        let mut max_x = 0u32;
-        let mut st = self.settled_through;
-        self.recent.retain(|&x| {
-            if xid_precedes(x, xmin) {
-                advance_max(&mut st, x);
-                false
-            } else {
-                if min_x == 0 || xid_precedes(x, min_x) {
-                    min_x = x;
-                }
-                if max_x == 0 || xid_follows(x, max_x) {
-                    max_x = x;
-                }
-                true
-            }
-        });
-        self.settled_through = st;
-        if max_x == 0 {
-            self.clear_recent();
-        } else {
-            self.min_recent = min_x;
-            self.max_recent = max_x;
-        }
-    }
-}
 #[derive(Clone, Debug)]
 pub(super) struct MapSlot {
     pub(super) key: MapKey,
@@ -282,44 +223,31 @@ pub(super) use crate::leaf::cd_maint::mc_register_hooks as sift_r3_mc_register_h
 pub(super) use crate::leaf::cd_maint::mc_req_info_try as sift_r3_mc_req_info_try;
 pub(super) use crate::leaf::cd_maint::mc_tail_info_try as sift_r3_mc_tail_info_try;
 pub(super) use crate::leaf::cd_maint::{mc_xid_in_snap, mc_xid_settled_status};
-#[inline]
-pub(super) fn advance_max(dst: &mut u32, xid: u32) {
-    if *dst == 0 || xid_follows(xid, *dst) {
-        *dst = xid;
-    }
-}
 pub(super) fn slot_settled_for(s: &MapSlot, info: &CMapCacheReqInfo, vis: *mut c_void) -> bool {
     unsafe {
         if info.snap_type != SNAPSHOT_MVCC {
             return true;
         }
-        let w = &s.writers;
-        if w.settled_through != 0 && !xid_precedes(w.settled_through, info.snap_xmin) {
-            return false;
+        let xips = if !info.suboverflowed && !info.xip.is_null() && info.xcnt > 0 {
+            sift_pg_base::guard::opt_slice(info.xip, info.xcnt as usize)
+        } else {
+            &[]
+        };
+        let subxips = if !info.suboverflowed && !info.subxip.is_null() && info.subxcnt > 0 {
+            sift_pg_base::guard::opt_slice(info.subxip, info.subxcnt.max(0) as usize)
+        } else {
+            &[]
+        };
+        if let Some(res) = s.writers.settled_for_mvcc(
+            info.snap_xmin,
+            info.snap_xmax,
+            info.suboverflowed,
+            xips,
+            subxips,
+        ) {
+            return res;
         }
-        if w.max_recent == 0 || xid_precedes(w.max_recent, info.snap_xmin) {
-            return true;
-        }
-        if !xid_precedes(w.max_recent, info.snap_xmax) {
-            return false;
-        }
-        if !info.suboverflowed {
-            if !info.xip.is_null() && info.xcnt > 0 {
-                let xips = sift_pg_base::guard::opt_slice(info.xip, info.xcnt as usize);
-                if xips.iter().any(|x| w.recent.contains(x)) {
-                    return false;
-                }
-            }
-            if !info.subxip.is_null() && info.subxcnt > 0 {
-                let subxips =
-                    sift_pg_base::guard::opt_slice(info.subxip, info.subxcnt.max(0) as usize);
-                if subxips.iter().any(|x| w.recent.contains(x)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-        for &xid in &w.recent {
+        for &xid in &s.writers.recent {
             if mc_xid_in_snap(xid, vis.cast()) {
                 return false;
             }

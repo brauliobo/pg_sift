@@ -9,70 +9,33 @@ pub use crate::host::{
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::ptr;
+use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
+pub use sift_pg_base::abi::consts::NO_LOCK;
 pub use sift_pg_base::abi::consts::SIFT_ESC_PART_ALL;
 use sift_pg_base::abi::consts_shared::SIFT_ESC_STRIPES;
+pub use sift_pg_base::abi::consts_shared::SIFT_F2_SPLIT_LOCK_BLKNO;
 use sift_pg_base::c::sift_host_hash_bytes;
 pub use sift_pg_base::pg::externs::{
     GetCurrentSubTransactionId, GetCurrentTransactionId, GetTopTransactionIdIfAny,
 };
 use sift_shm::RelFileLocator;
+pub use sift_table_f2::lock::esc::{
+    SIFT_ESC_FLAG_ACTIVE, SIFT_ESC_FLAG_PREPARED, SIFT_F2_ROW_2PC_LOCK_BLKNO,
+};
+pub use sift_table_f2::lock::esc_state::{
+    DirArg, DirOp, EscSubRecord, LocalLock,
+    SIFT_ROWLOCK_PART_TO_REL_AT_U32 as SIFT_ROWLOCK_PART_TO_REL_AT,
+    SIFT_ROWLOCK_REL_ROW_CAP_U32 as SIFT_ROWLOCK_REL_ROW_CAP,
+    SIFT_ROWLOCK_RETRY_ROWS_U32 as SIFT_ROWLOCK_RETRY_ROWS, SIFT_TOUCHED_CHUNK_ROWS,
+    SIFT_TOUCHED_ROW_BYTES, esc_block_of as block_of, esc_key_block_of as key_block_of,
+};
 use std::collections::HashMap;
-pub const SIFT_ROWLOCK_PART_TO_REL_AT: u32 = 16;
-pub const SIFT_ROWLOCK_RETRY_ROWS: u32 = 256;
-pub const SIFT_ROWLOCK_REL_ROW_CAP: u32 = 32768;
-pub const SIFT_TOUCHED_ROW_BYTES: u64 = 24;
-pub const SIFT_TOUCHED_CHUNK_ROWS: u64 = 512;
-const SIFT_ESC_FLAG_ACTIVE: u8 = 1 << 0;
-const SIFT_ESC_FLAG_PREPARED: u8 = 1 << 1;
-const SIFT_LOCK_REL_KEY_BLKNO: u32 = 0xFFFF_D000;
-const SIFT_LOCK_PART_KEY_BASE: u32 = 0xFFFF_D001;
-use sift_pg_base::abi::consts_shared::SIFT_LOCK_PART_ESC_SLOTS;
-const SIFT_LOCK_REL_BULK_BLKNO: u32 = 0xFFFF_E000;
-const SIFT_LOCK_PART_ESC_BASE: u32 = 0xFFFF_E001;
-pub use sift_pg_base::abi::consts_shared::SIFT_F2_SPLIT_LOCK_BLKNO;
-pub const SIFT_F2_ROW_2PC_LOCK_BLKNO: u32 = 0xFFFF_F810;
-use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
-pub use sift_pg_base::abi::consts::NO_LOCK;
 pub const ROW_SHARE_LOCK: c_int = 2;
 pub use crate::types::CEscModes as CSiftEscModes;
 use sift_abi::ffi::CSiftPartEscEntry;
 pub use sift_pg_base::abi::consts::SHARE_LOCK;
 use sift_pg_base::abi::consts::{ACCESS_EXCLUSIVE_LOCK, EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK};
 const _: () = assert!(core::mem::size_of::<CSiftPartEscEntry>() == 64);
-#[derive(Copy, Clone, Debug)]
-pub struct LocalLock {
-    pub loc: RelFileLocator,
-    pub part_id: u64,
-    pub dbid: u32,
-    pub relid: u32,
-    pub tier1_rows: u32,
-    pub retry_at: u32,
-    pub n_esc_parts: u32,
-    pub intent_mode: i8,
-    pub esc_mode: i8,
-    pub held_max: i8,
-    pub fast_slot: i8,
-    pub fast_mode: i8,
-    pub coarse_counted: bool,
-    pub split_pinned: bool,
-    pub published: bool,
-    pub prepared_marked: bool,
-    pub prepared_probe: u8,
-    pub probe_epoch: u32,
-    pub esc_sub: u32,
-}
-#[derive(Copy, Clone, Debug)]
-pub struct EscSubRecord {
-    pub loc: RelFileLocator,
-    pub part_id: u64,
-    pub subxid: u32,
-    pub prev_intent: i8,
-    pub prev_esc: i8,
-    pub prev_held_max: i8,
-    pub prev_fast: i8,
-    pub prev_esc_sub: u32,
-    pub took_split_pin: bool,
-}
 #[derive(Debug)]
 pub struct EscState {
     pub shm: *mut crate::leaf::lock::CSiftRowLockShmLayout,
@@ -94,23 +57,6 @@ impl Default for EscState {
 }
 sift_pg_base::pg_backend_local! {
     pub static ESC: RefCell<EscState> = RefCell::new(EscState::default());
-}
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub enum DirOp {
-    Publish,
-    Remove,
-    Mode,
-    Retag,
-    Prepared,
-}
-#[derive(Debug)]
-pub struct DirArg {
-    pub loc: RelFileLocator,
-    pub part_id: u64,
-    pub top: u32,
-    pub cur: u32,
-    pub subxid: u32,
-    pub mode: c_int,
 }
 pub use crate::leaf::lock::{
     esc_attach_shm as sift_r3_esc_attach_shm, esc_backend_cache_kb as sift_r3_esc_backend_cache_kb,
@@ -169,22 +115,6 @@ pub const fn coarse_modes(mode: c_int) -> CSiftEscModes {
             row: ACCESS_EXCLUSIVE_LOCK,
             key: NO_LOCK,
         },
-    }
-}
-#[inline]
-pub const fn block_of(part_id: u64) -> u32 {
-    if part_id == SIFT_ESC_PART_ALL {
-        SIFT_LOCK_REL_BULK_BLKNO
-    } else {
-        SIFT_LOCK_PART_ESC_BASE + ((part_id % SIFT_LOCK_PART_ESC_SLOTS) as u32)
-    }
-}
-#[inline]
-pub const fn key_block_of(part_id: u64) -> u32 {
-    if part_id == SIFT_ESC_PART_ALL {
-        SIFT_LOCK_REL_KEY_BLKNO
-    } else {
-        SIFT_LOCK_PART_KEY_BASE + ((part_id % SIFT_LOCK_PART_ESC_SLOTS) as u32)
     }
 }
 pub fn attach_shm_impl(create: bool) -> *mut crate::leaf::lock::CSiftRowLockShmLayout {
@@ -336,27 +266,8 @@ pub fn ensure_lock(
         }
     }
     let idx = st.locks.len();
-    st.locks.push(LocalLock {
-        loc,
-        part_id,
-        dbid,
-        relid,
-        tier1_rows: 0,
-        retry_at: 0,
-        n_esc_parts: 0,
-        intent_mode: -1,
-        esc_mode: -1,
-        held_max: -1,
-        fast_slot: -1,
-        fast_mode: -1,
-        coarse_counted: false,
-        split_pinned: false,
-        published: false,
-        prepared_marked: false,
-        prepared_probe: 0,
-        probe_epoch: 0,
-        esc_sub: 0,
-    });
+    st.locks
+        .push(LocalLock::new_empty(loc, dbid, relid, part_id));
     st.lock_idx.insert((loc, part_id), idx);
     idx
 }

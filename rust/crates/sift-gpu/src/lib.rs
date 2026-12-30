@@ -13,12 +13,17 @@
 //!   and SPIR-V shader catalog ([`vulkan`]), or zero-overhead [`stub`] when disabled.
 
 pub mod cost;
+pub mod emit_ops;
 pub mod f2;
+pub mod fast_shape;
+pub mod job_plan;
 pub mod scan_exec;
 pub mod scan_plan;
 pub mod shm;
+pub mod slab_cache;
 #[cfg(not(feature = "vulkan"))]
 pub mod unwrap;
+pub mod vk_consts;
 pub mod vk_types;
 pub mod worker_proto;
 

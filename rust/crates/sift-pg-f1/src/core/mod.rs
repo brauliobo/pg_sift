@@ -64,10 +64,9 @@ pub(crate) use crate::consts::{
     SIFT_COLENC_CC, SIFT_COLENC_CONST, SIFT_COLENC_FOR, SIFT_COLENC_ISTR, SIFT_COLENC_PACK,
     SIFT_COLENC_STRS,
 };
-pub(crate) use crate::consts::{
-    SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_NAN, SIFT_COLZ_NOSUM,
-    SIFT_COLZ_OVERFLOW,
-};
+#[cfg(feature = "host-pg")]
+pub(crate) use crate::consts::{SIFT_COLZ_CONST, SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM};
+pub(crate) use crate::consts::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW};
 pub use sift_pg_col::host::types::{
     SiftCUnitViewC, SiftCValsC, SiftCZoneC, SiftColBatchC, SiftColImageC,
 };

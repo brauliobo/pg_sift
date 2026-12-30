@@ -5,6 +5,7 @@
 //! Built entirely in safe Rust (`#![forbid(unsafe_code)]`) over `sift-shm`'s
 //! compile-time lock-ordered [`sift_shm::ShmLock`] at `LEVEL_QUAR_SHM`.
 
+pub mod c_entry;
 pub mod fsm;
 pub mod inspection;
 pub mod orch;

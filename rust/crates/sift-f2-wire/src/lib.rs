@@ -5,6 +5,8 @@
 //! planner synopses (`PCSY`, `CPSY`, `SPSY`), derived ledger `DerivedRootV0..V4`
 //! / `EpochKey` / `SortedEpochs`, and `TRME` ver 1/2 `TransformLog` codecs.
 
+pub mod abi_consts;
+pub mod alprd_encode;
 pub mod caps;
 pub mod common;
 pub mod cost_est;
@@ -23,6 +25,7 @@ pub mod tags;
 pub mod tail_pass;
 pub mod tail_plan;
 pub mod transform_log;
+pub mod tstride;
 
 /// Generates sequential little-endian `decode`/`encode` methods for fixed-size wire structs.
 #[macro_export]
