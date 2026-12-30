@@ -321,6 +321,7 @@ pub(crate) unsafe fn anc_match_vec<T: Copy, const STEP: usize>(
         }
     }
 }
+#[cfg(not(feature = "simd-none"))]
 #[inline(always)]
 pub(crate) unsafe fn call_bits_to_flags(
     bits: *const u64,
