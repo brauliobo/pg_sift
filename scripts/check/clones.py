@@ -12,7 +12,6 @@ import array
 import collections
 import gc
 import hashlib
-import itertools
 import multiprocessing
 import os
 import pathlib
@@ -195,12 +194,13 @@ def lex(batch):
 
 
 def lex_files(batch):
+    """Plain tuples: a pickled class belongs to the module that wrote it."""
     found, parts = [], []
     for path, raw in batch:
         texts = []
         text = ATTR.sub(blank, mask(raw, texts))
-        found += functions(path, text)
-        parts += items(path, raw, text, texts)
+        found += map(tuple, functions(path, text))
+        parts += map(tuple, items(path, raw, text, texts))
     return found, parts
 
 
@@ -410,8 +410,8 @@ def find(rev=None, root=ROOT, note=lambda text: None):
     files = sources(rev, root)
     with fork.Pool(jobs) as pool:
         results = pool.map(lex, batches(files), 1)
-    FUNCTIONS = sorted(itertools.chain.from_iterable(r[0] for r in results), key=lambda f: (f.path, f.start))
-    parts = sorted((item for r in results for item in r[1]), key=lambda i: (i.path, i.start, i.name))
+    FUNCTIONS = sorted((Function(*f) for r in results for f in r[0]), key=lambda f: (f.path, f.start))
+    parts = sorted((Item(*i) for r in results for i in r[1]), key=lambda i: (i.path, i.start, i.name))
     note(f"{len(FUNCTIONS)} functions, {len(parts)} other items")
     INDEX, NAMES, TITLES, TEXTS = build_index(FUNCTIONS)
     note("index built")

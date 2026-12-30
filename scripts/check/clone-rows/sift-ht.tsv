@@ -79,10 +79,9 @@
 4	fn	clear
 11	fn	ext_bytes_mut
 6	fn	find_empty_for_rehash
-3	fn	get
+2	fn	get
 4	fn	hash_bytes
-11	fn	hyb_point_type
-11	fn	hyb_type_usable
+17	fn	hyb_point_type
 10	fn	new
 3	fn	prev_power2_u32
 7	fn	read_maybe_eof

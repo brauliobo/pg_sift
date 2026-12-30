@@ -87,7 +87,7 @@
 4	fn	block_len
 3	fn	bm_has
 7	fn	bound_u8
-7	fn	build_phase_name
+10	fn	build_phase_name
 5	fn	default
 3	fn	from_le_bytes
 6	fn	ld_upto8

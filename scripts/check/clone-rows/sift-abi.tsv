@@ -80,7 +80,6 @@
 4	fn	has_tid
 5	fn	set
 6	fn	tid
-8	fn	zero
 5	struct	CByteRange
 6	struct	CSiftAggAcc
 7	struct	CSiftArrayLayout

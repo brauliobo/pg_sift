@@ -51,11 +51,11 @@
 1	const	SIFT_SCOPE_JOURNALS
 1	const	SIFT_SCOPE_MAX
 1	const	SIFT_TOMB_DELETE
-9	fn	as_str
 2	fn	contains
 12	fn	cut_rels_of_path
 7	fn	direct_vec_child
-6	fn	equi_mode
+8	fn	equi_mode
+5	fn	from_u8
 28	fn	from_u8
 8	fn	is_subset
 8	fn	join_for_clauses
@@ -66,7 +66,6 @@
 5	fn	path_rels
 10	fn	path_tree_raises_uncached
 6	fn	path_whole_input
-7	fn	period_mode
 10	fn	query_touches_sift
 5	fn	remove
 10	fn	split_dim_op_args

@@ -161,14 +161,10 @@
 5	fn	find_elem_leaf
 8	fn	find_group
 4	fn	find_scalar_leaf
-10	fn	from
-11	fn	from
-7	fn	from_u16
 24	fn	from_u8
 9	fn	get_sub_vec_sparse
 9	fn	group
-8	fn	is_dist_integer
-8	fn	is_int_dist_mode
+11	fn	is_int_dist_mode
 4	fn	lead_bloom_bits
 6	fn	load_le_u64_partial
 6	fn	neumaier_accum

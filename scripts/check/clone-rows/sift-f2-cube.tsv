@@ -1,6 +1,7 @@
 17	block	encode_trailer
 11	block	merge_pf_runs
 8	block	merge_sorted_u16_rows
+12	block	open
 1	const	GRANULE_ROW_BITS
 1	const	L1_DAYINDEX_ENTRY_LEN
 1	const	SIFT_EXT_TOP2_DELTA_MAX
@@ -21,9 +22,7 @@
 13	fn	add
 7	fn	add_single_val
 9	fn	cmp3_i64
-2	fn	decode
 7	fn	drain_sorted_kept
-5	fn	encode
 6	fn	encode
 4	fn	encode_pf_key_cells
 9	fn	encode_slc_key_cells
@@ -38,7 +37,6 @@
 24	fn	maybe_spill_pf
 16	fn	merge_slc_runs
 3	fn	new
-18	fn	open
 3	fn	pair_by_key
 4	fn	pop_min
 7	fn	put_var128
@@ -48,7 +46,7 @@
 6	fn	scope_day_end
 8	fn	sdict_find_empty_slot
 8	fn	varint_len
-12	fn	write_pf_run
+13	fn	write_pf_run
 7	struct	COptDirHdr
 9	struct	COptStreamFooter
 6	struct	CsrPairMapView

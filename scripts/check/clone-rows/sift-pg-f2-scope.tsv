@@ -33,7 +33,6 @@
 7	fn	bind_elem0_dict
 6	fn	bit_ptr
 3	fn	col_is_flag
-7	fn	default
 13	fn	default
 3	fn	dict_dim_1key
 43	fn	emit_dim_bucket_row
@@ -47,7 +46,6 @@
 7	fn	hash_cell_key
 6	fn	i128_acc_add
 3	fn	index_store_pointer
-5	fn	key_rel_groups
 5	fn	list_first_int
 3	fn	make_expression_context
 3	fn	make_tuple_slot
@@ -60,8 +58,7 @@
 9	fn	pg_lookup_group_eq
 4	fn	pg_lookup_group_hash
 7	fn	pg_mcxt_create
-6	fn	pg_scope_ext_group_hash
-12	fn	pg_scope_read_cube_cb
+7	fn	pg_scope_ext_group_hash
 4	fn	plan_keymap
 36	fn	probe_1key_todo
 19	fn	probe_lookup_table
@@ -73,7 +70,6 @@
 9	fn	same_col
 13	fn	scope_close
 4	fn	scope_span_months
-8	fn	scope_window_cube
 8	fn	sift_agg_budget_release
 2	fn	sift_two_stream_outer_add_words
 4	fn	slot_col
@@ -122,9 +118,8 @@
 13	fn	u_pg_vet_begin
 11	fn	u_pg_zone_tests
 18	fn	vec_takes_nan
-6	fn	vec_type_of
-6	fn	vec_type_of_cls
-6	fn	vec_type_of_oid
+10	fn	vec_type_of
+9	fn	vec_type_of_oid
 5	fn	vec_valid_at
 5	fn	xdim_key_col
 5	struct	BqCbArg

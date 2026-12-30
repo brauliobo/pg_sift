@@ -2,7 +2,7 @@
 1	const	F2R_NO_ROOT
 1	const	IO_STREAM_ON
 1	const	IO_STREAM_ON
-6	fn	f2r_test_sql
+8	fn	f2r_test_sql
 2	fn	sift_chunk_row_valid
 3	fn	sift_derived_btree_xmin_pending
 6	fn	sift_f2c_par_write_wide
@@ -12,10 +12,7 @@
 3	fn	sift_f2v_drop_dsm_wide_fail
 3	fn	sift_f2v_par_env
 3	fn	sift_maint_partition_worker
-5	fn	sift_pdl_bool_expr
-7	fn	sift_pdl_null_test
-7	fn	sift_pdl_operator
-7	fn	sift_pdl_var
+7	fn	sift_pdl_function
 5	fn	sift_set_ttl
 1	sql	CREATE INDEX ON t (x) WHERE (%\n)
 12	struct	CF2StatusFill

@@ -94,15 +94,13 @@
 6	fn	encode_le
 8	fn	esc_coarse_modes
 11	fn	find_and_bump
-6	fn	from_u8
+9	fn	from_u8
 5	fn	ix_put
 2	fn	key_of
 2	fn	loc_eq
 6	fn	lookup_placed
 5	fn	lru_remove
 7	fn	meta_mut
-5	fn	mode_to_mx_status
-5	fn	mx_status_to_mode
 13	fn	relink_moved
 3	fn	same
 2	fn	set_row_at

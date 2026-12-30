@@ -9,10 +9,9 @@
 1	const	SIFT_FSM_STRUCT_FENCE_BYTES
 1	const	SIFT_FSM_WINDOW_CLASSES
 1	const	SIFT_TAIL_SHRINK_MIN_BLOCKS
-7	fn	as_str
 8	fn	encode_into
 5	fn	extend_high_water
-8	fn	from_u16
+12	fn	from_u16
 2	fn	is_root_kept
 16	fn	load
 11	fn	open_fsm_writer

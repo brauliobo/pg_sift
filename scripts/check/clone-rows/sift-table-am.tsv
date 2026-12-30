@@ -20,9 +20,6 @@
 1	const	SIFT_VM_LOCK_SLOTS
 2	fn	b_oldest_tick
 9	fn	check_log_size_limit
-10	fn	from
-10	fn	from
-11	fn	from
 10	fn	from_u16
 4	fn	is_set
 3	fn	pg_hash_combine

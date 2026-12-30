@@ -221,7 +221,6 @@
 6	fn	as_mut_slice
 11	fn	check_sift_page_layout
 7	fn	entry_mut
-6	fn	fmt
 4	fn	list_items
 6	fn	list_pair
 6	fn	list_pair

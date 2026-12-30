@@ -65,15 +65,13 @@
 1	const	XID_ABORTED
 1	const	XID_COMMITTED
 1	const	XID_OPEN
-7	fn	derived_trigger_name
+10	fn	derived_trigger_name
 10	fn	format_check_line
 11	fn	format_upgrade_line
 9	fn	has
 12	fn	has_deleted_in
 9	fn	heap_sift_up
-5	fn	pacer_mode_name
 3	fn	read_u32_ne
-13	fn	skip_is_transient
 3	fn	write_u32_ne
 7	struct	BackendRelHold
 17	struct	CMaintCleanStamp

@@ -91,8 +91,7 @@
 1	const	TIDP_BITMAP
 1	const	VEC_LEN
 1	const	XELEM_COLS
-6	fn	as_str
-7	fn	cmp_op_holds
+10	fn	cmp_op_holds
 9	fn	cpu_level_from_flags
 6	fn	has_dec
 15	fn	join_clause
@@ -104,8 +103,6 @@
 11	fn	record_census
 8	fn	run_pgexpr_exec
 21	fn	run_plan_optional
-7	fn	translate_cmptype
-7	fn	translate_strategy
 49	fn	ts_safe_depth
 9	fn	unlink_and_drop_id
 6	struct	CoalPlanArg

@@ -71,10 +71,10 @@
 6	fn	nonjunk_nth
 10	fn	norm_one
 15	fn	plain_filter
-7	fn	range_ctor_of
+10	fn	range_ctor_of
 11	fn	record_special
 4	fn	run_all_sublink_rewrite
-7	fn	run_having_filter_push
+8	fn	run_having_filter_push
 4	fn	run_mark_join_unnest
 10	fn	single_role
 3	fn	total_count_u64

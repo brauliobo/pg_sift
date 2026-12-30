@@ -65,15 +65,10 @@
 1	const	VK_PARTIAL
 1	const	VK_PROG_ERROR
 1	const	VK_TIMEOUT
-7	fn	bytes_for
 13	fn	drive_agg
-6	fn	from_u32
-7	fn	from_u32
-5	fn	kernel_label
+8	fn	from_u32
 8	fn	local_host_budget
-6	fn	reverse_cmp
 6	fn	slab_moved
-5	fn	status_reason
 5	struct	CGpuAccSlot
 8	struct	CSiftGpuCand
 19	struct	CSiftGpuCostIn

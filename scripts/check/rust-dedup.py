@@ -262,6 +262,8 @@ def selftest():
         (root / ROWS).mkdir(parents=True)
         put("a", SAMPLE.format(name="total") + OTHER)
         assert not copies(root), "different functions are copies"
+        cached = clones.lex_files([("a.rs", OTHER + "pub const LIMIT: u32 = 7;\n")])
+        assert all(cached) and {type(row) for rows in cached for row in rows} == {tuple}, "the cache depends on the module that wrote it"
         write_rows(root, copies(root))
         for crate, text, name in (("b", C_SHAPED, "total_c"), ("c", re.sub(r"\b(rows?|total|limit)\b", r"my_\1", SAMPLE.format(name="sum_of")), "sum_of")):
             put(crate, text)

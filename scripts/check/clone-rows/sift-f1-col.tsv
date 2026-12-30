@@ -36,11 +36,9 @@
 1	const	SIFT_W128_BELOW
 1	const	SIFT_W128_INEXACT
 1	const	SIFT_W128_OK
-6	fn	dedup_sorted
 11	fn	filter_point_tid_list
 6	fn	init_batch_mask
-3	fn	key_type_ordered
-7	fn	pred_cmp_op_name
+5	fn	key_type_ordered
 7	fn	push_front
 3	fn	rollup_find_finish
 11	fn	sift_rs_eng_cmp_holds

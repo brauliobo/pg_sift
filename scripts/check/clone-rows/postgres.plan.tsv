@@ -2,8 +2,12 @@
 2	fn	rel_hold_xact_cb
 5	fn	sift_ap_type_byval
 9	fn	sift_pg_maint_read_maint_test_watch_attempt
+4	fn	sift_pg_plan_read_arg_2_5
+3	fn	sift_pg_plan_read_args
+3	fn	sift_pg_plan_read_boolop
+4	fn	sift_pg_plan_read_opno
 4	fn	sift_pg_plan_read_pg_write_barrier_3_4
-6	fn	sift_pg_plan_read_varno
+7	fn	sift_pg_plan_read_varno
 6	struct	ApCteAdaptiveCx
 6	struct	CWalSenderSample
 5	struct	KsNeed

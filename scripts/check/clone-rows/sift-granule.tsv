@@ -43,12 +43,11 @@
 4	fn	from_bytes
 5	fn	from_bytes
 7	fn	from_bytes
-7	fn	from_u8
+10	fn	from_u8
 5	fn	granule_flag
 16	fn	host_compress
 12	fn	host_decompress
 4	fn	to_bytes
-5	fn	to_bytes
 5	struct	CfBounds
 7	struct	ChunkRef
 9	struct	SkipColDesc

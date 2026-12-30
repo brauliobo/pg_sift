@@ -6,7 +6,7 @@
 1	const	SIFT_STAGE_CHUNK_ROWS
 1	const	ZONE_FLAG_NONE
 1	const	ZONE_FLAG_PROMO
-9	fn	decode
+11	fn	decode
 17	fn	decode
 21	fn	decode
 10	fn	filter_pdel_live_only

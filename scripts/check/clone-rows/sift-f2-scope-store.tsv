@@ -93,11 +93,6 @@
 11	fn	decode_v3_run
 8	fn	encode
 9	fn	encode
-9	fn	encode
-12	fn	encode
-13	fn	encode
-15	fn	encode
-7	fn	footer_rec_size
 5	fn	hash
 8	fn	invalidate
 3	fn	is_empty

@@ -26,15 +26,14 @@
 3	fn	default
 3	fn	index_open_try
 3	fn	meta_u64
-7	fn	next
+8	fn	next
 8	fn	next
 11	fn	opt_slice_mut
-8	fn	pg_result
+10	fn	pg_result
 8	fn	pg_result_out
 6	fn	pg_try_out
 3	fn	table_open_try
 6	fn	wide
-10	fn	zero
 6	struct	CAggAcc
 5	struct	CAtomicSiftCpu
 9	struct	CCacheKind

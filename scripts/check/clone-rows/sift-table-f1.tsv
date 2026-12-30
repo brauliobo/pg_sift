@@ -33,7 +33,6 @@
 1	const	TM_WOULD_BLOCK
 10	fn	next_version
 3	fn	oldest_evictable_tick
-6	fn	rewind
 2	fn	snapshot_subxact
 6	struct	F1BulkPlan
 6	struct	F1IndexDelItem

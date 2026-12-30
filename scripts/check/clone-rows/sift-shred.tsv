@@ -32,9 +32,8 @@
 7	enum	LikeShape
 5	enum	LikeVerdict
 3	fn	bare_char
-8	fn	canonical_name
 3	fn	f8_exact_int
-9	fn	from_u8
+14	fn	from_u8
 9	fn	get_value
 5	fn	has_high_byte
 4	fn	i16
@@ -42,14 +41,12 @@
 4	fn	i64
 3	fn	is_bare_char
 5	fn	load_le_u32
-12	fn	next
 8	fn	noun
 4	fn	object_val_at
 3	fn	put_raw_json
 5	fn	read_le
-7	fn	recheck_input_fn_oid
 4	fn	tag
-8	fn	write_le
+9	fn	write_le
 7	struct	ColDef
 12	struct	DynStats
 18	struct	DynZone

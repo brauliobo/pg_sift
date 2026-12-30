@@ -134,7 +134,6 @@
 1	const	VEC_WORDS
 24	fn	bin_filter_op_mask
 4	fn	clear
-9	fn	cost_class_ns
 5	fn	f64_at
 6	fn	f8_add
 9	fn	flatten_route_node
@@ -147,14 +146,12 @@
 9	fn	lat_inner_subquery_ok
 3	fn	limit_cost
 3	fn	list_items
-10	fn	message
 7	fn	ord_u64_of_f64
 4	fn	output_of
-6	fn	par_cmp_commute
 4	fn	popcount_prefix
 20	fn	resolve_outer_var
 11	fn	route_why_str
-7	fn	route_why_to_code
+11	fn	route_why_to_code
 9	fn	simple_values_query_ok
 5	fn	span_all_below
 4	fn	span_before
