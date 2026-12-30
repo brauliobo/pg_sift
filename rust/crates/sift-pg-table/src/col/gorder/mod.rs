@@ -21,11 +21,13 @@ use crate::host_helpers::{host_limit, si_append};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::varint::put_varint;
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf};
+use sift_abi::{HostBufFile, HostMemCtx};
 use sift_codec::CcPolicy;
+use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_GQ_Q;
 use sift_pg_base::c::{sift_host_buffile_create_temp, sift_host_buffile_write};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::host_result;
 pub use sift_pg_col::host::types::StringInfoDataC;
 pub const SIFT_ESET_BLOCK: usize = 512;
 /// C-ABI mirror of `SiftEnt` in `src/col/f1/portable.h`.
@@ -35,7 +37,7 @@ pub struct SiftEntC {
     pub key: i64,
     pub code: u64,
 }
-pub type SiftEntSrcReadFn = unsafe fn(src: *mut c_void, out: *mut SiftEntC, m: u32) -> u32;
+pub type SiftEntSrcReadFn = unsafe fn(src: *mut c_void, out: *mut SiftEntC, m: u32) -> Result<u32, SiftError>;
 /// C-ABI mirror of `SiftBlob` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -120,7 +122,11 @@ struct BlockBuildMeta<'a> {
     layout: c_int,
     plain: *const SiftCGOrdPlainC,
 }
-unsafe fn build_block(source: BlockBuildSource, meta: BlockBuildMeta<'_>, mut blob: ptr::NonNull<SiftBlobC>) {
+unsafe fn build_block(
+    source: BlockBuildSource,
+    meta: BlockBuildMeta<'_>,
+    mut blob: ptr::NonNull<SiftBlobC>,
+) -> Result<(), SiftError> {
     let BlockBuildSource { mut ent, src, read_fn, nvals, nnull, gcol, grouped, dense } = source;
     let BlockBuildMeta { collid, strs, strver, head, vtotal, layout, plain } = meta;
     unsafe {
@@ -231,7 +237,7 @@ unsafe fn build_block(source: BlockBuildSource, meta: BlockBuildMeta<'_>, mut bl
                     av[i] = ev[at as usize + i].code as i64;
                 }
             } else if let Some(rf) = read_fn {
-                let _ = rf(src.cast(), es.as_mut_ptr(), m as u32);
+                rf(src.cast(), es.as_mut_ptr(), m as u32)?;
                 for i in 0..m {
                     kv[i] = es[i].key;
                     av[i] = es[i].code as i64;
@@ -277,14 +283,10 @@ unsafe fn build_block(source: BlockBuildSource, meta: BlockBuildMeta<'_>, mut bl
             sink_len += cb.len() as u64;
             if sink_mem.len() >= mem_limit {
                 if sink_file.is_null() {
-                    let mut eb = SiftErrBuf::default();
-                    let _ = sift_host_buffile_create_temp(false, &mut sink_file, &mut eb);
+                    host_result!(sift_host_buffile_create_temp(false, &mut sink_file))?;
                 }
-                if !sink_file.is_null() {
-                    let mut eb = SiftErrBuf::default();
-                    let _ = sift_host_buffile_write(sink_file, sink_mem.as_ptr(), sink_mem.len(), &mut eb);
-                    sink_mem.clear();
-                }
+                host_result!(sift_host_buffile_write(sink_file, sink_mem.as_ptr(), sink_mem.len(),))?;
+                sink_mem.clear();
             }
         }
         if grouped && anycompact {
@@ -313,8 +315,7 @@ unsafe fn build_block(source: BlockBuildSource, meta: BlockBuildMeta<'_>, mut bl
         let _ = si_append(head_si.cast(), &head_bytes);
         let last_si = if !sink_file.is_null() {
             if !sink_mem.is_empty() {
-                let mut eb = SiftErrBuf::default();
-                let _ = sift_host_buffile_write(sink_file, sink_mem.as_ptr(), sink_mem.len(), &mut eb);
+                host_result!(sift_host_buffile_write(sink_file, sink_mem.as_ptr(), sink_mem.len(),))?;
             }
             let output = blob.as_mut();
             output.file = sink_file;
@@ -349,6 +350,7 @@ unsafe fn build_block(source: BlockBuildSource, meta: BlockBuildMeta<'_>, mut bl
                 let _ = si_append(last_si.cast(), &gbytes);
             }
         }
+        Ok(())
     }
 }
 unsafe fn ends_collect(
@@ -358,7 +360,7 @@ unsafe fn ends_collect(
     nnull: &mut u32,
     head: &mut u32,
     vtotal: &mut u32,
-) -> Vec<OrdEnt> {
+) -> Result<Vec<OrdEnt>, SiftError> {
     let k = sift_cgord_ends() as usize;
     let nv = *nvals as usize;
     let l0 = nv - k - 1;
@@ -369,7 +371,7 @@ unsafe fn ends_collect(
     let mut blk = vec![SiftEntC::default(); SIFT_ESET_BLOCK];
     for at in (0..nv).step_by(SIFT_ESET_BLOCK) {
         let m = SIFT_ESET_BLOCK.min(nv - at);
-        let _ = unsafe { read_fn(src.cast(), blk.as_mut_ptr(), m as u32) };
+        unsafe { read_fn(src.cast(), blk.as_mut_ptr(), m as u32) }?;
         for i in 0..m {
             if at + i <= k {
                 first[at + i] = blk[i];
@@ -380,7 +382,7 @@ unsafe fn ends_collect(
         }
     }
     if nn > 0 {
-        let _ = unsafe { read_fn(src.cast(), nulls.as_mut_ptr(), nn as u32) };
+        unsafe { read_fn(src.cast(), nulls.as_mut_ptr(), nn as u32) }?;
     }
     let h = (0..k).rev().find(|&h| first[h].key != first[h + 1].key).map_or(0, |h| h + 1);
     let s = (nv - k..nv).find(|&s| last[s - 1 - l0].key != last[s - l0].key).unwrap_or(nv);
@@ -398,7 +400,7 @@ unsafe fn ends_collect(
     *head = h as u32;
     *nvals = (h + (nv - s)) as u32;
     *nnull = nn as u32;
-    ent
+    Ok(ent)
 }
 #[derive(Debug)]
 pub struct SiftRsCgordBuildArgs {
@@ -413,11 +415,11 @@ pub struct SiftRsCgordBuildArgs {
 }
 pub unsafe fn sift_rs_cgord_build(
     SiftRsCgordBuildArgs { src, read_fn, mut nvals, mut nnull, dense, ends, layout, out }: SiftRsCgordBuildArgs,
-) {
+) -> Result<(), SiftError> {
     let mut head = 0u32;
     let mut vtotal = 0u32;
     let ent = if ends && nvals > 2 * sift_cgord_ends() {
-        Some(unsafe { ends_collect(src, read_fn, &mut nvals, &mut nnull, &mut head, &mut vtotal) })
+        Some(unsafe { ends_collect(src, read_fn, &mut nvals, &mut nnull, &mut head, &mut vtotal) }?)
     } else {
         None
     };
@@ -429,13 +431,13 @@ pub unsafe fn sift_rs_cgord_build(
         };
     unsafe {
         let Some(blob) = ptr::NonNull::new(out) else {
-            return;
+            return Ok(());
         };
         build_block(
             BlockBuildSource { ent, src, read_fn: Some(read_fn), nvals, nnull, gcol: 0, grouped: false, dense },
             BlockBuildMeta { collid: 0, strs: None, strver: 0, head, vtotal, layout: eff_layout, plain: ptr::null() },
             blob,
-        );
+        )
     }
 }
 #[derive(Debug)]
@@ -476,7 +478,7 @@ pub unsafe fn sift_cgord_build_grouped(
         plain,
         out,
     }: SiftCgordBuildGroupedArgs,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         let mut ent = Vec::with_capacity((nvals + nnull) as usize);
         for (i, &valid) in opt_slice(ok, n as usize).iter().enumerate() {
@@ -495,7 +497,7 @@ pub unsafe fn sift_cgord_build_grouped(
             SIFT_CGORD_L_WHOLE
         };
         let Some(blob) = ptr::NonNull::new(out) else {
-            return;
+            return Ok(());
         };
         build_block(
             BlockBuildSource {
@@ -518,7 +520,7 @@ pub unsafe fn sift_cgord_build_grouped(
                 plain: if dense { plain } else { ptr::null() },
             },
             blob,
-        );
+        )
     }
 }
 #[derive(Debug)]
@@ -547,13 +549,13 @@ pub unsafe fn sift_rs_cgord_build_text(
         perm,
         out,
     }: SiftRsCgordBuildTextArgs,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         let Some(blob) = ptr::NonNull::new(out) else {
-            return;
+            return Ok(());
         };
         if d.is_null() || order.is_null() {
-            return;
+            return Ok(());
         }
         let dr = &*d;
         let nstr = dr.n;
@@ -610,7 +612,7 @@ pub unsafe fn sift_rs_cgord_build_text(
                 plain: ptr::null(),
             },
             blob,
-        );
+        )
     }
 }
 

@@ -53,16 +53,17 @@ pub(crate) const fn tid_code(key: u64) -> u64 {
     ((key >> 16) << 9) | (key & 0xFFFF)
 }
 #[inline]
-pub(crate) fn eset_add(s: &mut SiftEntSetC, key: i64, code: u64) {
+pub(crate) fn eset_add(s: &mut SiftEntSetC, key: i64, code: u64) -> Result<(), SiftError> {
     unsafe {
         if s.n == s.cap {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.cxt);
-            sift_rs_eset_grow(s);
+            sift_rs_eset_grow(s)?;
             drop(_old_mcxt);
         }
         opt_slice_mut(s.buf, s.cap as usize)[s.n as usize] = SiftEntC { key, code };
         s.n += 1;
         s.total += 1;
+        Ok(())
     }
 }
 pub(crate) unsafe fn segw_sw_pad8(sw: *mut c_void) -> Result<(), SiftError> {

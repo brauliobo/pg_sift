@@ -62,7 +62,7 @@ unsafe fn regrow_in<T>(cx: *mut sift_abi::HostMemCtx, ptr_ref: &mut *mut T, coun
         }
     }
 }
-unsafe fn add_spooled(a: &mut PointAcc, v: &SiftCPaggColC, rowkeys: *const u64) {
+unsafe fn add_spooled(a: &mut PointAcc, v: &SiftCPaggColC, rowkeys: *const u64) -> Result<(), SiftError> {
     unsafe {
         if a.n + v.n > a.cap {
             a.cap = grow_cap(a.cap, a.n + v.n);
@@ -76,19 +76,20 @@ unsafe fn add_spooled(a: &mut PointAcc, v: &SiftCPaggColC, rowkeys: *const u64) 
         for (i, &rk) in rks.iter().enumerate() {
             if (rk & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF {
                 a.bad = true;
-                return;
+                return Ok(());
             }
             let code = tid_code(rk);
             if bit_test(v.nulls, i as u32) {
-                eset_add(&mut a.nulls, 0, code);
+                eset_add(&mut a.nulls, 0, code)?;
                 a.nn += 1;
                 continue;
             }
             let k = keys[i];
             track_order(a, k, rk);
-            eset_add(&mut a.vals, k, code);
+            eset_add(&mut a.vals, k, code)?;
             a.n += 1;
         }
+        Ok(())
     }
 }
 pub(super) fn init_writer_sub_tracker(
@@ -138,7 +139,7 @@ fn add_points(w: &mut ColSegWriter, b: &SiftColBatchC, cols: &[SiftCPaggColC]) -
                     continue;
                 }
                 if a.spool {
-                    add_spooled(a, v, rowkeys);
+                    add_spooled(a, v, rowkeys)?;
                     if a.bad {
                         segw_drop_spool(a);
                     }

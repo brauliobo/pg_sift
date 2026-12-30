@@ -6,8 +6,10 @@ use crate::core::f1_limit;
 use crate::table::host_helpers::{host_alloc, host_free, host_realloc};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf};
+use sift_abi::{HostBufFile, HostMemCtx};
+use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 pub const SIFT_ESET_ROWS: u32 = 16_384;
 const SIFT_ESET_FANIN: usize = 64;
@@ -109,91 +111,81 @@ sift_pg_base::from_zeros!(SiftEntSrcC);
 fn ent_sort(a: &mut [SiftEntC]) {
     sift_host::sort::sort_unstable_by(&mut a[..], &mut |x, y| x.key.cmp(&y.key).then_with(|| x.code.cmp(&y.code)));
 }
-fn bf_create() -> *mut HostBufFile {
+fn bf_create() -> Result<*mut HostBufFile, SiftError> {
     let mut f = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe { sift_host_buffile_create_temp(false, &mut f, &mut eb) };
-    f
+    unsafe { host_result!(sift_host_buffile_create_temp(false, &mut f)) }?;
+    Ok(f)
 }
-fn bf_seek(f: *mut HostBufFile, at: u64) {
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe {
-        sift_host_buffile_seek(
-            f,
-            (at / SIFT_ESET_COMPONENT) as i32,
-            (at % SIFT_ESET_COMPONENT) as i64,
-            SEEK_SET,
-            &mut eb,
-        )
-    };
+fn bf_seek(f: *mut HostBufFile, at: u64) -> Result<(), SiftError> {
+    let (component, at) = ((at / SIFT_ESET_COMPONENT) as i32, (at % SIFT_ESET_COMPONENT) as i64);
+    unsafe { host_result!(sift_host_buffile_seek(f, component, at, SEEK_SET)) }
 }
-fn bf_write(f: *mut HostBufFile, data: &[u8]) {
+fn bf_write(f: *mut HostBufFile, data: &[u8]) -> Result<(), SiftError> {
     if data.is_empty() {
-        return;
+        return Ok(());
     }
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe { sift_host_buffile_write(f, data.as_ptr(), data.len(), &mut eb) };
+    unsafe { host_result!(sift_host_buffile_write(f, data.as_ptr(), data.len())) }
 }
-fn bf_read_exact(f: *mut HostBufFile, dst: &mut [u8]) {
+fn bf_read_exact(f: *mut HostBufFile, dst: &mut [u8]) -> Result<(), SiftError> {
     if dst.is_empty() {
-        return;
+        return Ok(());
     }
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe { sift_host_buffile_read_exact(f, dst.as_mut_ptr(), dst.len(), &mut eb) };
+    unsafe { host_result!(sift_host_buffile_read_exact(f, dst.as_mut_ptr(), dst.len())) }
 }
 fn bf_close(f: *mut HostBufFile) {
     if !f.is_null() {
         unsafe { sift_host_buffile_close(f) };
     }
 }
-fn eset_spill(s: &mut SiftEntSetC) -> &mut SiftEntSpillC {
+fn eset_spill(s: &mut SiftEntSetC) -> Result<&mut SiftEntSpillC, SiftError> {
     unsafe {
         if s.sp.is_null() {
             let sp = host_alloc(s.cxt, size_of::<SiftEntSpillC>(), 8, true).cast::<SiftEntSpillC>();
-            (&mut *sp).file = bf_create();
+            (&mut *sp).file = bf_create()?;
             s.sp = sp;
         }
-        &mut *s.sp
+        Ok(&mut *s.sp)
     }
 }
 struct RunOut {
     sp: *mut SiftEntSpillC,
     run: SiftEntRunC,
 }
-fn runout_begin(s: &mut SiftEntSetC) -> RunOut {
-    let sp = eset_spill(s);
-    bf_seek(sp.file, sp.flen);
+fn runout_begin(s: &mut SiftEntSetC) -> Result<RunOut, SiftError> {
+    let sp = eset_spill(s)?;
+    bf_seek(sp.file, sp.flen)?;
     let run = SiftEntRunC { file: sp.file, off: sp.flen, ..SiftEntRunC::default() };
-    RunOut { sp, run }
+    Ok(RunOut { sp, run })
 }
-fn runout_put(o: &mut RunOut, e: &[SiftEntC]) {
+fn runout_put(o: &mut RunOut, e: &[SiftEntC]) -> Result<(), SiftError> {
     unsafe {
         if e.is_empty() {
-            return;
+            return Ok(());
         }
         let sp = &mut *o.sp;
-        bf_seek(sp.file, sp.flen);
+        bf_seek(sp.file, sp.flen)?;
         let nbytes = core::mem::size_of_val(e);
         let bytes = crate::guard::opt_slice(e.as_ptr().cast::<u8>(), nbytes);
-        bf_write(sp.file, bytes);
+        bf_write(sp.file, bytes)?;
         sp.flen += nbytes as u64;
         if o.run.n == 0 {
             o.run.first = e[0];
         }
         o.run.last = e[e.len() - 1];
         o.run.n += e.len() as u64;
+        Ok(())
     }
 }
-fn runout_end(o: &mut RunOut) -> SiftEntRunC {
+fn runout_end(o: &mut RunOut) -> Result<SiftEntRunC, SiftError> {
     let sp = unsafe { &mut *o.sp };
     let rest = (0u64.wrapping_sub(sp.flen) % BLOCK_BYTES) as usize;
     if rest > 0 {
         let zero = [0u8; SIFT_ESET_BLOCK * size_of::<SiftEntC>()];
-        bf_seek(sp.file, sp.flen);
-        bf_write(sp.file, &zero[..rest]);
+        bf_seek(sp.file, sp.flen)?;
+        bf_write(sp.file, &zero[..rest])?;
         sp.flen += rest as u64;
     }
-    o.run
+    Ok(o.run)
 }
 fn ecur_replay(c: &mut SiftEntCurC, mut w: u32) {
     let mut i = (c.nheap + w) >> 1;
@@ -223,19 +215,20 @@ fn ecur_tree(c: &mut SiftEntCurC) {
     c.lose[0] = win[1];
     c.nlive = k as u32;
 }
-fn ecur_fill(c: &mut SiftEntCurC, i: usize) {
+fn ecur_fill(c: &mut SiftEntCurC, i: usize) -> Result<(), SiftError> {
     unsafe {
         let take = c.left[i].min(SIFT_ESET_BLOCK as u64) as u32;
         c.cnt[i] = take;
         c.pos[i] = 0;
         let file = opt_slice(c.run, c.nrun as usize)[i].file;
-        bf_seek(file, c.at[i]);
+        bf_seek(file, c.at[i])?;
         let nbytes = (take as usize) * size_of::<SiftEntC>();
         let dst_ptr: *mut u8 = c.base[i].cast();
         let dst = opt_slice_mut(dst_ptr, nbytes);
-        bf_read_exact(file, dst);
+        bf_read_exact(file, dst)?;
         c.left[i] -= u64::from(take);
         c.at[i] += BLOCK_BYTES;
+        Ok(())
     }
 }
 fn ecur_order(c: &mut SiftEntCurC) -> bool {
@@ -266,7 +259,12 @@ fn ecur_order(c: &mut SiftEntCurC) -> bool {
         apart
     }
 }
-fn ecur_open_runs(c: *mut SiftEntCurC, cxt: *mut HostMemCtx, run: *const SiftEntRunC, nrun: u32) {
+fn ecur_open_runs(
+    c: *mut SiftEntCurC,
+    cxt: *mut HostMemCtx,
+    run: *const SiftEntRunC,
+    nrun: u32,
+) -> Result<(), SiftError> {
     unsafe {
         sift_pg_base::zero::zero_slice(c, 1);
         let cr = &mut *c;
@@ -294,7 +292,7 @@ fn ecur_open_runs(c: *mut SiftEntCurC, cxt: *mut HostMemCtx, run: *const SiftEnt
                 fidx += 1;
                 cr.left[i] = ri.n;
                 cr.at[i] = ri.off;
-                ecur_fill(cr, i);
+                ecur_fill(cr, i)?;
             } else {
                 cr.base[i] = ri.mem;
                 cr.cnt[i] = ri.n as u32;
@@ -303,9 +301,10 @@ fn ecur_open_runs(c: *mut SiftEntCurC, cxt: *mut HostMemCtx, run: *const SiftEnt
         if !cr.seq && cr.nheap > 0 {
             ecur_tree(cr);
         }
+        Ok(())
     }
 }
-fn ecur_read(c: &mut SiftEntCurC, out: &mut [SiftEntC]) -> u32 {
+fn ecur_read(c: &mut SiftEntCurC, out: &mut [SiftEntC]) -> Result<u32, SiftError> {
     unsafe {
         let (m, mut got) = (out.len(), 0usize);
         if c.seq {
@@ -324,12 +323,12 @@ fn ecur_read(c: &mut SiftEntCurC, out: &mut [SiftEntC]) -> u32 {
                     continue;
                 }
                 if c.left[i] > 0 {
-                    ecur_fill(c, i);
+                    ecur_fill(c, i)?;
                 } else {
                     c.cur += 1;
                 }
             }
-            return got as u32;
+            return Ok(got as u32);
         }
         for dst in out.iter_mut() {
             if c.nlive == 0 {
@@ -341,7 +340,7 @@ fn ecur_read(c: &mut SiftEntCurC, out: &mut [SiftEntC]) -> u32 {
             got += 1;
             c.pos[i] += 1;
             if c.pos[i] == c.cnt[i] && c.left[i] > 0 {
-                ecur_fill(c, i);
+                ecur_fill(c, i)?;
             }
             if c.pos[i] < c.cnt[i] {
                 c.head[w] = opt_slice(c.base[i], c.cnt[i] as usize)[c.pos[i] as usize];
@@ -351,7 +350,7 @@ fn ecur_read(c: &mut SiftEntCurC, out: &mut [SiftEntC]) -> u32 {
             }
             ecur_replay(c, w as u32);
         }
-        got as u32
+        Ok(got as u32)
     }
 }
 fn ecur_close(c: *mut SiftEntCurC) {
@@ -363,23 +362,23 @@ fn ecur_close(c: *mut SiftEntCurC) {
         sift_pg_base::zero::zero_slice(c, 1);
     }
 }
-fn eset_merge_runs(s: &mut SiftEntSetC, run: *const SiftEntRunC, k: u32) -> SiftEntRunC {
+fn eset_merge_runs(s: &mut SiftEntSetC, run: *const SiftEntRunC, k: u32) -> Result<SiftEntRunC, SiftError> {
     let mut cur: SiftEntCurC = FromZeros::new_zeroed();
-    ecur_open_runs(&raw mut cur, s.cxt, run, k);
+    ecur_open_runs(&raw mut cur, s.cxt, run, k)?;
     let c = &mut cur;
     let mut out = vec![SiftEntC::default(); SIFT_ESET_BLOCK];
-    let mut ro = runout_begin(s);
+    let mut ro = runout_begin(s)?;
     loop {
-        let m = ecur_read(c, &mut out) as usize;
+        let m = ecur_read(c, &mut out)? as usize;
         if m == 0 {
             break;
         }
-        runout_put(&mut ro, &out[..m]);
+        runout_put(&mut ro, &out[..m])?;
     }
     ecur_close(c);
     runout_end(&mut ro)
 }
-fn eset_push(s: &mut SiftEntSetC, run: SiftEntRunC, level: usize) {
+fn eset_push(s: &mut SiftEntSetC, run: SiftEntRunC, level: usize) -> Result<(), SiftError> {
     unsafe {
         let nlev = {
             let sp = &mut *s.sp;
@@ -390,34 +389,36 @@ fn eset_push(s: &mut SiftEntSetC, run: SiftEntRunC, level: usize) {
         };
         if nlev == SIFT_ESET_FANIN {
             let runs_copy = (&*s.sp).lev[level];
-            let merged = eset_merge_runs(s, runs_copy.as_ptr(), SIFT_ESET_FANIN as u32);
+            let merged = eset_merge_runs(s, runs_copy.as_ptr(), SIFT_ESET_FANIN as u32)?;
             (&mut *s.sp).nlev[level] = 0;
-            eset_push(s, merged, level + 1);
+            eset_push(s, merged, level + 1)?;
         }
+        Ok(())
     }
 }
-fn eset_write_run(s: &mut SiftEntSetC) {
+fn eset_write_run(s: &mut SiftEntSetC) -> Result<(), SiftError> {
     let n = s.n as usize;
     let buf = unsafe { crate::guard::opt_slice_mut(s.buf, n) };
     ent_sort(buf);
-    let mut ro = runout_begin(s);
-    runout_put(&mut ro, buf);
+    let mut ro = runout_begin(s)?;
+    runout_put(&mut ro, buf)?;
     s.n = 0;
-    let r = runout_end(&mut ro);
-    eset_push(s, r, 0);
+    let r = runout_end(&mut ro)?;
+    eset_push(s, r, 0)
 }
-fn eset_write_raw(s: &mut SiftEntSetC) {
+fn eset_write_raw(s: &mut SiftEntSetC) -> Result<(), SiftError> {
     if s.raw.is_null() {
-        s.raw = bf_create();
+        s.raw = bf_create()?;
     }
     let n = s.n as usize;
     if n > 0 {
         let nbytes = n * size_of::<SiftEntC>();
         let bytes = unsafe { crate::guard::opt_slice(s.buf.cast::<u8>(), nbytes) };
-        bf_write(s.raw, bytes);
+        bf_write(s.raw, bytes)?;
         s.nraw += n as u64;
         s.n = 0;
     }
+    Ok(())
 }
 pub unsafe fn sift_eset_init(s: *mut SiftEntSetC, cxt: *mut HostMemCtx, presort: bool, maxrows: u32) {
     unsafe {
@@ -432,10 +433,10 @@ pub unsafe fn sift_eset_init(s: *mut SiftEntSetC, cxt: *mut HostMemCtx, presort:
         sr.maxrows = maxrows.min(lim);
     }
 }
-pub unsafe fn sift_rs_eset_grow(s: *mut SiftEntSetC) {
+pub unsafe fn sift_rs_eset_grow(s: *mut SiftEntSetC) -> Result<(), SiftError> {
     unsafe {
         if s.is_null() {
-            return;
+            return Ok(());
         }
         let sr = &mut *s;
         let rows = sr.maxrows;
@@ -448,21 +449,22 @@ pub unsafe fn sift_rs_eset_grow(s: *mut SiftEntSetC) {
                 host_realloc(sr.buf.cast(), bytes).cast::<SiftEntC>()
             };
         } else if sr.presort {
-            eset_write_run(sr);
+            eset_write_run(sr)?;
         } else {
-            eset_write_raw(sr);
+            eset_write_raw(sr)?;
         }
+        Ok(())
     }
 }
-pub unsafe fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64) {
+pub unsafe fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64) -> Result<(), SiftError> {
     unsafe {
         if s.is_null() {
-            return;
+            return Ok(());
         }
         let sr = &mut *s;
         let kept = sr.n > 0;
         if !sr.raw.is_null() {
-            eset_write_raw(sr);
+            eset_write_raw(sr)?;
             let span = sr.maxrows as usize;
             if !sr.buf.is_null() {
                 host_free(sr.buf);
@@ -470,13 +472,13 @@ pub unsafe fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64) {
                 sr.cap = 0;
             }
             let mut chunk = vec![SiftEntC::default(); span];
-            bf_seek(sr.raw, 0);
+            bf_seek(sr.raw, 0)?;
             let mut left = sr.nraw;
             while left > 0 {
                 let m = (left.min(span as u64)) as usize;
                 let nbytes = m * size_of::<SiftEntC>();
                 let dst = crate::guard::opt_slice_mut(chunk.as_mut_ptr().cast::<u8>(), nbytes);
-                bf_read_exact(sr.raw, dst);
+                bf_read_exact(sr.raw, dst)?;
                 if !map.is_null() && m > 0 {
                     let max_k = chunk[..m].iter().map(|e| e.key as usize).max().unwrap_or(0);
                     let map_sl = opt_slice(map, max_k + 1);
@@ -485,10 +487,10 @@ pub unsafe fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64) {
                     }
                 }
                 ent_sort(&mut chunk[..m]);
-                let mut ro = runout_begin(sr);
-                runout_put(&mut ro, &chunk[..m]);
-                let r = runout_end(&mut ro);
-                eset_push(sr, r, 0);
+                let mut ro = runout_begin(sr)?;
+                runout_put(&mut ro, &chunk[..m])?;
+                let r = runout_end(&mut ro)?;
+                eset_push(sr, r, 0)?;
                 left -= m as u64;
             }
             bf_close(sr.raw);
@@ -519,7 +521,7 @@ pub unsafe fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64) {
                     let sp_r = &*sr.sp;
                     (sp_r.lev[l], sp_r.nlev[l])
                 };
-                let merged = eset_merge_runs(sr, runs_copy.as_ptr(), nl);
+                let merged = eset_merge_runs(sr, runs_copy.as_ptr(), nl)?;
                 {
                     let sp = &mut *sr.sp;
                     let dst_idx = sp.nlev[l + 1] as usize;
@@ -566,6 +568,7 @@ pub unsafe fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64) {
         sr.cap = 0;
         sr.n = 0;
         sr.sealed = true;
+        Ok(())
     }
 }
 pub unsafe fn sift_eset_free(s: *mut SiftEntSetC) {
@@ -593,33 +596,37 @@ pub unsafe fn sift_eset_free(s: *mut SiftEntSetC) {
         sr.presort = presort;
     }
 }
-pub unsafe fn sift_esrc_open(r: *mut SiftEntSrcC, vals: *const SiftEntSetC, nulls: *const SiftEntSetC) {
+pub unsafe fn sift_esrc_open(
+    r: *mut SiftEntSrcC,
+    vals: *const SiftEntSetC,
+    nulls: *const SiftEntSetC,
+) -> Result<(), SiftError> {
     unsafe {
         if r.is_null() || vals.is_null() {
-            return;
+            return Ok(());
         }
         sift_pg_base::zero::zero_slice(r, 1);
         let (rr, vr) = (&mut *r, &*vals);
         rr.vals = vals;
         rr.nulls = nulls;
-        ecur_open_runs(&raw mut rr.cur, vr.cxt, vr.sealed_run, vr.nsealed);
+        ecur_open_runs(&raw mut rr.cur, vr.cxt, vr.sealed_run, vr.nsealed)
     }
 }
-pub unsafe fn sift_esrc_read(r: *mut SiftEntSrcC, out: &mut [SiftEntC], m: u32) -> u32 {
+pub unsafe fn sift_esrc_read(r: *mut SiftEntSrcC, out: &mut [SiftEntC], m: u32) -> Result<u32, SiftError> {
     unsafe {
         if r.is_null() || out.is_empty() || m == 0 {
-            return 0;
+            return Ok(0);
         }
         let (rr, dst) = (&mut *r, out);
-        let mut got = ecur_read(&mut rr.cur, dst);
+        let mut got = ecur_read(&mut rr.cur, dst)?;
         if got < m && !rr.innulls && !rr.nulls.is_null() {
             ecur_close(&raw mut rr.cur);
             let nr = &*rr.nulls;
-            ecur_open_runs(&raw mut rr.cur, nr.cxt, nr.sealed_run, nr.nsealed);
+            ecur_open_runs(&raw mut rr.cur, nr.cxt, nr.sealed_run, nr.nsealed)?;
             rr.innulls = true;
-            got += ecur_read(&mut rr.cur, &mut dst[got as usize..]);
+            got += ecur_read(&mut rr.cur, &mut dst[got as usize..])?;
         }
-        got
+        Ok(got)
     }
 }
 pub unsafe fn sift_esrc_close(r: *mut SiftEntSrcC) {
