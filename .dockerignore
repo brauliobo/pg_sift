@@ -20,6 +20,7 @@
 !scripts/build/flags.mk
 !scripts/build/harden.mk
 !scripts/build/id.sh
+!scripts/build/exports.sh
 !scripts/build/magic.sh
 !scripts/build/rust.sh
 !scripts/build/rust.mk

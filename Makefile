@@ -5,7 +5,7 @@ PG = postgres
 SIFT_ROOT := .
 include $(dir $(SIFT_MK))scripts/build/flags.mk
 # Build inputs outside sql/ (single source for subset build contexts: scripts/run/replication.sh, .dockerignore, test/t/lib/upgrade.bash).
-SIFT_BUILD_SCRIPTS := scripts/build/ccache-env.sh scripts/build/ccache.mk scripts/build/code-id.sh scripts/build/dev-targets.mk scripts/build/flags.mk scripts/build/harden.mk scripts/build/id.sh scripts/build/magic.sh scripts/build/rust.sh scripts/build/rust.mk scripts/build/sha256.sh scripts/build/sql-parts.sh
+SIFT_BUILD_SCRIPTS := scripts/build/ccache-env.sh scripts/build/ccache.mk scripts/build/code-id.sh scripts/build/dev-targets.mk scripts/build/exports.sh scripts/build/flags.mk scripts/build/harden.mk scripts/build/id.sh scripts/build/magic.sh scripts/build/rust.sh scripts/build/rust.mk scripts/build/sha256.sh scripts/build/sql-parts.sh
 SIFT_BUILD_INPUTS := Makefile pg_sift.control BUILD_ID META.json include postgres shaders rust sql/pg_sift--*.sql sql/[0-9]*/*.sql scripts/compat/upgrade-head.sql scripts/compat/upgrade-tail.sql $(SIFT_BUILD_SCRIPTS)
 # SIFT_BUILD_DIR=DIR keeps the objects, their .d files and the generated headers (DIR/gen) of one build flavor under DIR, so that another flavor (SIFT_TESTING, SANITIZE,
 # SIFT_HARDEN, the PostgreSQL major...) built in the same checkout never rebuilds or overwrites them; unset, everything stays beside the sources. make clean removes DIR/postgres and DIR/gen alone.
@@ -50,7 +50,7 @@ ifneq ($(or $(VULKAN),$(SIFT_VULKAN)),)
 PG_CPPFLAGS += -DSIFT_VULKAN
 SHLIB_LINK += -ldl
 endif
-EXTRA_CLEAN = $(if $(SIFT_OUT),$(SIFT_OUT)/$(PG) $(SIFT_OUT)/gen $(SIFT_OUT)/cargo .build-dir,$(SIFT_UPDATE_SQL) .sql-parts.stamp postgres/*.d postgres/*/*.d postgres/*/*/*.d .build-flavor test/results test/regression.diffs test/regression.out rust/target)
+EXTRA_CLEAN = $(if $(SIFT_OUT),$(SIFT_OUT)/$(PG) $(SIFT_OUT)/gen $(SIFT_OUT)/cargo .build-dir,$(SIFT_UPDATE_SQL) .sql-parts.stamp postgres/*.d postgres/*/*.d postgres/*/*/*.d postgres/rust-exports.rsp postgres/rust-exports.rsp.symbols .build-flavor test/results test/regression.diffs test/regression.out rust/target)
 ifdef SANITIZE
 # no fake stack frames (detect_stack_use_after_return) under gcc, which lays out an ASan frame for a base 32 bytes off the 64-byte boundary these frames
 # have: an aligned AVX-512 access to a local then faults (gcc PR110027, seen in 13 to 15; test/common/rules.mk does the same for the harnesses)
@@ -111,8 +111,13 @@ include $(dir $(SIFT_MK))scripts/build/rust.mk
 SIFT_DEV_GOALS := build-inputs check lint dev-check check-scaling-ops f2-perf-gate pg-assert pg-valgrind analyze memsafe-gate
 ifeq ($(filter $(SIFT_DEV_GOALS),$(MAKECMDGOALS)),)
 include $(PGXS)
-$(shlib): $(SIFT_RS_LIB)
-SHLIB_LINK += $(SIFT_RS_LIB) $(SIFT_RS_LINK_FLAGS)
+# The entry points PostgreSQL looks up by name are kept and exported, every other Rust symbol is hidden (scripts/build/exports.sh)
+SIFT_RS_EXPORTS := $(SIFT_OBJ)$(PG)/rust-exports.rsp
+$(SIFT_RS_EXPORTS): $(SIFT_RS_LIB) $(dir $(SIFT_MK))scripts/build/exports.sh
+	@mkdir -p $(@D)
+	$(dir $(SIFT_MK))scripts/build/exports.sh $(SIFT_RS_LIB) $@
+$(shlib): $(SIFT_RS_LIB) $(SIFT_RS_EXPORTS)
+SHLIB_LINK += $(SIFT_RS_LIB) $(SIFT_RS_RUNTIME_FLAGS) @$(SIFT_RS_EXPORTS)
 # Treat PostgreSQL's own headers as system headers so strict warnings on our code (-Wundef in SIFT_HARDEN, Clang's -Wignored-attributes on gnu_printf) do not fail on PG's c.h/port.h.
 override CPPFLAGS := $(patsubst -I$(includedir_server),-isystem $(includedir_server),$(patsubst -I$(includedir_internal),-isystem $(includedir_internal),$(CPPFLAGS)))
 # SIFT_LLD=auto (default): link with mold or ld.lld on Linux when the compiler can use it (including Clang ThinLTO, excluding GCC LTO); SIFT_LLD=0 keeps the system linker.

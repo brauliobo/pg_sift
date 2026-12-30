@@ -47,8 +47,10 @@ SIFT_RUSTFLAGS = --remap-path-prefix=$(abspath $(SIFT_RUST_ROOT))=. $(if $(filte
 # Link-time flags on Linux keep libsift_rs.a and libgcc_eh.a hidden and avoid DT_NEEDED: libgcc_s.so.
 ifeq ($(shell uname -s),Linux)
   SIFT_RUSTFLAGS += $(if $(and $(filter host-pg,$(SIFT_RUST_HOST_FEATURE)),$(findstring x86_64,$(SIFT_TARGET))),-C llvm-args=-enable-tlsdesc)
-  SIFT_RS_LINK_FLAGS := -static-libgcc -Wl,--exclude-libs,$(notdir $(SIFT_RS_LIB)) -Wl,--exclude-libs,libgcc.a -Wl,--exclude-libs,libgcc_eh.a
+  SIFT_RS_RUNTIME_FLAGS := -static-libgcc -Wl,--exclude-libs,libgcc.a -Wl,--exclude-libs,libgcc_eh.a
+  SIFT_RS_LINK_FLAGS := $(SIFT_RS_RUNTIME_FLAGS) -Wl,--exclude-libs,$(notdir $(SIFT_RS_LIB))
 else
+  SIFT_RS_RUNTIME_FLAGS :=
   SIFT_RS_LINK_FLAGS :=
 endif
 

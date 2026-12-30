@@ -147,6 +147,7 @@ install() {
 	local flavor=(USE_PGXS=1 SIFT_BUILD_DIR="$out" SIFT_TESTING="$SIFT_TESTING" SANITIZE="${SANITIZE:-}" SIFT_LTO="${SIFT_LTO:-}" SIFT_HARDEN="${SIFT_HARDEN:-}" ${SIFT_UBSAN_SET:+"SIFT_UBSAN_SET=$SIFT_UBSAN_SET"} ${SIFT_POINTER_OVERFLOW:+SIFT_POINTER_OVERFLOW=1} ${VULKAN:+VULKAN=1})
 	sift_make "" "$REPO" -C "$REPO" ${flavor[@]+"${flavor[@]}"}
 	"$REPO/scripts/check/undefined.sh" "$REPO/pg_sift$DLSUFFIX"
+	"$REPO/scripts/check/sql-symbols.sh" "$REPO/pg_sift$DLSUFFIX"
 	if (( PG_MAJOR >= 18 )) || [[ -n ${SIFT_STAGE:-} ]]; then
 		make -C "$REPO" ${flavor[@]+"${flavor[@]}"} DESTDIR="$ROOT" install >/dev/null
 	else
