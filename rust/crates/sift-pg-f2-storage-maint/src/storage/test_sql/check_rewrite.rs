@@ -12,7 +12,7 @@ use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
 use crate::f2::storage::preagg::types::{SiftPreaggDistRef, SiftPreaggGroupHdr};
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use crate::f2::storage::test_sql::common::{
-    col_meta_read, part_blocks_rs, part_dict_load_rs, part_read_granule_rs, part_read_sec_rs,
+    col_meta_read, part_blocks_rs, part_dict_load_rs, part_read_granule_rs, part_section_data_rs,
 };
 use crate::f2::storage::test_sql::host::{
     LOCK_NO, LOCK_ROW_EXCL, RELKIND_INDEX_BYTE, RelGuard, SqlRet, arg_i32, err_msg, rel_info,
@@ -146,14 +146,7 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
         let mut sec_bufs: Vec<Vec<u8>> = Vec::with_capacity(secdir.len());
         let mut what: Option<String> = None;
         for sd in &secdir {
-            let mut data = match part_read_sec_rs(rel, part, sd.tag)? {
-                Some((ptr, len)) => {
-                    let v = { sift_pg_base::guard::opt_slice(ptr, len as usize) }.to_vec();
-                    pg_free(ptr);
-                    v
-                }
-                None => Vec::new(),
-            };
+            let mut data = part_section_data_rs(rel, part, sd.tag)?;
             if sd.tag == tag1 {
                 what = Some(match mode {
                     0 => {

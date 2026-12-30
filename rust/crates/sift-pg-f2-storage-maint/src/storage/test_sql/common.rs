@@ -292,18 +292,13 @@ pub fn part_open_desc_rs(rel: *mut HostRel, pd: &CSiftPartDesc, part_id: u32) ->
         sift_r3_part_open_desc(rel, (&raw const *pd).cast::<CPartDesc>(), part_id, out, eb)
     })
 }
+pub fn part_sections_rs(part: *const CSiftPart) -> Vec<CSecDirEntry> {
+    // SAFETY: an open part lists `nsec` sections.
+    let sections = unsafe { part.as_ref().map(|p| sift_pg_base::guard::opt_slice(p.secdir, p.hdr.nsec as usize)) };
+    sections.unwrap_or_default().to_vec()
+}
 pub fn part_section_rs(part: *const CSiftPart, tag: u16) -> Option<CSecDirEntry> {
-    unsafe {
-        if part.is_null() {
-            return None;
-        }
-        let (nsec, secdir) = ((*part).hdr.nsec as usize, (*part).secdir);
-        if nsec == 0 || secdir.is_null() {
-            return None;
-        }
-        let secs = sift_pg_base::guard::opt_slice(secdir, nsec);
-        secs.iter().copied().find(|s| s.tag == tag)
-    }
+    part_sections_rs(part).into_iter().find(|s| s.tag == tag)
 }
 pub fn part_granule_dir_rs(rel: *mut HostRel, part: *const CSiftPart) -> Result<*mut CGranuleDesc, SiftError> {
     sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe { sift_r3_part_granule_dir(rel, part, out, eb) })
@@ -349,6 +344,18 @@ pub fn part_read_sec_rs(
         sift_f2d_part_read_sec_try(rel, part, tag, &mut len_out, &mut ptr_out, eb)
     })?;
     Ok((!ptr_out.is_null()).then_some((ptr_out.cast::<u8>(), len_out)))
+}
+/// The decompressed bytes of a section, empty when the part has none with this tag.
+pub fn part_section_data_rs(rel: *mut HostRel, part: *const CSiftPart, tag: u16) -> Result<Vec<u8>, SiftError> {
+    let Some((ptr, len)) = part_read_sec_rs(rel, part, tag)? else {
+        return Ok(Vec::new());
+    };
+    // SAFETY: the reader returned an allocation of `len` bytes, and nothing else holds it.
+    unsafe {
+        let data = sift_pg_base::guard::opt_slice(ptr, len as usize).to_vec();
+        pg_free(ptr);
+        Ok(data)
+    }
 }
 pub fn part_read_sec_bytes_rs(
     rel: *mut HostRel,

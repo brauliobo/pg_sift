@@ -1,7 +1,19 @@
+#[path = "pages/made.rs"]
+mod made;
 mod pages;
+#[path = "pages/runs.rs"]
+mod runs;
 
-use pages::{GEN, PART, Runs, damage, noise, page_bytes, put_payload, text};
+use core::mem::offset_of;
+
+use made::{GEN, PART, damage, noise, put_payload, text};
+use pages::page_bytes;
+use runs::Runs;
 use sift_f2_part::{Part, PartWriteOpts, PartWriteResult, SIFT_EXTLIST_CAP, SecInput, write_part};
+use sift_f2_wire::abi_consts::derived_cube::SIFT_DERIVED_MAGIC;
+use sift_f2_wire::abi_consts::preagg_scope::SIFT_PREAGG_MAGIC;
+use sift_f2_wire::abi_structs_abi_types::{CSiftDerivedListHdr, CSiftPreaggSecHdr};
+use sift_f2_wire::caps::{SIFT_F24_PAG2_COMPACT, SIFT_F24_SOA_PAG2, SIFT_F25_PAG2_SEEK};
 use sift_f2_wire::page::{PageReader, SIFT_PART_ID_ANY, SiftPageType};
 use sift_f2_wire::tags::{
     SIFT_PACKED_MAGIC, SIFT_PACKED_MAX_SLOTS, SIFT_PACKED_VERSION, SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED,
@@ -249,4 +261,32 @@ fn packed_parts_are_found_by_generation() {
     let whole = payload_of(&pages, made.header_blk).unwrap();
     pack(&pages, block, &[(GEN, PART, whole)]).unwrap();
     assert!(refused(&pages, block).contains("outside its page"));
+}
+
+/// A derived list whose preaggregates of this version start at `at`.
+fn derived_list(at: usize, version: u16) -> Vec<u8> {
+    let mut list = vec![0; at + size_of::<CSiftPreaggSecHdr>()];
+    let len = (list.len() - at) as u32;
+    list[..4].copy_from_slice(&SIFT_DERIVED_MAGIC.to_le_bytes());
+    list[offset_of!(CSiftDerivedListHdr, preagg_off)..][..4].copy_from_slice(&(at as u32).to_le_bytes());
+    list[offset_of!(CSiftDerivedListHdr, preagg_len)..][..4].copy_from_slice(&len.to_le_bytes());
+    list[at..at + 4].copy_from_slice(&SIFT_PREAGG_MAGIC.to_le_bytes());
+    list[at + 4..at + 6].copy_from_slice(&version.to_le_bytes());
+    list
+}
+
+#[test]
+fn preaggregates_in_a_derived_list_need_the_same_readers() {
+    let after_header = size_of::<CSiftDerivedListHdr>();
+    let seekable = SIFT_F24_PAG2_COMPACT | SIFT_F24_SOA_PAG2 | SIFT_F25_PAG2_SEEK;
+    for (list, want) in [
+        (derived_list(after_header, 9), seekable),
+        (derived_list(after_header + 8, 5), SIFT_F24_PAG2_COMPACT),
+        (derived_list(after_header, 4), 0),
+        (vec![0; after_header], 0),
+        (vec![1; 5], 0),
+    ] {
+        let made = store(&MemPages::new(), &opts(), &vec![(Tag::SecDerivedList, list)]).unwrap();
+        assert_eq!(made.req_compat, want);
+    }
 }

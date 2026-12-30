@@ -8,7 +8,7 @@ use crate::f2::storage::abi::consts::{F2T_PDIST_I64_LIST, F2T_PDIST_U32_LIST};
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPreaggSecHdr};
 use crate::f2::storage::compact::hybrid::splice::{CSiftPreaggCubeDesc, CSiftPreaggSketchSpec};
 use crate::f2::storage::preagg::types::{SiftPreaggDistRef, SiftPreaggGroupHdr};
-use crate::f2::storage::test_sql::common::{col_meta_read, part_open_desc_rs, part_read_sec_rs};
+use crate::f2::storage::test_sql::common::{col_meta_read, part_open_desc_rs, part_read_sec_rs, part_section_data_rs};
 use crate::f2::storage::test_sql::host::err_msg;
 use crate::f2::storage::test_sql::requests;
 use crate::host::{SiftDerivedRecord, sift_preagg_copy_sketches, sift_preagg_distinct_unpack, sift_preagg_v2_assemble};
@@ -491,14 +491,7 @@ pub(super) fn preagg_wire_op(rel: *mut HostRel, inspect_only: bool) -> Result<Op
                 let mut sec_bufs: Vec<Vec<u8>> = Vec::with_capacity(secdir.len());
                 let mut changed = false;
                 for sd in secdir {
-                    let raw = match part_read_sec_rs(rel, part, sd.tag)? {
-                        Some((ptr, len)) => {
-                            let v = { sift_pg_base::guard::opt_slice(ptr, len as usize) }.to_vec();
-                            pg_free(ptr);
-                            v
-                        }
-                        None => Vec::new(),
-                    };
+                    let raw = part_section_data_rs(rel, part, sd.tag)?;
                     if sd.tag == SEC_PREAGG {
                         let (repacked, ov, nv) = preagg_repack_legacy(&raw)?;
                         old_ver = ov;

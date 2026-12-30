@@ -1,8 +1,13 @@
+#[path = "pages/made.rs"]
+mod made;
 mod pages;
+#[path = "pages/runs.rs"]
+mod runs;
 
 use core::ops::Range;
 
-use pages::{GEN, PART, Runs, damage, noise, put_payload, text};
+use made::{GEN, PART, damage, noise, put_payload, text};
+use runs::Runs;
 use sift_f2_part::wide::{SiftWideChunkLoc, SiftWideGranIdx, SiftWideNonGranSeg, SiftWideStreamLoc};
 use sift_f2_part::{Codecs, INVALID_BLOCK_NUMBER, Part, SiftWideMeta};
 use sift_f2_wire::page::{SiftPageType, crc32c};

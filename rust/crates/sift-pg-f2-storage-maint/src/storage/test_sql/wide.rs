@@ -17,11 +17,12 @@ use crate::f2::storage::part::sec_comp::{
 };
 use crate::f2::storage::test_sql::common::{
     col_meta_read, for_each_part_rs, part_open_desc_rs, part_read_bytes_rs, part_read_granule_rs,
-    part_read_phys_bytes_rs, part_read_sec_bytes_rs, part_section_rs, read_all_partitions, read_parts_vec,
+    part_read_phys_bytes_rs, part_read_sec_bytes_rs, part_section_data_rs, part_section_rs, part_sections_rs,
+    read_all_partitions, read_parts_vec,
 };
 use crate::f2::storage::test_sql::host::{
     BUF_LOCK_EXCL, BufPin, LOCK_ACCESS_SHARE, RelGuard, SqlRet, arg_bool, arg_bytes, arg_i64, arg_string, d_bool,
-    d_i32, d_i64, err_msg, srf_begin, srf_put,
+    d_i32, d_i64, datum_bytea, err_msg, srf_begin, srf_put,
 };
 use crate::f2::storage::test_sql::requests;
 use core::mem::{offset_of, size_of};
@@ -262,9 +263,7 @@ fn corrupt_sec_offset(
     }
 }
 fn find_blocked_sec(p: *const CSiftPart) -> Option<CSecDirEntry> {
-    let pr = unsafe { &*p };
-    let secs = unsafe { sift_pg_base::guard::opt_slice(pr.secdir, pr.hdr.nsec as usize) };
-    secs.iter().copied().find(|s| (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0)
+    part_sections_rs(p).into_iter().find(|s| (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0)
 }
 fn read_sec_pod<T: Copy>(
     rel: *mut HostRel,
@@ -432,4 +431,30 @@ pub fn sql_blocked_sec_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
         })?;
         Ok(SqlRet::Void)
     }
+}
+/// Every section of every local part as the extension reads it, decompressed.
+pub fn sql_part_sections(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+    let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
+    let rsi = srf_begin(fcinfo)?;
+    for_each_part_rs(rel.raw(), |e, pd| {
+        if (pd.ext_flags & F2T_PART_EXT_REMOTE) != 0 {
+            return Ok(());
+        }
+        let p = part_open_desc_rs(rel.raw(), pd, e.part_id as u32)?;
+        for se in part_sections_rs(p) {
+            let data = part_section_data_rs(rel.raw(), p, se.tag)?;
+            let row = [
+                d_i64(pd.part_gen as i64),
+                d_i64(e.part_id as i64),
+                d_i64(i64::from(pd.header_blk)),
+                d_i32(i32::from(se.tag)),
+                d_i32(i32::from(se.flags)),
+                d_i64(se.len as i64),
+                datum_bytea(&data)?,
+            ];
+            srf_put(rsi.cast(), &row, &[false; 7])?;
+        }
+        Ok(())
+    })?;
+    Ok(SqlRet::Void)
 }
