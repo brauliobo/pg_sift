@@ -1,4 +1,4 @@
-use super::{CGrpArgs, exact_float, nan_mask, raise_fold_err, to_acc, write_acc};
+use super::{CGrpArgs, exact_float, nan_rule, raise_fold_err};
 use crate::guard::opt_slice;
 use crate::hooks::{
     aggk, group_dist_tiers, group_filter_take, sift_rs_group_dist_fused_plain, sift_rs_group_dist_plain, vec_int_at,
@@ -7,16 +7,15 @@ use crate::hooks::{group_sum_f64_batch, sift_rs_group_ext_fold_row, sift_rs_grou
 use crate::plan::bridge::support::initialized_slot;
 use crate::plan::group::node::host_gen_plain;
 use core::ptr;
+use sift_abi::acc::{Acc, FoldErr};
 use sift_abi::agg::{SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW};
 use sift_agg_vexpr::agg_root::group_sum_f64_exact_batch;
 use sift_agg_vexpr::group::{
-    Acc, FoldErr, SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_MAX, SAGG_MIN,
-    SAGG_SUM, acc_add_i128, acc_f64, acc_f64_row, acc_set_f64, acc_wide_add_i64, acc_wide_add_i128, acc_wide_add_i256,
-    agg_nan_op_index, agg_takes_nan, argacc_offer, count_nan_rows, f8_add_checked, f8_takes, fold_nan, fsum_add,
-    is_ext_call, is_gen_kind, is_sum_wide, kind_distinct, ord_u64_of_f64, ord_u64_of_i64, row_is_valid,
+    SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM,
+    agg_nan_op_index, agg_takes_nan, count_nan_rows, is_ext_call, is_gen_kind, is_sum_wide, kind_distinct,
+    ord_u64_of_f64, ord_u64_of_i64, row_is_valid,
 };
 use sift_host::SiftError;
-use sift_pg_agg_abi::acc::CAggAcc;
 use sift_pg_agg_abi::agg::CSiftAggCall;
 use sift_pg_agg_abi::group::{CAggSet, CSiftAggGroup};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
@@ -63,21 +62,15 @@ fn wide_row_inner(acc: &mut Acc, v: &CSiftVec, r: usize) -> Result<(), SiftError
         let res = match v.r#type {
             SVEC_NUM256 => {
                 let limbs = initialized_slot(v.data.cast::<[u64; 4]>(), r);
-                acc_wide_add_i256(acc, limbs)
+                acc.add_wide([limbs[0], limbs[1], limbs[2]])
             }
             SVEC_NUM128 => {
                 let s = *initialized_slot(v.data.cast::<sift_abi::ffi::CSiftI128>(), r);
-                acc_wide_add_i128(acc, s.lo, s.hi)
+                acc.add_wide_int((i128::from(s.hi) << 64) | i128::from(s.lo))
             }
-            _ => {
-                let x = vec_int_at(v, r);
-                acc_wide_add_i64(acc, x)
-            }
+            _ => acc.add_wide_int(i128::from(vec_int_at(v, r))),
         };
-        if let Err(e) = res {
-            raise_fold_err(e)?;
-        }
-        Ok(())
+        res.or_else(raise_fold_err)
     }
 }
 #[inline]
@@ -109,10 +102,7 @@ unsafe fn wide_batch_inner(acc: &mut Acc, v: &CSiftVec, mk: *const u64, n_raw: u
                 n_raw,
                 sift_pg_core::sys::simd::agg_kern::SiftI128 { lo: 0, hi: 0 },
             );
-            if let Err(e) = acc_wide_add_i128(acc, sum.lo, sum.hi) {
-                raise_fold_err(e)?;
-            }
-            return Ok(());
+            return acc.add_wide_int((i128::from(sum.hi) << 64) | i128::from(sum.lo)).or_else(raise_fold_err);
         }
         let nw = (n_raw as usize).div_ceil(64);
         let mks = opt_slice(mk, nw);
@@ -120,62 +110,54 @@ unsafe fn wide_batch_inner(acc: &mut Acc, v: &CSiftVec, mk: *const u64, n_raw: u
     }
 }
 unsafe fn sum_f64_batch_inner(
-    acc_c: &mut CAggAcc,
+    acc: &mut Acc,
     x: *const f64,
     mk: *const u64,
     n_raw: u16,
     nan_op: usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        let nmask = nan_mask(nan_op);
+        let nan = nan_rule(nan_op);
         if exact_float() {
-            let mut acc = to_acc(acc_c);
-            let cur = acc_f64_row(&acc);
             let nw = (n_raw as usize).div_ceil(64).min(VEC_WORDS);
             let (xs, ms) = (opt_slice(x, n_raw as usize), opt_slice(mk, nw));
-            let Some(sum) = group_sum_f64_exact_batch(cur, xs, ms, n_raw, nmask) else {
+            let Some(sum) = group_sum_f64_exact_batch(acc.row_sum(), xs, ms, n_raw, nan) else {
                 return raise_fold_err(FoldErr::FloatOverflow);
             };
-            acc_set_f64(&mut acc, sum);
-            write_acc(acc_c, acc);
+            acc.set_f64(sum);
             return Ok(());
         }
-        if group_sum_f64_batch(acc_c, x, mk, n_raw) {
+        if group_sum_f64_batch(acc, x, mk, n_raw) {
             return Ok(());
         }
-        let mut acc = to_acc(acc_c);
         let nw = (n_raw as usize).div_ceil(64);
         let (xs, ms) = (opt_slice(x, n_raw as usize), opt_slice(mk, nw));
         for_each_set_row(ms, n_raw, |r| {
-            fsum_add(&mut acc, xs[r], nmask);
+            acc.add_f64(xs[r], nan);
             Ok(())
-        })?;
-        write_acc(acc_c, acc);
-        Ok(())
+        })
     }
 }
 pub unsafe fn fold_row_inner(
     g: *mut CSiftAggGroup,
     a: *const CSiftAggCall,
-    acc_p: *mut CAggAcc,
+    acc_p: *mut Acc,
     v_p: *const CSiftVec,
     v2_p: *const CSiftVec,
     r: u16,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (call, acc_c) = (&*a, &mut *acc_p);
+        let (call, acc) = (&*a, &mut *acc_p);
         let r_u = r as usize;
         if call.kind == SAGG_COUNT_STAR {
-            acc_c.n += 1;
+            acc.n += 1;
             return Ok(());
         }
         if call.kind == SAGG_ARG_MAX || call.kind == SAGG_ARG_MIN {
             let (v, v2) = (&*v_p, &*v2_p);
             if vec_valid_at(v2, r_u) {
-                let mut acc = to_acc(acc_c);
                 let (ck, val, vnull) = (argext_cmp_key(v2, r_u), vec_int_at(v, r_u), !vec_valid_at(v, r_u));
-                argacc_offer(&mut acc, call.kind == SAGG_ARG_MAX, ck, val, vnull);
-                write_acc(acc_c, acc);
+                acc.offer(call.kind == SAGG_ARG_MAX, ck, val, vnull);
             }
             return Ok(());
         }
@@ -186,57 +168,44 @@ pub unsafe fn fold_row_inner(
         let sum_wide = is_sum_wide(call.kind, call.arg.derive, call.arg.typid);
         if !vec_valid_at(v, r_u) {
             let take_nan = agg_takes_nan(call.kind, call.nxcols) && vec_nan_at(v, r_u);
-            let mut acc = to_acc(acc_c);
-            fold_nan(&mut acc, sum_wide, u64::from(take_nan));
-            write_acc(acc_c, acc);
+            acc.add_nan_rows(sum_wide, u64::from(take_nan));
             return Ok(());
         }
         if is_ext_call(call.kind, call.arg.typid) {
             return sift_pg_base::host_result!(sift_rs_group_ext_fold_row(g.cast(), a.cast(), acc_p, v_p, r));
         }
-        let mut acc = to_acc(acc_c);
         match call.kind {
             SAGG_COUNT => acc.n += 1,
             SAGG_SUM | SAGG_AVG => {
                 if v.r#type == SVEC_F64 {
                     let x = core::ptr::read_unaligned(v.data.cast::<f64>().add(r_u));
-                    let nmask = nan_mask(agg_nan_op_index(call.kind, call.arg.typid));
+                    let nan = nan_rule(agg_nan_op_index(call.kind, call.arg.typid));
                     if exact_float() {
-                        let s = match f8_add_checked(nmask, acc_f64_row(&acc), x) {
-                            Ok(val) => val,
-                            Err(e) => return raise_fold_err(e),
+                        let Some(sum) = nan.add(acc.row_sum(), x) else {
+                            return raise_fold_err(FoldErr::FloatOverflow);
                         };
-                        acc_set_f64(&mut acc, s);
+                        acc.set_f64(sum);
                     } else {
-                        fsum_add(&mut acc, x, nmask);
+                        acc.add_f64(x, nan);
                     }
                 } else if sum_wide {
-                    wide_row_inner(&mut acc, v, r_u)?;
+                    wide_row_inner(acc, v, r_u)?;
                 } else {
-                    let x = vec_int_at(v, r_u);
-                    acc_add_i128(&mut acc, i128::from(x));
+                    acc.add_int(i128::from(vec_int_at(v, r_u)));
                 }
                 acc.n += 1;
             }
             SAGG_MIN | SAGG_MAX => {
                 let is_min = call.kind == SAGG_MIN;
                 if v.r#type == SVEC_F64 {
-                    let x = core::ptr::read_unaligned(v.data.cast::<f64>().add(r_u));
-                    if acc.n == 0 || f8_takes(x, acc_f64(&acc), is_min) {
-                        acc_set_f64(&mut acc, x);
-                    }
+                    acc.offer_f64(is_min, core::ptr::read_unaligned(v.data.cast::<f64>().add(r_u)));
                 } else {
-                    let x = vec_int_at(v, r_u);
-                    let better = if is_min { x < (acc.v0 as i64) } else { x > (acc.v0 as i64) };
-                    if acc.n == 0 || better {
-                        acc.v0 = x as u64;
-                    }
+                    acc.offer_int(is_min, vec_int_at(v, r_u));
                 }
                 acc.n += 1;
             }
             _ => {}
         }
-        write_acc(acc_c, acc);
         Ok(())
     }
 }
@@ -287,9 +256,7 @@ pub unsafe fn plain_batch_inner(
             if !v.nan.is_null() && agg_takes_nan(a.kind, a.nxcols) {
                 let (ns, ms) = (opt_slice(v.nan, nw), opt_slice(mk, nw));
                 let nan_rows = count_nan_rows(ns, ms, n_raw);
-                let mut acc = to_acc(&*acc_ptr);
-                fold_nan(&mut acc, is_sum_wide(a.kind, a.arg.derive, a.arg.typid), nan_rows);
-                write_acc(&mut *acc_ptr, acc);
+                (&mut *acc_ptr).add_nan_rows(is_sum_wide(a.kind, a.arg.derive, a.arg.typid), nan_rows);
             }
             if kind_distinct(a.kind) {
                 let slot = opt_slice(grp.dslot, naggs)[j] as usize;
@@ -339,14 +306,10 @@ pub unsafe fn plain_batch_inner(
                             agg_nan_op_index(a.kind, a.arg.typid),
                         )?;
                     } else if is_sum_wide(a.kind, a.arg.derive, a.arg.typid) {
-                        let mut acc = to_acc(acc_c);
-                        wide_batch_inner(&mut acc, v, mk, n_raw)?;
-                        write_acc(acc_c, acc);
+                        wide_batch_inner(acc_c, v, mk, n_raw)?;
                     } else if v.r#type == SVEC_I32 {
-                        let mut acc = to_acc(acc_c);
                         let s = (aggk().sum_i32)(v.data.cast::<i32>(), mk, n_raw);
-                        acc_add_i128(&mut acc, i128::from(s));
-                        write_acc(acc_c, acc);
+                        acc_c.add_int(i128::from(s));
                     } else {
                         let s = (aggk().sum_i64_to_i128)(
                             v.data.cast::<i64>(),
@@ -365,8 +328,8 @@ pub unsafe fn plain_batch_inner(
                         let (mut flo, mut fhi) = (0.0f64, 0.0f64);
                         let got = (aggk().minmax_f64)(&mut flo, &mut fhi, v.data.cast::<f64>(), mk, n_raw);
                         let cand = if is_min { flo } else { fhi };
-                        if got && (acc_c.n == 0 || f8_takes(cand, f64::from_bits(acc_c.v0), is_min)) {
-                            acc_c.v0 = cand.to_bits();
+                        if got {
+                            acc_c.offer_f64(is_min, cand);
                         }
                     } else {
                         let (mut lo, mut hi) = (0i64, 0i64);
@@ -380,9 +343,8 @@ pub unsafe fn plain_batch_inner(
                             (aggk().minmax_i64)(&mut lo, &mut hi, v.data.cast(), mk, n_raw)
                         };
                         let cand = if is_min { lo } else { hi };
-                        let better = if is_min { cand < (acc_c.v0 as i64) } else { cand > (acc_c.v0 as i64) };
-                        if got && (acc_c.n == 0 || better) {
-                            acc_c.v0 = cand as u64;
+                        if got {
+                            acc_c.offer_int(is_min, cand);
                         }
                     }
                     acc_c.n += i64::from(cnt);

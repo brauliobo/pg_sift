@@ -2,6 +2,7 @@ use crate::abi::pg_leaves::void_ptr;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::acc::Acc;
 sift_pg_base::pg_backend_local! {
     static LOCAL_REFUSED: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) };
     static LOCAL_LIMIT: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) };
@@ -20,7 +21,6 @@ fn bump_local(cell: &RefCell<Vec<i64>>, idx: c_int) {
 fn read_local(cell: &RefCell<Vec<i64>>, idx: usize) -> i64 {
     cell.borrow().get(idx).copied().unwrap_or(0)
 }
-use crate::abi::agg::CAggAcc;
 use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::common::{ERRCODE_INSUFFICIENT_PRIV, ERRCODE_INSUFFICIENT_RES, ERRCODE_UNDEFINED_FUNC, pg_run, pg_run_void};
@@ -493,11 +493,11 @@ pub unsafe fn sift_agg_agg_sketch(spec: *const CSiftAggSpec, a: *const CSiftAggC
         ok
     }
 }
-pub unsafe extern "C" fn sift_agg_sketch_acc(blob: *const u8, cx: *mut sift_abi::HostMemCtx, out: *mut CAggAcc) {
+pub unsafe extern "C" fn sift_agg_sketch_acc(blob: *const u8, cx: *mut sift_abi::HostMemCtx, out: *mut Acc) {
     pg_run_void(|| unsafe {
         let h = approx_new_hll(cx)?;
         sift_hll_merge_blob(h, blob);
-        *out = CAggAcc { n: AGGGEN_INIT, v0: h as usize as u64, v1: 0, aux: 0 };
+        *out = Acc { n: AGGGEN_INIT, v0: h as usize as u64, v1: 0, aux: 0 };
         Ok(())
     });
 }

@@ -10,13 +10,13 @@ use crate::shared::CSiftVec;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_f2_agg::unnest::parallel_streams::two_stream_mix64;
-use sift_pg_base::abi::sift_types::CAggAcc;
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct StreamCell {
     pub(crate) key: [Datum; SIFT_AGG_MAX_KEYS],
     pub(crate) valid: u32,
-    pub(crate) acc: [CAggAcc; STREAM_MAX_AGGS],
+    pub(crate) acc: [Acc; STREAM_MAX_AGGS],
 }
 #[derive(Debug)]
 pub(crate) struct StreamArmCells {
@@ -183,7 +183,7 @@ impl StreamFoldState {
                 slot = (slot + 1) & mask;
             }
         }
-        let mut cell = StreamCell { key: [0; SIFT_AGG_MAX_KEYS], valid, acc: [CAggAcc::default(); STREAM_MAX_AGGS] };
+        let mut cell = StreamCell { key: [0; SIFT_AGG_MAX_KEYS], valid, acc: [Acc::default(); STREAM_MAX_AGGS] };
         let mut m = valid;
         while m != 0 {
             let k = m.trailing_zeros() as usize;

@@ -1,5 +1,6 @@
 //! Unit tests for `num_affine`, `ext_ops`, `datebin`, and `agg_root` in `sift-agg-vexpr`.
 
+use sift_abi::float::NanRule;
 use sift_agg_vexpr::agg_root::{
     BUILTIN_ALWAYS_RAISES, BUILTIN_CHECK_ARGS, BUILTIN_NEVER_RAISES, BoundSlot, BuiltinProcCache, BuiltinProcEntry,
     RollupMissTable, agg_bound_merge, agg_json_value_type_safe, agg_range_is_empty, agg_vec_type_decode,
@@ -209,8 +210,8 @@ fn agg_root_classifiers_caches_and_tables() {
     assert_eq!(group_pack_oid_width(16), (1, false));
     assert_eq!(group_pack_oid_width(23), (4, true));
     assert_eq!(group_pack_oid_width(20), (8, true));
-    assert_eq!(group_sum_f64_exact_batch(1.5, &[10.0, 2.5, 3.0], &[0b101], 3, 0), Some(14.5));
-    assert_eq!(group_sum_f64_exact_batch(f64::MAX, &[f64::MAX], &[0b1], 1, 0), None);
+    assert_eq!(group_sum_f64_exact_batch(1.5, &[10.0, 2.5, 3.0], &[0b101], 3, NanRule(0)), Some(14.5));
+    assert_eq!(group_sum_f64_exact_batch(f64::MAX, &[f64::MAX], &[0b1], 1, NanRule(0)), None);
 
     let mut tbl = RollupMissTable::new();
     tbl.record_rollup_miss(100, "missing_dim", false, 2, 50);

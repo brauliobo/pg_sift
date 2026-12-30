@@ -4,10 +4,10 @@ use crate::preagg::elem_month::{
     pag_floor_div,
 };
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
-use crate::source::totals::CAggAcc;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostPreaggBlock;
+use sift_abi::acc::Acc;
 use sift_host::SiftError;
 use sift_pg_agg_exec::{CSiftVec, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_agg_preagg_cells_to(
     f: *mut SiftPreaggFcols,
     pb: *const HostPreaggBlock,
     keys: *const *mut CSiftVec,
-    acc: *const CAggAcc,
+    acc: *const Acc,
     n: u16,
 ) {
     unsafe { crate::preagg::core::host::run_pg_res((), || cells_to(g, f, pb, keys, acc, n)) }
@@ -169,7 +169,7 @@ pub(crate) unsafe fn cells_to(
     f: *mut SiftPreaggFcols,
     pb: *const HostPreaggBlock,
     keys: *const *mut CSiftVec,
-    acc: *const CAggAcc,
+    acc: *const Acc,
     n: u16,
 ) -> Result<(), SiftError> {
     unsafe {

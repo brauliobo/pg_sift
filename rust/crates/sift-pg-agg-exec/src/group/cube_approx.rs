@@ -1,4 +1,3 @@
-use crate::abi::agg::CAggAcc;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use crate::abi::svec_typed::SvecSlice;
 use crate::abi::vec::{CSiftGranuleDict, CSiftI128};
@@ -7,6 +6,7 @@ use crate::consts::{AGGGEN_INIT, AGGGEN_NULL};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::views::DictView;
 use core::ffi::{c_char, c_int, c_void};
+use sift_abi::acc::Acc;
 use sift_abi::agg::{
     SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64,
     SAGG_C_NONE, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GEN_PG, SAGG_GROUPING, SAGG_MAX,
@@ -35,7 +35,7 @@ pub struct CSiftAggLinear {
 use crate::host::{sift_agg_agg_linear, sift_agg_key_generic};
 use crate::pipe::sql::{approx_hash_simple_datum, sift_agg_agg_sketch};
 unsafe extern "C" {
-    fn sift_host_approx_ensure_acc(ga: *mut sift_abi::handles::AggGenAgg, acc: *mut CAggAcc) -> *mut SiftHll;
+    fn sift_host_approx_ensure_acc(ga: *mut sift_abi::handles::AggGenAgg, acc: *mut Acc) -> *mut SiftHll;
     fn sift_host_approx_arg0_typid(ga: *const sift_abi::handles::AggGenAgg) -> u32;
 }
 pub unsafe extern "C" fn sift_stats_index_advice(rel: u32, slug: *const c_char, units: i64, ddl: *const c_char) {
@@ -325,7 +325,7 @@ pub unsafe fn agg_spec_cubeable_inner(spec: *const CSiftAggSpec, sketches: bool,
     }
 }
 #[inline]
-unsafe fn ensure_hll_acc(ga: *mut c_void, acc: *mut CAggAcc) -> *mut SiftHll {
+unsafe fn ensure_hll_acc(ga: *mut c_void, acc: *mut Acc) -> *mut SiftHll {
     unsafe {
         let a = &*acc;
         if (a.n & AGGGEN_INIT) != 0 && (a.n & AGGGEN_NULL) == 0 {
@@ -362,7 +362,7 @@ unsafe fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
         _ => crate::common::pg_run(0, || Err(sift_host::SiftError::invariant("invalid approximate aggregate vector"))),
     }
 }
-pub unsafe extern "C" fn sift_approx_fold_vec_row(ga: *mut c_void, acc: *mut CAggAcc, v: *const CSiftVec, r: u16) {
+pub unsafe extern "C" fn sift_approx_fold_vec_row(ga: *mut c_void, acc: *mut Acc, v: *const CSiftVec, r: u16) {
     unsafe {
         let (vec, idx) = (&*v, r as usize);
         if !vec.valid_at(idx) {
@@ -374,13 +374,7 @@ pub unsafe extern "C" fn sift_approx_fold_vec_row(ga: *mut c_void, acc: *mut CAg
         sift_hll_add(h, hash);
     }
 }
-pub unsafe fn sift_approx_fold_vec_plain(
-    ga: *mut c_void,
-    acc: *mut CAggAcc,
-    v: *const CSiftVec,
-    mk: *const u64,
-    n: u16,
-) {
+pub unsafe fn sift_approx_fold_vec_plain(ga: *mut c_void, acc: *mut Acc, v: *const CSiftVec, mk: *const u64, n: u16) {
     unsafe {
         if n == 0 {
             return;

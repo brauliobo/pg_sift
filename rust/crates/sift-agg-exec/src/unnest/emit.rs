@@ -3,8 +3,8 @@
 //!
 //! Replaces stateful/algorithmic C logic in `src/agg/unnest/pairs_host.c`.
 
+use sift_abi::float::NanRule;
 use sift_vec::VEC_WORDS;
-use sift_vec::float_ord::{NanFoldTable, NanOp, f8_add};
 
 /// Arithmetic bytecode tokens matching `agg/plan/ffi.h`.
 pub const ARITH_COL: u8 = 0x10;
@@ -77,7 +77,7 @@ pub fn eval_arith_pairs(
                 sp -= 1;
                 let a = st[sp];
                 let res = match tok {
-                    ARITH_ADD => f8_add(NanOp::Pl8, NanFoldTable::default(), a, b).map_err(|_| ArithErr::Overflow)?,
+                    ARITH_ADD => NanRule::default().add(a, b).ok_or(ArithErr::Overflow)?,
                     ARITH_SUB => {
                         let v = a - b;
                         if v.is_infinite() && !a.is_infinite() && !b.is_infinite() {

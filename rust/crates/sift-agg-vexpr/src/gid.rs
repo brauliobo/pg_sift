@@ -85,13 +85,13 @@ pub fn try_fast_f64_sum<E>(
     counts: &[i64],
     value: impl Fn(usize) -> Result<f64, E>,
     has_nan: impl Fn(usize) -> bool,
-    mut deposit: impl FnMut(usize, f64, i32, u8, i64),
+    mut deposit: impl FnMut(usize, f64, i32, bool, i64),
 ) -> Result<bool, E> {
     if counts.iter().enumerate().any(|(id, &n)| n > 0 && has_nan(id)) {
         return Ok(false);
     }
     let mut sums = [0.0; VEC_LEN];
-    let mut positive_zero = [0; VEC_LEN];
+    let mut positive_zero = [false; VEC_LEN];
     let mut bin = -1;
     for &row in rows {
         let r = usize::from(row);
@@ -99,9 +99,7 @@ pub fn try_fast_f64_sum<E>(
         let x = value(r)?;
         let bits = x.to_bits();
         if bits << 1 == 0 {
-            if bits == 0 {
-                positive_zero[id] = 1;
-            }
+            positive_zero[id] |= bits == 0;
         } else {
             if !crate::group::fsum_fast_bin_ok(bits, &mut bin) {
                 return Ok(false);

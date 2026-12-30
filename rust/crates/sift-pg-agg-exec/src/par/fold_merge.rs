@@ -1,4 +1,3 @@
-use crate::abi::agg::CAggAcc;
 use crate::abi::par::{
     AGG_RESET_EXPORT, AGG_RESET_RECYCLE, AGGREC_DATUM_KEYS, AGGREC_DIST, AGGREC_DIST_INT, AGGREC_PLAIN, AGGREC_WIDE,
     CParEnv, CParLocal, CSiftAggParDsmHdr, CSiftAggParEngine, CSiftAggParRun, CSiftAggRecHdr, CSiftAggRecSink, PG_LOG,
@@ -43,6 +42,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::HostMemCtx;
+use sift_abi::acc::Acc;
 use sift_agg_vexpr::pipe::mode_preserves_dim;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -55,7 +55,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
             let g_ptr = (*l_ptr).g;
             let sink = &*sink;
             let naggs = (*(*e_ptr).spec).naggs as usize;
-            let accs = naggs * size_of::<CAggAcc>();
+            let accs = naggs * size_of::<Acc>();
             let base = size_of::<CSiftAggRecHdr>() + accs;
             let put_fn = sift_pg_base::guard::require_cb(sink.put, "put")?;
             let sarg = sink.arg;
@@ -88,7 +88,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                 c_try(|| agg_gen_hold((*g_ptr).r#gen.cast()))?;
             }
             let has_tail = (*e_ptr).has_tail;
-            let mut out_vec = if has_tail { vec![CAggAcc::default(); naggs.max(1)] } else { Vec::new() };
+            let mut out_vec = if has_tail { vec![Acc::default(); naggs.max(1)] } else { Vec::new() };
             for s in 0..nsets {
                 let set_ptr = (*g_ptr).set.add(s);
                 if (*set_ptr).nk == 0 {
@@ -148,7 +148,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                             hash64: slot_hash,
                             key: CSiftInlineKey16 { u64s: slot_key },
                         };
-                        let acc = sift_ht_ext(&raw const (*set_ptr).ht, slot_ptr).cast::<CAggAcc>();
+                        let acc = sift_ht_ext(&raw const (*set_ptr).ht, slot_ptr).cast::<Acc>();
                         if fixed {
                             let room_fn = sift_pg_base::guard::require_cb(sink.room, "room")?;
                             let rm = c_try(|| room_fn(sarg, slot_hash, base as u32))?;
@@ -288,8 +288,8 @@ unsafe fn merge_rec(l: &mut CParLocal, rec: *const u8) -> Result<bool, SiftError
             group_dist_add(g, set, h.key.u64s[0] as u32, payload, h.key.u64s[1] as u32)?;
             return Ok(false);
         }
-        let accs = rec.add(size_of::<CSiftAggRecHdr>()).cast::<CAggAcc>();
-        let kb = rec.add(size_of::<CSiftAggRecHdr>() + ((*(*l.env).spec).naggs as usize) * size_of::<CAggAcc>());
+        let accs = rec.add(size_of::<CSiftAggRecHdr>()).cast::<Acc>();
+        let kb = rec.add(size_of::<CSiftAggRecHdr>() + ((*(*l.env).spec).naggs as usize) * size_of::<Acc>());
         let mut tail = kb.cast::<c_char>();
         if (h.flags & AGGREC_PLAIN) != 0 {
             combine_accs(l, set.plain, accs, tail)?;
@@ -306,7 +306,7 @@ unsafe fn merge_rec(l: &mut CParLocal, rec: *const u8) -> Result<bool, SiftError
         } else {
             c_try(|| sift_ht_upsert(&raw mut set.ht, h.hash64, (&raw const h.key).cast(), &raw mut found))?
         };
-        let dst = sift_ht_ext(&raw const set.ht, slot).cast::<CAggAcc>();
+        let dst = sift_ht_ext(&raw const set.ht, slot).cast::<Acc>();
         combine_accs(l, dst, accs, tail)?;
         Ok(true)
     }
@@ -353,7 +353,7 @@ impl MBatch {
         }
         unsafe {
             let set = &mut *(*l.g).set.add(self.si as usize);
-            let accs = ((*(*l.env).spec).naggs as usize) * size_of::<CAggAcc>();
+            let accs = ((*(*l.env).spec).naggs as usize) * size_of::<Acc>();
             let n = self.n as u32;
             c_try(|| {
                 sift_ht_upsert_batch(
@@ -365,8 +365,8 @@ impl MBatch {
                 );
             })?;
             for i in 0..self.n {
-                let dst = sift_ht_ext(&raw const set.ht, self.slot[i]).cast::<CAggAcc>();
-                let src = self.rec[i].add(size_of::<CSiftAggRecHdr>()).cast::<CAggAcc>();
+                let dst = sift_ht_ext(&raw const set.ht, self.slot[i]).cast::<Acc>();
+                let src = self.rec[i].add(size_of::<CSiftAggRecHdr>()).cast::<Acc>();
                 let tail = self.rec[i].add(size_of::<CSiftAggRecHdr>() + accs).cast::<c_char>();
                 combine_accs(l, dst, src, tail)?;
             }

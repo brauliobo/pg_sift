@@ -17,8 +17,8 @@ use crate::plan::spill::ht::{gspill_free_res, gspill_iter_begin_res, gspill_iter
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_abi::acc::Acc;
 use sift_host::SiftError;
-use sift_pg_agg_abi::acc::CAggAcc;
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::group::{CAggCodeSlot, CAggSet, CSiftAggGroup, SiftAggDistPutFn};
 use sift_pg_agg_abi::vector::{CSiftAggSlot64, CSiftRadixShape};
@@ -44,8 +44,8 @@ pub unsafe extern "C" fn sift_ca_shape_merge(
                 group_merge_acc_run(
                     g,
                     spec.agg.add(j).cast_const(),
-                    dst_ext.cast::<CAggAcc>().add(j),
-                    src_ext.cast::<CAggAcc>().add(j),
+                    dst_ext.cast::<Acc>().add(j),
+                    src_ext.cast::<Acc>().add(j),
                 )?;
             }
             Ok(())
@@ -426,7 +426,7 @@ pub fn host_hash_mem_limit(a: &mut CGrpArgs) -> Result<(), SiftError> {
 pub unsafe fn fold_row(
     g: *mut CSiftAggGroup,
     a: *const CSiftAggCall,
-    acc: *mut CAggAcc,
+    acc: *mut Acc,
     v: *const CSiftVec,
     v2: *const CSiftVec,
     r: u16,
@@ -443,7 +443,7 @@ pub unsafe fn group_grouped_slots(
         crate::plan::group::driver::batch::grouped_slots_inner(g, set, n, keyvec.cast::<*mut CSiftVec>())
     })
 }
-pub unsafe fn group_merge_acc(g: *mut CSiftAggGroup, a: *const CSiftAggCall, d: *mut CAggAcc, s: *const CAggAcc) {
+pub unsafe fn group_merge_acc(g: *mut CSiftAggGroup, a: *const CSiftAggCall, d: *mut Acc, s: *const Acc) {
     rs_void(|| unsafe { group_merge_acc_run(g, a, d, s) });
 }
 pub unsafe fn group_presize_set(g: *mut CSiftAggGroup, set: *mut CAggSet) {

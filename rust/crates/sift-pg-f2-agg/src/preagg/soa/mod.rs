@@ -1,6 +1,7 @@
 pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_soa_build_read_spec_masks, sift_f2e_pg_soa_finish_batch, sift_f2e_pg_soa_fold_prepare,
 };
+use sift_abi::acc::Acc;
 pub(crate) mod fold;
 use crate::consts::{PQ_AND, PQ_OR, PQ_PRED};
 use crate::preagg::elem_month::{
@@ -9,7 +10,6 @@ use crate::preagg::elem_month::{
 };
 use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::time::CSiftPreaggQual;
-use crate::source::totals::CAggAcc;
 use crate::two::star_read::{CSiftPreaggDimBound, CSiftPreaggReadSpec};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -49,7 +49,7 @@ pub struct CSoaFoldView {
     pub key_scale: *const c_int,
     pub key_type: *const u32,
     pub dict: *const CSiftKeyDict,
-    pub fold_acc: *mut CAggAcc,
+    pub fold_acc: *mut Acc,
     pub kb_data: *const *mut c_void,
     pub kb_vec: *mut CSiftVec,
     pub kb_vp: *mut *mut CSiftVec,

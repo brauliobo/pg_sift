@@ -1,4 +1,3 @@
-use crate::abi::agg::CAggAcc;
 use crate::abi::handles::sift_agg_par_admit;
 use crate::abi::par::{
     CSiftAggDistRec, CSiftAggParNode, CSiftAggParShape, CSiftAggRecHdr, CSiftParPartHdr, CSiftParPlan, SAGG_P_ROWS,
@@ -27,6 +26,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
+use sift_abi::acc::Acc;
 use sift_abi::handles::{ParallelContext, SiftAggStarRun};
 use sift_abi::{HostMemCtx, HostSnap};
 use sift_host::SiftError;
@@ -257,7 +257,7 @@ pub unsafe extern "C" fn sift_agg_par_shape_fill(
             granules_total: 0,
             max_chunks: sift_agg_par_chunks(st, bgt),
             radix_nparts: sift_agg_par_radix_parts(st, nw),
-            plain_slot_bytes: (size_of::<CSiftAggRecHdr>() + (naggs.max(1) as usize) * size_of::<CAggAcc>()) as u32,
+            plain_slot_bytes: (size_of::<CSiftAggRecHdr>() + (naggs.max(1) as usize) * size_of::<Acc>()) as u32,
             lookup_bytes: lkb,
             mem_budget: sift_mem_raw_bytes(SIFT_BUDGET_HASH_MEM) as u64,
             prefix_bytes: 0,
@@ -483,7 +483,7 @@ unsafe fn estimate_shape(
             sift_agg_par_dist_lean(pn.spec),
             size_of::<CSiftAggRecHdr>(),
             size_of::<CSiftAggDistRec>(),
-            size_of::<CAggAcc>(),
+            size_of::<Acc>(),
             get_hash_memory_limit() as u64,
         );
         sift_agg_par_shape_fill(

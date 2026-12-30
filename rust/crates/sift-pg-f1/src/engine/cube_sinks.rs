@@ -7,13 +7,14 @@ use crate::engine::preagg_eval::{
     sift_rs_eng_zone_tests_net,
 };
 use crate::engine::preagg_orch::{
-    AggAccC, SiftF1PredC, SiftSrcHistC, SiftSrcRollupC, SiftStrViewC, sift_rs_eng_rollup_put,
-    sift_rs_f1_hist_merge_dist, sift_rs_f1_pred_verdict, sift_rs_f1_rollup_kept,
+    SiftF1PredC, SiftSrcHistC, SiftSrcRollupC, SiftStrViewC, sift_rs_eng_rollup_put, sift_rs_f1_hist_merge_dist,
+    sift_rs_f1_pred_verdict, sift_rs_f1_rollup_kept,
 };
 use crate::execution_kernels::agg_abi::CSiftAggPipe;
 use crate::root::scan_sample_exports::{SiftRollupCoverDescC, sift_rs_eng_rollup_covers};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::col::SIFT_COL_CMP_CONTAINS;
 use sift_abi::{HostMemCtx, HostRel};
@@ -71,7 +72,7 @@ impl SegCountState {
                 return call_next();
             };
             self.counted.push(seg);
-            let acc = AggAccC { n: rows as i64, ..AggAccC::default() };
+            let acc = Acc { n: rows as i64, ..Acc::default() };
             unsafe { sift_cpg_f1_agg_merge_cells(self.group.get(), ptr::null(), &acc, 1) }?;
         }
         unsafe { sift_cpg_f1_stats_add(self.stats, 0, 1, 0, 0, 0, 0) };

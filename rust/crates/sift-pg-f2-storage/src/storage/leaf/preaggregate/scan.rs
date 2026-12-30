@@ -13,11 +13,11 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2store_agg_star_dim_try(p_0: *mut *mut c_void, s_1: i32);
     pub(super) fn sift_pg_f2store_agg_time_bound_of(p_0: *mut *mut sift_abi::PgNode, i_0: *mut i64, i_1: *mut i64, i_2: *mut i64, i_3: *mut i64, u_0: *mut u64, w_0: *mut u32, s_0: *mut i32, b_0: *mut bool, b_1: *mut bool, b_2: *mut bool, b_3: *mut bool, b_4: *mut bool, b_5: *mut bool);
     pub(super) fn sift_pg_f2store_agg_preagg_scope_cell_mult(p_0: *mut PartBind, p_1: *mut SiftPreaggCubeDesc, p_2: *mut SiftPreaggGroupHdr, u_0: *mut u64);
-    pub(super) fn sift_pg_f2store_agg_preagg_scope_scale_cell(p_0: *mut PartBind, p_1: *mut SiftAggPreagg, p_2: *mut sift_pg_base::abi::CAggAcc, w_1: u32, b_0: *mut bool);
-    pub(super) fn sift_pg_f2store_agg_linear_fits(p_0: *mut PartBind, p_1: *mut SiftPreaggMeasure, p_2: *mut sift_pg_base::abi::CAggAcc, u_0: *mut u64, s_1: i32, b_0: *mut bool);
+    pub(super) fn sift_pg_f2store_agg_preagg_scope_scale_cell(p_0: *mut PartBind, p_1: *mut SiftAggPreagg, p_2: *mut sift_abi::acc::Acc, w_1: u32, b_0: *mut bool);
+    pub(super) fn sift_pg_f2store_agg_linear_fits(p_0: *mut PartBind, p_1: *mut SiftPreaggMeasure, p_2: *mut sift_abi::acc::Acc, u_0: *mut u64, s_1: i32, b_0: *mut bool);
     pub(super) fn sift_pg_f2store_agg_key_bin(p_0: *mut SiftAggPreagg, p_1: *mut PartBind, p_2: *mut SiftVec, s_1: i32);
     pub(super) fn sift_pg_f2store_f2_pull_begin(p_0: *mut UnRun, p_1: *mut SiftF2GranOffer, p_2: *mut SiftColPred);
-    pub(super) fn sift_pg_f2store_agg_preagg_meas_acc(p_0: *mut SiftAggSpec, p_1: *mut SiftPreaggCubeDesc, p_2: *mut SiftPreaggGroupHdr, p_3: *mut sift_pg_base::abi::CAggAcc, s_1: i32, s_2: i32);
+    pub(super) fn sift_pg_f2store_agg_preagg_meas_acc(p_0: *mut SiftAggSpec, p_1: *mut SiftPreaggCubeDesc, p_2: *mut SiftPreaggGroupHdr, p_3: *mut sift_abi::acc::Acc, s_1: i32, s_2: i32);
     pub(super) fn sift_pg_f2store_agg_member_path(p_0: *mut *mut c_void, s_1: i32);
     pub(super) fn sift_pg_f2store_value(p_0: *mut c_void, b_0: *mut bool);
     pub(super) fn sift_pg_f2store_opaque(p_0: *mut *mut c_void, p_1: *mut *mut u64, p_2: *mut *mut u64, p_3: *mut *mut SiftPinReplayGranule, p_4: *mut *mut sift_abi::HostMemCtx, p_5: *mut *mut SiftColPred, p_6: *mut *mut SiftColPred, p_7: *mut *mut SiftColPrune, p_8: *mut *mut SiftPredSet, p_9: *mut *mut SiftF2RowWin, u_0: *mut u64, u_1: *mut u64, s_0: *mut i32, s_1: *mut i32, s_2: *mut i32, s_3: *mut i32, b_0: *mut bool, b_1: *mut bool);
@@ -41,9 +41,9 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2store_f2_rel(p_0: *mut SiftF2GranOffer, b_0: *mut bool);
     pub(super) fn sift_pg_f2store_spec(p_0: *mut *mut c_void, p_1: *mut *mut c_void, p_2: *mut *mut SiftPreaggFcols, p_3: *mut *mut SiftAggStarRun, p_4: *mut *mut SiftPreaggCubeDesc, p_5: *mut *mut KeyBatch, p_6: *mut *mut SiftVec, p_7: *mut *mut c_void, p_8: *mut *mut i64, p_9: *mut *mut c_void, s_0: *mut i32, s_1: *mut i32, s_2: *mut i32, s_3: *mut i32, b_0: *mut bool, b_1: *mut bool);
     pub(super) fn sift_pg_f2store_key_dim(p_0: *mut *mut i32, p_1: *mut *mut c_void, p_2: *mut *mut sift_pg_base::abi::SiftKeyDict, p_3: *mut *mut sift_pg_base::abi::SiftKeyDict, p_4: *mut *mut i32, p_5: *mut *mut i32, p_6: *mut *mut SiftPreaggQual, p_7: *mut *mut i32, p_8: *mut *mut u8, p_9: *mut *mut SiftVariantExcSummary, u_0: *mut u64, u_1: *mut u64, u_2: *mut u64, w_0: *mut u32, w_1: *mut u32, w_2: *mut u32, s_0: *mut i32, s_1: *mut i32, s_2: *mut i32, s_3: *mut i32, b_0: *mut bool, b_1: *mut bool, b_2: *mut bool);
-    pub(super) fn sift_pg_f2store_vec(p_0: *mut *mut c_void, p_1: *mut *mut SiftVec, p_2: *mut *mut *mut SiftVec, p_3: *mut *mut *mut u8, p_4: *mut *mut u64, p_5: *mut *mut bool, p_6: *mut *mut i32, p_7: *mut *mut sift_pg_base::abi::CAggAcc, p_8: *mut *mut *mut i64, p_9: *mut *mut i32, u_0: *mut u64, u_1: *mut u64);
+    pub(super) fn sift_pg_f2store_vec(p_0: *mut *mut c_void, p_1: *mut *mut SiftVec, p_2: *mut *mut *mut SiftVec, p_3: *mut *mut *mut u8, p_4: *mut *mut u64, p_5: *mut *mut bool, p_6: *mut *mut i32, p_7: *mut *mut sift_abi::acc::Acc, p_8: *mut *mut *mut i64, p_9: *mut *mut i32, u_0: *mut u64, u_1: *mut u64);
     pub(super) fn sift_pg_f2store_agg_class(p_0: *mut *mut c_void, p_1: *mut *mut c_void, p_2: *mut *mut SiftAggSpec, u_0: *mut u64, u_1: *mut u64, u_2: *mut u64, w_0: *mut u32, w_1: *mut u32, w_2: *mut u32, w_3: *mut u32, w_4: *mut u32, s_0: *mut i32, s_1: *mut i32, s_2: *mut i32, s_3: *mut i32, b_0: *mut bool);
-    pub(super) fn sift_pg_f2store_fold_cells(p_0: *mut SiftAggPreagg, p_2: *mut i32, p_3: *mut sift_pg_base::abi::CAggAcc, w_1: u32);
+    pub(super) fn sift_pg_f2store_fold_cells(p_0: *mut SiftAggPreagg, p_2: *mut i32, p_3: *mut sift_abi::acc::Acc, w_1: u32);
     pub fn sift_pg_f2store_builtin_ctzll(p_1: *mut c_void, u_0: u64, w_1: u32, s_1: i32, b_0: bool, b_1: bool, b_2: bool, b_3: bool);
     pub(super) fn sift_pg_f2store_map_dim(p_1: *mut PartBind, s_1: i32);
     pub(super) fn sift_pg_f2store_agg(p_1: *mut PartBind, p_2: *mut core::ffi::c_char, s_1: i32);

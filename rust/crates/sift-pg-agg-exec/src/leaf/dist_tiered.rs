@@ -1,4 +1,3 @@
-use crate::abi::agg::CAggAcc;
 use crate::abi::pg_leaves::void_ptr;
 use crate::abi::vec::CSiftAggSlot64;
 use crate::c::{sift_host_free, sift_host_limit_get};
@@ -14,19 +13,20 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_abi::acc::Acc;
 const SIFT_TIER_EMPTY: u32 = 0;
 const SIFT_TIER_INLINE: u32 = 1;
 use crate::consts::SIFT_TIER_TAG_MASK;
 const SIFT_TIER_NAN_BIT: u64 = 0x8;
 const SIFT_TIER_CNT_SHIFT: u32 = 4;
 #[inline]
-fn tiered_tag(acc: *const CAggAcc) -> u32 {
+fn tiered_tag(acc: *const Acc) -> u32 {
     ((unsafe { (*acc).n } as u64) & SIFT_TIER_TAG_MASK) as u32
 }
-pub fn sift_r3_dt_tiered_add_nan(acc: &mut CAggAcc) {
+pub fn sift_r3_dt_tiered_add_nan(acc: &mut Acc) {
     acc.n = ((acc.n as u64) | SIFT_TIER_NAN_BIT) as i64;
 }
-pub fn sift_r3_dt_tiered_try_inline(acc: &mut CAggAcc, val: u64) -> bool {
+pub fn sift_r3_dt_tiered_try_inline(acc: &mut Acc, val: u64) -> bool {
     let w = acc.n as u64;
     let tag = (w & SIFT_TIER_TAG_MASK) as u32;
     if tag == SIFT_TIER_EMPTY {
@@ -57,7 +57,7 @@ pub unsafe fn sift_r3_dt_tiered_add_slow(
     avail: u64,
     ts_io: *mut *mut c_void,
     gflat_io: *mut *mut c_void,
-    acc: *mut CAggAcc,
+    acc: *mut Acc,
     gid: u32,
     val: u64,
     ok_out: &mut bool,
@@ -96,7 +96,7 @@ unsafe extern "C" fn tier3_emit_cb(arg: *mut c_void, gid: u32, count: u64) {
         } else {
             ht.ext_slab.add((gid as usize) * (ht.ext_stride as usize))
         };
-        let acc = st.add(c.off as usize).cast::<CAggAcc>();
+        let acc = st.add(c.off as usize).cast::<Acc>();
         let acc = &mut *acc;
         acc.v0 = acc.v0.wrapping_add(count);
     }
@@ -117,7 +117,7 @@ unsafe extern "C" fn fused_finish_cb(arg: *mut c_void, gid: u32, _val: u64, mut 
                 let bit = mask.trailing_zeros() as usize;
                 mask &= mask - 1;
                 let agg_i = (*c.fg).aggs[bit] as usize;
-                let acc = st.add(*(*c.g).off.add(agg_i) as usize).cast::<CAggAcc>();
+                let acc = st.add(*(*c.g).off.add(agg_i) as usize).cast::<Acc>();
                 let acc = &mut *acc;
                 acc.v0 = acc.v0.wrapping_add(1);
             }
@@ -276,7 +276,7 @@ pub(crate) unsafe fn dt_tiered_drain_slot(
                     continue;
                 }
                 let s = ht.slots.add(i);
-                let acc = sift_ht_ext_ptr(ht, s).add(*(*g).off.add(j) as usize).cast::<CAggAcc>();
+                let acc = sift_ht_ext_ptr(ht, s).add(*(*g).off.add(j) as usize).cast::<Acc>();
                 let tag = tiered_tag(acc);
                 if groups_in_pairs && tag == 0 {
                     let st = crate::group::dist_ops::group_dist_note_group(g, set, s);

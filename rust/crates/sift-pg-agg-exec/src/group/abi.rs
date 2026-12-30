@@ -1,4 +1,4 @@
-use crate::abi::agg::{CAggAcc, CSiftHugeBytes};
+use crate::abi::agg::CSiftHugeBytes;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
 use crate::common::agg_col_class;
@@ -9,6 +9,7 @@ use crate::group::lock::{CSiftLockSet, CSiftPackSpec};
 use crate::shared::exec::CSiftAggBudget;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::HostMemCtx;
+use sift_abi::acc::Acc;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub const SIFT_FUSED_MAX_ARMS: usize = 64;
 pub const SIFT_AGG_MAX_FILTERS: usize = 64;
@@ -90,7 +91,7 @@ pub struct CAggSet {
     pub ht: CSiftSaltedHT,
     pub tlht: *mut c_void,
     pub tlht_bucket: u32,
-    pub plain: *mut CAggAcc,
+    pub plain: *mut Acc,
     pub plain_row: bool,
     pub emit_at: u64,
     pub emitted: bool,

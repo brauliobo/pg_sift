@@ -2,6 +2,8 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::acc::Acc;
+use sift_abi::float::NanRule;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 
@@ -14,10 +16,7 @@ use crate::f2::scope::unnest::two::outer::{
     StreamOuterGroup,
 };
 use crate::f2::scope::unnest::two::par_fold::{CStreamParPlanInfo, vec_valid_at};
-use crate::f2::scope::unnest::two_plan::spine::{
-    fsum_add_acc, fsum_count_acc, fsum_value_unchecked_acc, outer_datum_word, spine_probe, two_cov_find,
-    two_stream_word,
-};
+use crate::f2::scope::unnest::two_plan::spine::{outer_datum_word, spine_probe, two_cov_find, two_stream_word};
 use crate::f2::scope::unnest::two_plan::{StreamOuterPlan, StreamPlan, sift_agg_genkeys_datum, t_pg_detoast_str};
 use crate::host::sift_clause_eval;
 use sift_f2_agg::unnest::two_stream_exec::is_outer_int_type;
@@ -29,7 +28,6 @@ use crate::host::{sift_par_pool_start, sift_par_pool_threads};
 use crate::host::{sift_two_hash_left, sift_two_hash_mark_matched};
 use crate::shared::{CSiftBatchSel, CSiftF2ExtBatch, CSiftStrView, CSiftVec};
 use sift_abi::agg::{SVEC_BOOL, SVEC_I32, SVEC_STRVIEW};
-use sift_pg_base::abi::sift_types::CAggAcc;
 
 pub(crate) unsafe fn two_outer_plan_meta(
     p_raw: &StreamOuterPlan,
@@ -211,8 +209,8 @@ pub(crate) unsafe fn two_outer_direct_val(
     unsafe { sift_rs_two_fold_direct_value(p.inputs.cast(), att_idx, vals, nulls, out_v) }
 }
 
-pub(crate) fn two_outer_fsum_add(acc: &mut CAggAcc, v: Datum, nan_op: u32) {
-    fsum_add_acc(acc, f64::from_bits(v as u64), nan_op);
+pub(crate) fn two_outer_fsum_add(acc: &mut Acc, v: Datum, nan_op: u32) {
+    acc.add_f64(f64::from_bits(v as u64), NanRule(u8::from(nan_op != 0)));
 }
 
 unsafe fn build_kvecs(
@@ -409,7 +407,7 @@ pub(crate) unsafe fn two_outer_emit_table(
     p_raw: *const StreamOuterPlan,
     codes: *const u8,
     groups: &[StreamOuterGroup],
-    acc: &[CAggAcc],
+    acc: &[Acc],
     cells: u32,
     values: &[StreamOuterDistinct],
 ) -> Result<(), sift_host::SiftError> {
@@ -621,7 +619,7 @@ pub(crate) unsafe fn two_par_pool_start(
 pub(crate) use crate::host::sift_par_pool_drain as two_par_pool_drain;
 
 pub(crate) fn two_par_finalize(
-    acc: &[CAggAcc],
+    acc: &[Acc],
     naggs: usize,
     averages: u32,
     out_agg: &mut [CStreamParValue],
@@ -630,11 +628,9 @@ pub(crate) fn two_par_finalize(
     let mut av = 0u32;
     for j in 0..naggs {
         let avg = ((averages >> j) & 1) != 0;
-        let n = if avg { fsum_count_acc(&acc[j]) } else { acc[j].n };
+        let n = if avg { acc[j].fsum_rows() } else { acc[j].n };
         if avg {
-            out_agg[j] = CStreamParValue {
-                avg: if n == 0 { 0.0 } else { (fsum_value_unchecked_acc(&acc[j]) + 0.0) / (n as f64) },
-            };
+            out_agg[j] = CStreamParValue { avg: if n == 0 { 0.0 } else { (acc[j].fsum_total() + 0.0) / (n as f64) } };
         } else {
             out_agg[j] = CStreamParValue { count: n };
         }
@@ -792,7 +788,7 @@ pub(crate) unsafe fn pg_two_par_eval_filters(
     Ok(())
 }
 pub(crate) fn pg_two_par_finalize(
-    acc: &[CAggAcc],
+    acc: &[Acc],
     naggs: i32,
     averages: u32,
     out_agg: &mut [CStreamParValue],

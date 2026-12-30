@@ -4,11 +4,11 @@ use super::acc::{
 use super::*;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
 use crate::preagg::filter::sift_agg_preagg_fcols_gather_star;
-use crate::source::totals::CAggAcc;
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::HostPreaggBlock;
+use sift_abi::acc::Acc;
 use sift_abi::handles::{SiftAggPreagg, SiftPreaggGran};
 use sift_host::SiftError;
 use sift_pg_agg_exec::{CSiftGranuleDict, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
@@ -34,13 +34,13 @@ struct StarFoldCtx<'a> {
     v: &'a CPreaggCellsView,
     cd: &'a CSiftPreaggCubeDesc,
     cells: *const c_int,
-    acc: *const CAggAcc,
+    acc: *const Acc,
     sets: &'a [Option<usize>],
     dist_pool: &'a [DistSetVec],
     dims: [*const c_void; SIFT_STAR_MAX_DIMS],
     ndims: usize,
     naggs: usize,
-    out_acc: Vec<CAggAcc>,
+    out_acc: Vec<Acc>,
     stages: Vec<StarFoldStage>,
     err: Option<SiftError>,
 }
@@ -446,7 +446,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
                 dims,
                 ndims: nd,
                 naggs: naggs.max(0) as usize,
-                out_acc: vec![CAggAcc::default(); VEC_LEN * naggs.max(1) as usize],
+                out_acc: vec![Acc::default(); VEC_LEN * naggs.max(1) as usize],
                 stages: (0..nd).map(|_| StarFoldStage::default()).collect(),
                 err: None,
             };

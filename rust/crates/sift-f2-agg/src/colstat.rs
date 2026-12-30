@@ -62,7 +62,7 @@ impl ColTotalsAcc {
         self.max = mx;
     }
 
-    /// Extracts `(n, v0, v1)` for combining into `CAggAcc` for aggregate `kind`.
+    /// Extracts `(n, v0, v1)` for combining into `Acc` for aggregate `kind`.
     #[inline]
     pub const fn to_acc_fields(opt: Option<Self>, kind: u32, nrows: u64) -> (i64, u64, i64) {
         match opt {

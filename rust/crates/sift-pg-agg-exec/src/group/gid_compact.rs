@@ -1,17 +1,18 @@
-use crate::abi::agg::{CAggAcc, CSiftAggGroup};
+use crate::abi::agg::CSiftAggGroup;
 use crate::abi::misc::sift_agg_exact_float;
 use crate::abi::svec_typed::SvecPtr;
 use crate::abi::vec::{CSiftI128, SVEC_F64, SVEC_I64};
-use crate::common::f8_takes;
 use crate::consts::{INT8OID, SAGG_AVG, SAGG_COUNT, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use crate::group::cmp::CSiftCompact;
-use crate::group::gid_fold::{CCompactFoldFallback, gid_compact_sel, gid_compute_minmax, gid_sum_i128, i128_add};
-use crate::group::gid_fold::{fsum_has_nan, gid_fsum_deposit, selected_float};
-use crate::host::nan_mask;
+use crate::group::gid_fold::selected_float;
+use crate::group::gid_fold::{CCompactFoldFallback, gid_compact_sel, gid_compute_minmax, gid_sum_i128};
+use crate::host::nan_rule;
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ptr;
+use sift_abi::acc::Acc;
+use sift_abi::float::f8_takes;
 use sift_agg_vexpr::gid::{map_slots, try_fast_f64_sum};
-use sift_agg_vexpr::group::{Acc, agg_nan_op_index, fsum_add};
+use sift_agg_vexpr::group::agg_nan_op_index;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_vec::{SEL_SLACK, VEC_LEN};
@@ -79,31 +80,26 @@ pub(crate) unsafe fn sift_rs_group_compact_gid_fold(
                 continue;
             }
             if v.r#type == SVEC_F64 && (kind == SAGG_SUM || kind == SAGG_AVG) {
-                let acc = |bg: usize| uniq[bg].add(wo_u).cast::<CAggAcc>();
+                let acc = |bg: usize| uniq[bg].add(wo_u).cast::<Acc>();
                 let try_ok = !exact_float
                     && try_fast_f64_sum(
                         gid_buf,
                         crate::guard::opt_slice(sel_use, usize::from(nv)),
                         cnt_use,
                         |r| selected_float(v, r),
-                        |bg| fsum_has_nan(&*acc(bg)),
-                        |bg, sum, bin, zero, n| gid_fsum_deposit(&mut *acc(bg), sum, bin, zero, n),
+                        |bg| (*acc(bg)).fsum_has_nan(),
+                        |bg, sum, bin, zero, n| (*acc(bg)).fsum_add_bin(sum, bin, zero, n),
                     )?;
                 if !try_ok {
                     if !exact_float {
-                        let nmask = nan_mask(agg_nan_op_index(kind, typid));
+                        let nan = nan_rule(agg_nan_op_index(kind, typid));
                         let sel_slice = opt_slice(sel_use, usize::from(nv));
                         for &r16 in sel_slice {
                             let r = usize::from(r16);
                             let bg = gid_buf[r] as usize;
-                            let acc_c = &mut *uniq[bg].add(wo_u).cast::<CAggAcc>();
-                            let mut acc = Acc { n: acc_c.n, v0: acc_c.v0, v1: acc_c.v1, aux: acc_c.aux };
-                            fsum_add(&mut acc, selected_float(v, r)?, nmask);
+                            let acc = &mut *uniq[bg].add(wo_u).cast::<Acc>();
+                            acc.add_f64(selected_float(v, r)?, nan);
                             acc.n += 1;
-                            acc_c.n = acc.n;
-                            acc_c.v0 = acc.v0;
-                            acc_c.v1 = acc.v1;
-                            acc_c.aux = acc.aux;
                         }
                     } else if n_fb < fb_s.len() {
                         fb_s[n_fb] =
@@ -128,11 +124,9 @@ pub(crate) unsafe fn sift_rs_group_compact_gid_fold(
                         if c_bg > 0 {
                             {
                                 let st = &mut *uniq[bg].add(wo_u).cast::<[u64; 3]>();
-                                let mut acc = CSiftI128 { lo: st[1], hi: st[2] as i64 };
-                                i128_add(&mut acc, sum128[bg]);
-                                st[0] = st[0].wrapping_add(c_bg as u64);
-                                st[1] = acc.lo;
-                                st[2] = acc.hi as u64;
+                                let mut acc = Acc::from_words([st[0].wrapping_add(c_bg as u64), st[1], st[2], 0]);
+                                acc.add_int(sum128[bg].into());
+                                *st = [acc.n as u64, acc.v0, acc.v1 as u64];
                             }
                         }
                     }

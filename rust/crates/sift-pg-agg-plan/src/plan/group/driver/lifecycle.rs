@@ -22,9 +22,9 @@ use crate::plan::group::node::{
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_abi::acc::Acc;
 use sift_agg_vexpr::group::{all_keys_mask, is_text_oid, merge_may_raise};
 use sift_host::SiftError;
-use sift_pg_agg_abi::acc::CAggAcc;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
 use sift_pg_agg_abi::group::CSiftAggGroup;
@@ -61,9 +61,9 @@ pub unsafe fn group_new_run(
         let sp = &*grp.spec;
         let naggs = sp.naggs.max(0) as usize;
         for (j, off) in sift_pg_base::guard::opt_slice_mut(grp.off, naggs).iter_mut().enumerate() {
-            *off = (j * size_of::<CAggAcc>()) as u32;
+            *off = (j * size_of::<Acc>()) as u32;
         }
-        grp.stride = (naggs.max(1) * size_of::<CAggAcc>()) as u32;
+        grp.stride = (naggs.max(1) * size_of::<Acc>()) as u32;
         grp.fold = sift_agg_spec_fold_set(spec.cast());
         for (j, call) in sift_pg_base::guard::opt_slice(sp.agg, naggs).iter().enumerate() {
             grp.may_overflow |= group_call_may_overflow(sp.agg.add(j).cast());
@@ -207,16 +207,16 @@ pub(crate) unsafe fn tables_next_inner(
                 let st = &mut *set_ptr;
                 opt_slice_mut(isnull, nkeys).fill(true);
                 opt_slice_mut(values, nkeys).fill(0);
-                let acc_ptr: *const CAggAcc = if !st.cmp.is_null() {
+                let acc_ptr: *const Acc = if !st.cmp.is_null() {
                     let mut acc = ptr::null();
                     call_host(|eb| {
                         sift_rs_group_compact_next(g.cast(), set_ptr.cast(), values, isnull, &raw mut acc, eb)
                     })?;
-                    acc.cast::<CAggAcc>()
+                    acc.cast::<Acc>()
                 } else if !st.tlht.is_null() {
                     let mut acc = ptr::null();
                     sift_rs_group_tlht_next(g.cast(), set_ptr.cast(), values, isnull, &raw mut acc)?;
-                    acc.cast::<CAggAcc>()
+                    acc.cast::<Acc>()
                 } else if st.nk == 0 {
                     if st.emitted || !st.plain_row {
                         ptr::null()
@@ -258,7 +258,7 @@ pub(crate) unsafe fn tables_next_inner(
                             isnull,
                             u32::MAX,
                         )?;
-                        sift_ht_ext_ptr(ht_ptr, slot_ptr).cast::<CAggAcc>()
+                        sift_ht_ext_ptr(ht_ptr, slot_ptr).cast::<Acc>()
                     }
                 };
                 if acc_ptr.is_null() {

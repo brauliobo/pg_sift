@@ -4,8 +4,9 @@ use crate::plan::scope::pg::{exec, nodes};
 use crate::plan::scope::pg_leaf::{guc_snapshot, scope_pg_call};
 use crate::plan::scope::scan::{scan_fold_scaled, scan_weigh_rows, weight_lookup_nonbyval};
 use core::ffi::c_void;
+use sift_abi::acc::Acc;
 use sift_abi::handles::{SiftAggGroup, SiftVec};
-use sift_pg_agg_abi::acc::{CAggAcc, CSiftAggCall, CSiftAggSpec};
+use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::vector::CSiftBatchSel;
 use sift_scope_plan::scan::{
     build_extra_sel, decrement_weights, fmix64, fold_agg_plan, scan_spec_scalable, scan_weight_mode,
@@ -32,7 +33,7 @@ pub unsafe fn sift_agg_scope_spec_scalable(spec: *const CSiftAggSpec) -> bool {
         })
     }
 }
-pub unsafe fn sift_agg_scope_scale_acc(a: *const CSiftAggCall, acc: *mut CAggAcc, mult: u32) -> bool {
+pub unsafe fn sift_agg_scope_scale_acc(a: *const CSiftAggCall, acc: *mut Acc, mult: u32) -> bool {
     unsafe {
         scope_pg_call(false, || {
             if mult <= 1 {
@@ -57,11 +58,11 @@ pub unsafe fn sift_agg_scope_scale_acc(a: *const CSiftAggCall, acc: *mut CAggAcc
             if ac.n == 0 && ac.aux == 0 {
                 return Ok(true);
             }
-            let combine = |into: *mut CAggAcc, from: *const CAggAcc| {
+            let combine = |into: *mut Acc, from: *const Acc| {
                 let accumulators = [into as usize as u64, from as usize as u64];
                 exec::host_operation(exec::HostOperation::Group, a.cast(), 8, accumulators)
             };
-            let mut res = CAggAcc::default();
+            let mut res = Acc::default();
             let (mut step, mut m) = (*ac, mult);
             while m != 0 {
                 if (m & 1) != 0 {

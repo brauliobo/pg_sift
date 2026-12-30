@@ -26,7 +26,7 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2store_cache_room(u_0: u64, b_0: *mut bool);
     pub(super) fn sift_pg_f2store_cache_register(p_0: *mut c_void, p_1: *mut c_void);
     pub(super) fn sift_pg_f2store_cache_commit(b_0: *mut bool);
-    pub(super) fn sift_pg_f2store_agg_acc_combine(p_0: *mut SiftAggSpec, p_1: *mut SiftAggGroup, p_2: *mut sift_pg_base::abi::CAggAcc, s_0: i32);
+    pub(super) fn sift_pg_f2store_agg_acc_combine(p_0: *mut SiftAggSpec, p_1: *mut SiftAggGroup, p_2: *mut sift_abi::acc::Acc, s_0: i32);
     pub(super) fn sift_pg_f2store_live(p_0: *mut *mut c_void, p_1: *mut *mut i64, p_2: *mut *mut bool, u_0: *mut u64, s_0: *mut i32, b_0: *mut bool);
     pub fn sift_pg_f2store_col_meta_read_tail_inline(p_0: *mut sift_abi::HostRel, p_1: *mut *mut c_void, p_2: *mut core::ffi::c_char, u_0: u64, u_1: *mut u64, u_2: *mut u64, u_3: *mut u64, u_4: *mut u64, u_5: *mut u64, u_6: *mut u64, w_0: *mut u32, w_1: *mut u32, w_2: *mut u32, s_1: *mut i32);
     pub fn sift_pg_f2store_col_meta_read_tail(p_0: *mut sift_abi::HostRel, p_2: *mut core::ffi::c_char, u_0: u64, u_1: *mut u64, u_2: *mut u64, u_3: *mut u64, u_4: *mut u64, u_5: *mut u64, u_6: *mut u64, w_0: *mut u32, w_1: *mut u32, w_2: *mut u32);

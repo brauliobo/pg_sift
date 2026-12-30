@@ -5,6 +5,7 @@ use crate::engine::preagg_eval::{
 use crate::engine::{SF1O_EQ, SF1O_NE, SF1V_ALL, SF1V_NONE, SIFT_CAL_DAY, SIFT_CAL_MONTH, sift_rs_eng_cmp_holds};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use sift_abi::pg::{DATEOID, USECS_PER_DAY};
 const SF1P_AND: c_int = 4;
@@ -13,7 +14,6 @@ const SF1P_CAL: c_int = 6;
 const SF1P_ANY: c_int = 3;
 pub use crate::abi::ws::SiftStrViewC;
 use crate::consts::SF1V_SOME;
-pub use sift_pg_base::abi::sift_types::CAggAcc as AggAccC;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -32,7 +32,7 @@ pub struct CubeAggFlatC {
 use crate::engine::pg::preagg_pred::{sift_f1_line_acc, sift_f1_sum_acc};
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub fn extreme_acc(is_float: bool, min: bool, n: i64, imin: i64, imax: i64, fmin: f64, fmax: f64, out: &mut AggAccC) {
+pub fn extreme_acc(is_float: bool, min: bool, n: i64, imin: i64, imax: i64, fmin: f64, fmax: f64, out: &mut Acc) {
     out.n = n;
     if n == 0 {
         return;
@@ -264,7 +264,7 @@ pub unsafe fn sift_rs_eng_cube_group_acc(
     h: *const SiftSrcHistC,
     r: u32,
     cbs: *const PredHostCbs,
-    out: *mut AggAccC,
+    out: *mut Acc,
 ) -> bool {
     unsafe {
         let (hr, ru) = (&*h, r as usize);
@@ -273,7 +273,7 @@ pub unsafe fn sift_rs_eng_cube_group_acc(
         let cnt = i64::from(opt_slice(hr.count, ng)[ru]);
         let naggs_u = naggs.max(0) as usize;
         for (g, o) in opt_slice(aggs, naggs_u).iter().zip(opt_slice_mut(out, naggs_u)) {
-            *o = AggAccC::default();
+            *o = Acc::default();
             if !opt_slice(g.f, g.nf.max(0) as usize).iter().all(|f| sift_rs_f1_pred_passes(f, h, r, &*cbs)) {
                 continue;
             }
@@ -313,12 +313,7 @@ pub unsafe fn sift_rs_eng_cube_group_acc(
         true
     }
 }
-pub unsafe fn sift_rs_eng_cube_global_acc(
-    gr: &CubeAggFlatC,
-    zr: &SiftSrcUnitAggC,
-    nrow: i64,
-    out: *mut AggAccC,
-) -> bool {
+pub unsafe fn sift_rs_eng_cube_global_acc(gr: &CubeAggFlatC, zr: &SiftSrcUnitAggC, nrow: i64, out: *mut Acc) -> bool {
     unsafe {
         if zr.nvals != nrow || zr.loose {
             return false;
@@ -390,7 +385,7 @@ pub unsafe fn sift_rs_eng_cube_fold_loop(
     naggs: c_int,
     h: *const SiftSrcHistC,
     cbs: *const PredHostCbs,
-    acc: *mut AggAccC,
+    acc: *mut Acc,
     vec_len: u32,
     kept_cb: Option<unsafe fn(ctx: *mut c_void, r: u32) -> bool>,
     put_key_cb: Option<unsafe fn(ctx: *mut c_void, r: u32, row: c_int)>,

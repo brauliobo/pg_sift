@@ -61,12 +61,12 @@ sift-pg-agg-abi out_param 3
 sift-pg-agg-abi raw_ptr 37
 sift-pg-agg-exec extern_c 567
 sift-pg-agg-exec many_args 192
-sift-pg-agg-exec out_param 359
-sift-pg-agg-exec raw_ptr 3766
+sift-pg-agg-exec out_param 358
+sift-pg-agg-exec raw_ptr 3765
 sift-pg-agg-plan extern_c 904
 sift-pg-agg-plan many_args 294
 sift-pg-agg-plan out_param 487
-sift-pg-agg-plan raw_ptr 7233
+sift-pg-agg-plan raw_ptr 7231
 sift-pg-agg-plan-cold extern_c 33
 sift-pg-agg-plan-cold many_args 2
 sift-pg-agg-plan-cold out_param 36
@@ -97,7 +97,7 @@ sift-pg-f2-agg out_param 335
 sift-pg-f2-agg raw_ptr 2589
 sift-pg-f2-scope extern_c 45
 sift-pg-f2-scope many_args 136
-sift-pg-f2-scope out_param 140
+sift-pg-f2-scope out_param 139
 sift-pg-f2-scope raw_ptr 733
 sift-pg-f2-scope-maint extern_c 601
 sift-pg-f2-scope-maint many_args 566

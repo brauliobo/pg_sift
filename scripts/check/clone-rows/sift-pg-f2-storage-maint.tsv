@@ -1,5 +1,4 @@
 10	block	preagg_repack_legacy
-12	block	rewrite_part
 1	const	COLK_SCALAR
 1	const	COLS_INT
 1	const	COLS_STR
@@ -30,7 +29,6 @@
 5	fn	elem_size
 14	fn	entry_to_info
 14	fn	file_put_tramp
-2	fn	find_blocked_sec
 13	fn	fold_high_cd
 5	fn	lock_compact
 8	fn	pack_tails
@@ -79,6 +77,7 @@
 8	fn	sql_f2_split
 4	fn	sql_f2_sweep
 3	fn	sql_l0_hot_holders
+6	fn	sql_part_desc_flags
 8	fn	sql_part_versions
 11	fn	sql_plan_cache
 2	fn	track_seal_step
@@ -102,22 +101,13 @@
 6	struct	CTierRangeGet
 5	struct	CTierSrc
 1	text	% is not an object name
-1	text	% is not an object name
-1	text	% is not an object name
-1	text	% is not an object name
-1	text	% is not an object name
-1	text	% is not an object name
-1	text	% is not an object name
-1	text	% is not an object name
 1	text	AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (or their _FILE
 1	text	Once no part is in object storage, sift.clear_tier_policy an
 1	text	a code past the dictionary
 1	text	ange % of object % has the wrong checksum
-1	text	ange % of object % has the wrong checksum
 1	text	annot sweep the object store
 1	text	derived preagg index has no SEC_PREAGG part
 1	text	initialization of the multipart upload
-1	text	interval out of range
 1	text	interval out of range
 1	text	locking the cache directory %: %
 1	text	match the captured part list
@@ -132,8 +122,6 @@
 1	text	sift: the TTL column \"%\" of \"%\" is not a time column of
 1	text	sift_col index \"%\" is not in format major 2
 1	text	the file named by % cannot be read
-1	text	the first part has no SEC_PREAGG section
-1	text	the location is missing or too long
 1	text	the location is missing or too long
 1	text	the response is longer than expected
 1	text	the transfer failed: %

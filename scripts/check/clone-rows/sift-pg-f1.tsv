@@ -1,17 +1,14 @@
 8	block	colb_btree_build_par
 13	block	compact_load
-10	block	decode_cube_owned
 13	block	decode_cube_owned
 12	block	f1c_write_new_pages_rs
 11	block	get_packed
 12	block	gscan_block_lazy
-8	block	heap_sift_down
 10	block	parse_rows
 10	block	pend_push
 12	block	point_tids_impl
 14	block	read_one_chunk
 12	block	sift_cpagg_rollup_decode_need
-9	block	sift_down_with
 10	block	sift_live2_set_bounds
 8	block	sift_rs_b2_ext_cb
 10	block	sift_rs_col_gorder_strrank
@@ -70,10 +67,6 @@
 1	const	SIFT_MAINT_ERRMSG_LEN
 1	const	SIFT_METAPAGE_BLKNO
 1	const	SIFT_NIMG_DSCALE_MAX
-1	const	SIFT_PJDIR_MAGIC
-1	const	SIFT_PJDIR_V2_MAGIC
-1	const	SIFT_PJDIR_V2_VERSION
-1	const	SIFT_PJDIR_VERSION
 1	const	SIFT_SRC_MAX_DIMS
 1	const	SIFT_SRC_MAX_ROLLUPS
 1	const	SIFT_TOMB_DVEC
@@ -83,7 +76,6 @@
 1	const	SIFT_TOMB_KEYCHG
 1	const	SIFT_TOMB_MEMO
 1	const	SIFT_TOMB_TAG_SHIFT
-1	const	SIFT_WBUFPAGE_PJDIR
 1	const	SIFT_WORKER_LOCK_BLKNO
 1	const	SIFT_XID_UNKNOWN
 1	const	SIFT_XSTAMP_OPEN_MAX
@@ -108,6 +100,7 @@
 4	fn	begin_vacuum_scan
 6	fn	bit_at
 3	fn	bit_clear
+3	fn	bit_get
 3	fn	bit_test
 3	fn	bound_from_c
 3	fn	bound_to_c
@@ -116,7 +109,6 @@
 2	fn	cb_arrlen_head
 5	fn	cb_is_shape
 10	fn	cb_next_row
-3	fn	cdict_perm_bits
 4	fn	check_prepared_seg_format
 8	fn	civil_month
 8	fn	col_hf_deleted_impl
@@ -135,21 +127,19 @@
 23	fn	cseg_gorder_head_impl
 11	fn	cseg_unit_fill_impl
 3	fn	cstr_datum
-3	fn	cstr_datum
 3	fn	cstr_of
 3	fn	cut_say_relocated_rs
 11	fn	cvals_shrink
 7	fn	datum_head
 20	fn	decode_chunk_i64_inner
 2	fn	def_arrlen_head
-15	fn	default
 17	fn	default
 4	fn	dir_bytes_rs
 3	fn	dir_pressure_rs
 5	fn	f1c_err_format_newer_rs
 8	fn	f1lt_hotm_enter_rs
-6	fn	f1s_run_shift_step_rs
-7	fn	f1s_run_shrink_step_rs
+7	fn	f1s_run_shift_step_rs
+8	fn	f1s_run_shrink_step_rs
 6	fn	fetch_end_pg
 6	fn	find_bytes
 5	fn	find_open_wbuf
@@ -168,25 +158,23 @@
 3	fn	hash_combine64
 7	fn	hash_u32
 7	fn	hd_flush
-4	fn	heap_sift_down
 7	fn	hear_find_and_plan
 3	fn	hot_next
 6	fn	hyb_vtype
 2	fn	int_key_type
-1	fn	ip_to_key
 2	fn	ip_to_key
 5	fn	is_ov
 4	fn	is_scope_journal_rel
 2	fn	is_speculative_impl
 16	fn	jsonb_key_leaf_impl
-7	fn	key_datum
 2	fn	key_from_tid
-7	fn	key_of
+4	fn	key_of
 12	fn	key_order_notice_rs
 8	fn	lane_lock_tail_try
 10	fn	layout_adopt_rs
 5	fn	layout_check_rs
 4	fn	list_pair
+4	fn	live_read_byte_at
 10	fn	load_pub_cb
 3	fn	load_vblock
 6	fn	log_victim_key
@@ -205,7 +193,6 @@
 9	fn	pagg_w128_num_cb
 12	fn	peek_rollup
 14	fn	pend_find
-4	fn	pjdir_geom
 14	fn	presence_merge_dist
 9	fn	put_fill_srf_row
 7	fn	raise_damage_index
@@ -225,9 +212,6 @@
 9	fn	row_point_leaf
 6	fn	rv_from_c
 3	fn	seg_is_keyed
-2	fn	seg_keyed
-2	fn	seg_keyed
-2	fn	seg_keyed
 3	fn	seg_keyed
 12	fn	seg_set_xstamp_entry
 2	fn	seg_unmap
@@ -243,7 +227,6 @@
 5	fn	sift_agg_spec_fvec
 12	fn	sift_b3_zone_compile
 6	fn	sift_cache_room
-6	fn	sift_cache_room
 19	fn	sift_cchunk_tag_bits
 3	fn	sift_col_bit_test
 11	fn	sift_col_dv_settled
@@ -257,7 +240,7 @@
 11	fn	sift_colk_heap_sbs
 20	fn	sift_colrow_unpack
 4	fn	sift_conn_depend
-11	fn	sift_conn_fill_begin
+7	fn	sift_conn_fill_begin
 14	fn	sift_conn_probe_begin_on
 13	fn	sift_conn_take
 8	fn	sift_conn_vouches
@@ -305,11 +288,9 @@
 8	fn	sift_lane_rotate
 8	fn	sift_lane_rotate_ex
 19	fn	sift_lane_seal_ex
-6	fn	sift_live2_dead
-5	fn	sift_live_check
+17	fn	sift_live2_bounds_header
+4	fn	sift_live2_dirty
 4	fn	sift_live_clear
-3	fn	sift_live_dirty
-12	fn	sift_maint_space_budget
 9	fn	sift_r3_sr_read_ranges
 9	fn	sift_r3_sw_begin
 13	fn	sift_rs_cchunk_decode_f8
@@ -342,7 +323,6 @@
 2	fn	sift_rs_f1_bulk_plan_final_vb
 8	fn	sift_rs_f1_cops_proof
 5	fn	sift_rs_f1_dirchain_memo_oldest
-11	fn	sift_rs_f1_dirchain_read
 7	fn	sift_rs_f1_idx_seg_count
 7	fn	sift_rs_f1_idx_seg_elem_count
 7	fn	sift_rs_f1_idx_seg_hist
@@ -390,7 +370,6 @@
 4	fn	sql_maintain_run
 3	fn	sr_sample_next
 2	fn	starts_ci
-13	fn	status_from_u32
 4	fn	status_put
 8	fn	store_free_profile_rs
 9	fn	stored_tag
@@ -399,8 +378,6 @@
 3	fn	switch_mcxt
 5	fn	test_flag
 2	fn	tid_parts
-2	fn	tid_to_key
-2	fn	tid_to_key
 2	fn	tid_to_key
 2	fn	tid_to_key_d
 6	fn	tl_evict_all_impl
@@ -419,25 +396,20 @@
 6	fn	vec_class
 3	fn	verify_page_rs_cb
 12	fn	vis_blocks_av_try
-3	fn	wait_sift_down
-10	fn	walk_emit_pairs_cb
 12	fn	with_open_seg
 5	fn	xid_is_current
 4	fn	xlog_abort
 1	sql	ALTER INDEX % SET (track_changes = 'off'), then SET (track_c
 1	sql	Drop the btree and build again: the key ranges number their
 1	sql	SET sift.col_build_source = heap reads the heap, as releases
-1	sql	SET sift.col_build_source = heap reads the heap, as releases
 1	sql	VACUUM FULL sorts the table again: it rewrites % MB and the
 1	sql	VACUUM FULL sorts the table; the TIDs change and its indexes
 18	struct	CDirChange
 5	struct	CDirEditArg
-10	struct	CPairJournalPageSummaryV1
 6	struct	CSiftDirPart
 5	struct	CSiftFreeExtent
 5	struct	CSiftLaneData
 5	struct	CSiftLanePageHead
-6	struct	CSiftPairJrnlDirPage
 5	struct	CSiftSrcBuf
 5	struct	CSiftTombChan
 6	struct	CSiftTombEach
@@ -492,7 +464,6 @@
 6	struct	SiftF1TextTestC
 8	struct	SiftF2BoundC
 6	struct	SiftIndexStatsC
-8	struct	SiftJournalPages
 11	struct	SiftLaneIterC
 5	struct	SiftLanePageHeadC
 13	struct	SiftLeafClustC
@@ -524,18 +495,12 @@
 1	text	% \"%\": truncated % to % pages (reclaimed %%)
 1	text	%: the argument % must not be NULL
 1	text	A concurrent merge or defrag replaced the rows it reads: ret
-1	text	A concurrent merge or defrag replaced the rows it reads: ret
-1	text	A concurrent merge or defrag replaced the rows it reads: ret
-1	text	A concurrent merge or defrag replaced the rows it reads: ret
-1	text	A concurrent merge or defrag replaced the rows it reads: ret
 1	text	A continuation record of segment % has no first piece.
 1	text	A lane of write buffer % is a cycle.
 1	text	A record header at byte % overruns the % used bytes of a wri
 1	text	A record of % bytes at byte % overruns the % used bytes of a
 1	text	A record of write buffer % counts % elements in % bytes.
 1	text	A record of write buffer % ends inside a value.
-1	text	A record of write buffer % ends inside a value.
-1	text	A record of write buffer % ends inside a varint.
 1	text	A record of write buffer % ends inside a varint.
 1	text	A superuser can SET sift.col_format_minor = 14 before the bu
 1	text	A write buffer record of segment % repeats an address.
@@ -547,6 +512,7 @@
 1	text	Block % is released twice.
 1	text	Block %: expected page type % generation %, found type % gen
 1	text	For example 'tenant_id, created_at'.
+1	text	Header block % holds % bytes.
 1	text	Index a heap table, or copy the rows into one with CREATE TA
 1	text	Index an expression that keeps the part of the value that is
 1	text	Its present order is measured for an integer, date or timest
@@ -568,61 +534,21 @@
 1	text	The choice % writes it; sift.col_format_minor (%) numbers th
 1	text	The dictionary of leaf % has no hash.
 1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
 1	text	The global order of leaf % has a malformed chunk %.
-1	text	The global order of leaf % has a malformed chunk %.
-1	text	The global order of leaf % has a malformed chunk %.
-1	text	The global order of leaf % has a malformed chunk %.
-1	text	The global order of leaf % has a malformed chunk %.
-1	text	The global order of leaf % has a malformed chunk %.
-1	text	The global order of leaf % has a malformed chunk %.
-1	text	The global order of leaf % has a malformed directory entry %
 1	text	The global order of leaf % has a malformed directory entry %
 1	text	The global order of leaf % has a malformed group.
 1	text	The global order of leaf % has malformed groups.
 1	text	The global order of leaf % has no strings.
-1	text	The global order of leaf % has no strings.
-1	text	The global order of leaf % has no strings.
 1	text	The global order of leaf % has positions in a plain order th
 1	text	The global order of leaf % is not there.
-1	text	The global order of leaf % is not there.
-1	text	The global order of leaf % is not there.
 1	text	The key ranges need about % MB of temporary files, % MB are
-1	text	The key ranges need about % MB of temporary files, % MB are
-1	text	The last maintenance step failed: %
 1	text	The last maintenance step failed: %
 1	text	The log names the heap offset % of block %.
-1	text	The lower bound of the partition % is no bound.
 1	text	The lower bound of the partition % is no bound.
 1	text	The mirror in the header page (% bytes, % ranges) is damaged
 1	text	The next VACUUM completes the log; REINDEX INDEX % without C
 1	text	The order of the dictionary of leaf % names code % of %.
 1	text	The point directory of leaf % does not list row % of unit %
-1	text	The point directory of leaf % has a list at word % of %.
-1	text	The point directory of leaf % has a list at word % of %.
 1	text	The point directory of leaf % has a list at word % of %.
 1	text	The point directory of leaf % has a list at word % that does
 1	text	The point directory of leaf % lists row % of %.
@@ -630,40 +556,22 @@
 1	text	The scope option needs this format: build the index without
 1	text	The segment is not immutable.
 1	text	The small-set summary of leaf % in unit % is malformed.
-1	text	The small-set summary of leaf % in unit % is malformed.
-1	text	The small-set summary of leaf % in unit % is malformed.
 1	text	The stamps of the % connections and % scopes of the schema a
 1	text	The strings of the global order of leaf % have a malformed b
 1	text	The tombstone pages form a loop.
 1	text	There is no tombstone segment.
-1	text	There is no tombstone segment.
-1	text	There is no tombstone segment.
-1	text	There is no tombstone segment.
-1	text	Tombstone page % lists % entries, % fit.
 1	text	Tombstone page % lists % entries, % fit.
 1	text	Unit % (SB %) does not parse.
-1	text	Unit % (SB %) does not parse.
-1	text	Unit % (SB %) does not parse.
-1	text	Unit % (SB %) does not parse.
-1	text	Unit % (SB %) does not parse.
-1	text	Unit % (SB %) does not parse.
-1	text	Unit % (SB %) does not parse.
 1	text	Unit % of % (SB %, the segment's SBs start at %) is not a un
-1	text	Unit % of % (SB %, the segment's SBs start at %) is not a un
-1	text	Unit % of segment % does not parse.
 1	text	Unit % of segment % does not parse.
 1	text	Use REINDEX to apply the new options.
 1	text	Use a newer pg_sift, or REINDEX.
 1	text	Write buffer block % of segment % is truncated.
 1	text	\"%\" is not a column of the index
-1	text	\"%\" is not a column of the index
-1	text	\"%\" is not a column of the index
-1	text	a column name is missing
 1	text	a column name is missing
 1	text	a measure name is missing
 1	text	a name is expected here
 1	text	a rollup option holds at most % lists
-1	text	a row the aggregate scan keeps is there when its document is
 1	text	a row the aggregate scan keeps is there when its document is
 1	text	a row the scan kept is not in the heap
 1	text	a run does not match its directory entry
@@ -673,15 +581,10 @@
 1	text	expected ) at the end of cube(...)
 1	text	expected ) at the end of rollup(...)
 1	text	hange its track_changes triggers
-1	text	hange its track_changes triggers
-1	text	hunk value count mismatch
-1	text	hunk value count mismatch
-1	text	hunk value count mismatch
 1	text	hunk value count mismatch
 1	text	index \"%\" was built with other %
 1	text	index \"%\": relocated % from the end of the file into lower
 1	text	ing loader not initialized
-1	text	invalid column chunk: a code is past the table it indexes (%
 1	text	invalid column chunk: a code is past the table it indexes (%
 1	text	invalid column unit: the TID directory of a key-cut unit doe
 1	text	is not a column of the index
@@ -694,45 +597,14 @@
 1	text	sift col write buffer batches
 1	text	sift col write buffer records
 1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" is corrupted
-1	text	sift index \"%\" segment % is corrupted
-1	text	sift index \"%\" segment % is corrupted
-1	text	sift index \"%\" segment % is corrupted
 1	text	sift index \"%\" segment % is corrupted
 1	text	sift index \"%\": it has % segments and its write buffer sta
 1	text	sift.async_maintenance is off
 1	text	sift: a deletion record of the tombstone log is cut short
-1	text	sift: a deletion record of the tombstone log is cut short
-1	text	sift: a deletion record of the tombstone log is cut short
-1	text	sift: a deletion record of the tombstone log is cut short
 1	text	sift: a deletion record of the tombstone log is damaged
 1	text	sift: could not generate a journal id
 1	text	sift: shift allocation differs from its plan
-1	text	sift: shift allocation differs from its plan
 1	text	sift_col build needs more than % segments
-1	text	sift_col build segment
 1	text	sift_col build segment
 1	text	sift_col build: a range of the btree needs more units than t
 1	text	sift_col index \"%\" connected to %(%) through foreign key \
@@ -741,8 +613,6 @@
 1	text	sift_col index \"%\" is column format minor %, which a libra
 1	text	sift_col index \"%\" stores columns % of index \"%\", which
 1	text	sift_col index \"%\": %
-1	text	sift_col index \"%\": %
-1	text	sift_col index \"%\": % key ranges, about % MB of temporary
 1	text	sift_col index \"%\": % key ranges, about % MB of temporary
 1	text	sift_col index \"%\": foreign key \"%\" is not connected: %
 1	text	sift_col index \"%\": heap read through the btree \"%\" in k
@@ -765,9 +635,6 @@
 1	text	sift_table: the row (%,%) of \"%\" is gone
 1	text	sift_table: the unit % of superblock % is gone
 1	text	table \"%\": rows: % removed in % batches, % remain, % are d
-1	text	tomblog cache entry missing
-1	text	tomblog cache entry missing
-1	text	tomblog cache entry missing
 1	text	tomblog cache entry missing
 1	text	width_pct must be between 0 and 100
 1	text	wrote the net pre-aggregates of

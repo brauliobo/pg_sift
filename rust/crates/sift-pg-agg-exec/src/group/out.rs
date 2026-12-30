@@ -1,4 +1,4 @@
-use crate::abi::agg::{CAggAcc, CAggSet, CSiftAggGroup};
+use crate::abi::agg::{CAggSet, CSiftAggGroup};
 use crate::abi::misc::sift_agg_exact_float;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::abi::vec::CSiftAggSlot64;
@@ -8,6 +8,7 @@ use crate::group::ext::SIFT_MOM_OVERFLOW;
 use crate::group::fast::sift_pack_get;
 use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::agg::{SAGG_STDDEV_POP, SAGG_VAR_SAMP};
 const SIFT_AGG_FSUM_HI_SHIFT: u32 = 48;
 const SIFT_AGG_FSUM_F8_SAFE_TOP: i32 = 79;
@@ -34,7 +35,7 @@ pub unsafe fn group_call_may_overflow(a_raw: *const CSiftAggCall) -> bool {
     agg_is_ext(kind, typid) || !sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed)
 }
 #[inline]
-fn state_may_overflow(a: &CSiftAggCall, acc: &CAggAcc) -> bool {
+fn state_may_overflow(a: &CSiftAggCall, acc: &Acc) -> bool {
     if !unsafe { group_call_may_overflow(ptr::from_ref(a).cast()) } {
         return false;
     }
@@ -53,7 +54,7 @@ fn state_may_overflow(a: &CSiftAggCall, acc: &CAggAcc) -> bool {
 pub unsafe extern "C" fn group_acc_may_overflow(
     g_raw: *const sift_abi::handles::SiftAggGroup,
     _mask: u32,
-    acc: *const CAggAcc,
+    acc: *const Acc,
 ) -> bool {
     unsafe {
         let spec = &*(*g_raw.cast::<CSiftAggGroup>()).spec;
@@ -67,7 +68,7 @@ pub unsafe extern "C" fn group_acc_may_overflow(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_wide_acc_decimal(acc: *const CAggAcc, scale: c_int, out_buf: *mut c_char) {
+pub unsafe extern "C" fn sift_rs_wide_acc_decimal(acc: *const Acc, scale: c_int, out_buf: *mut c_char) {
     unsafe {
         let a = &*acc;
         let neg = a.aux < 0;

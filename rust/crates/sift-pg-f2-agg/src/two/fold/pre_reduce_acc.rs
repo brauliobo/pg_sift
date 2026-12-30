@@ -1,10 +1,6 @@
-use super::par::{
-    SIFT_PM_SPECIAL_MASK, cell_bin_count_sum, fsum_put_finite, fsum_shift_down, group_acc_of_f64_sum_finite,
-    two_try_meas_acc,
-};
+use super::par::{SIFT_PM_SPECIAL_MASK, cell_bin_count_sum, group_acc_of_f64_sum_finite, two_try_meas_acc};
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::scope::CSiftPreaggGroupHdr;
-use crate::source::totals::CAggAcc;
 use crate::two::core::abi::{
     CTwoCompIndex, CTwoPartBind, CTwoPreaggCtx, NullSubBinOverride, pag_fact_meas, pag_measure, two_preagg_cell_fcnt,
 };
@@ -12,6 +8,7 @@ use crate::two::core::comp::two_preagg_comp_count;
 use crate::two::core::pg::sift_f2pg_two_acc_combine;
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::agg::SAGG_AVG;
 use sift_f2_agg::two_preagg::comp_exec::{
     STWO_AGG_BIN_COUNT, STWO_AGG_DIM_COUNT, STWO_AGG_ELEM_CNT_COL, STWO_AGG_ELEM_CNT_STAR, STWO_AGG_ELEM_MINMAX,
@@ -25,13 +22,13 @@ use sift_pg_base::abi::consts::{FSUM_COUNT_MASK, FSUM_FLAG_MASK};
 const FSUM_NAN_BIT: u64 = 1u64 << 56;
 
 #[inline]
-fn add_fsum_count(d: &mut CAggAcc, cnt: u64) {
+fn add_fsum_count(d: &mut Acc, cnt: u64) {
     let dn = d.n as u64;
     let new_cnt = (dn & FSUM_COUNT_MASK) + (cnt & FSUM_COUNT_MASK);
     d.n = ((dn & !FSUM_COUNT_MASK) | new_cnt) as i64;
 }
 
-pub(super) unsafe fn combine_agg_acc(op: u8, nan: u8, dst: &mut CAggAcc, src: &CAggAcc) {
+pub(super) unsafe fn combine_agg_acc(op: u8, nan: u8, dst: &mut Acc, src: &Acc) {
     unsafe {
         match op {
             1 => {
@@ -65,9 +62,7 @@ pub(super) unsafe fn combine_agg_acc(op: u8, nan: u8, dst: &mut CAggAcc, src: &C
                             dst.v1 += src.v1;
                             dst.aux += src.aux;
                         } else if stop > dtop {
-                            if dtop >= 0 {
-                                fsum_shift_down(dst, stop - dtop);
-                            }
+                            dst.fsum_raise(stop);
                             dtop = stop;
                             dst.v0 = ((dst.v0 as i64) + (src.v0 as i64)) as u64;
                             dst.v1 += src.v1;
@@ -96,7 +91,7 @@ pub(super) unsafe fn combine_agg_acc(op: u8, nan: u8, dst: &mut CAggAcc, src: &C
 }
 
 #[inline(always)]
-fn add_u64_to_i128(dst: &mut CAggAcc, v: u64, n_add: i64) {
+fn add_u64_to_i128(dst: &mut Acc, v: u64, n_add: i64) {
     let (lo, carry) = dst.v0.overflowing_add(v);
     dst.v0 = lo;
     dst.v1 += i64::from(carry);
@@ -104,13 +99,13 @@ fn add_u64_to_i128(dst: &mut CAggAcc, v: u64, n_add: i64) {
 }
 
 #[inline(always)]
-unsafe fn add_count_or_dist(d: &mut CAggAcc, val: u64, is_dist_id: bool, op: u8, nan: u8, is_new: bool) {
+unsafe fn add_count_or_dist(d: &mut Acc, val: u64, is_dist_id: bool, op: u8, nan: u8, is_new: bool) {
     if is_dist_id && op == 2 {
         d.v0 = d.v0.wrapping_add(val);
     } else if op == 1 {
         d.n += val as i64;
     } else {
-        let tmp = CAggAcc { n: val as i64, v0: if is_dist_id { val } else { 0 }, v1: 0, aux: 0 };
+        let tmp = Acc { n: val as i64, v0: if is_dist_id { val } else { 0 }, v1: 0, aux: 0 };
         if is_new {
             *d = tmp;
         } else {
@@ -122,7 +117,7 @@ unsafe fn add_count_or_dist(d: &mut CAggAcc, val: u64, is_dist_id: bool, op: u8,
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 unsafe fn add_sum_or_count(
-    d: &mut CAggAcc,
+    d: &mut Acc,
     sum_val: u64,
     fcnt: u64,
     is_sum: bool,
@@ -138,7 +133,7 @@ unsafe fn add_sum_or_count(
     } else if op == 1 {
         d.n += (if is_sum { fcnt } else { sum_val }) as i64;
     } else {
-        let tmp = CAggAcc {
+        let tmp = Acc {
             n: if is_sum { fcnt as i64 } else { sum_val as i64 },
             v0: if is_sum || is_dist_id { sum_val } else { 0 },
             v1: 0,
@@ -153,7 +148,7 @@ unsafe fn add_sum_or_count(
 }
 
 /// Accumulates a raw preagg cell directly into a `LocalAggTable` bucket's
-/// `dst` accumulators, avoiding intermediate `CAggAcc` construction and
+/// `dst` accumulators, avoiding intermediate `Acc` construction and
 /// double-splitting `fsum` limbs for hot measure/count/bin aggs.
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn accumulate_cell_direct(
@@ -171,7 +166,7 @@ pub(super) unsafe fn accumulate_cell_direct(
     agg_op: &[u8],
     agg_nan: &[u8],
     is_new: bool,
-    dst: &mut [CAggAcc],
+    dst: &mut [Acc],
 ) -> bool {
     unsafe {
         let cdr = &*cd;
@@ -259,16 +254,16 @@ pub(super) unsafe fn accumulate_cell_direct(
                             if is_new || d.n == 0 {
                                 group_acc_of_f64_sum_finite(fv.sum_hi, fv.sum_lo, cnt as i64, false, d);
                             } else {
-                                fsum_put_finite(d, fv.sum_hi);
+                                d.fsum_put(fv.sum_hi);
                                 if fv.sum_lo != 0.0 {
-                                    fsum_put_finite(d, fv.sum_lo);
+                                    d.fsum_put(fv.sum_lo);
                                 }
                                 add_fsum_count(d, cnt);
                             }
                             continue;
                         }
                     }
-                    let mut tmp = CAggAcc::default();
+                    let mut tmp = Acc::default();
                     if !two_try_meas_acc(ctx, j, desc, pm, exact_float, &mut tmp) {
                         return false;
                     }

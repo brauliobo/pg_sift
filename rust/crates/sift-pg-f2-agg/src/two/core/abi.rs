@@ -3,8 +3,8 @@ use crate::preagg::elem::CSiftPreaggPredBind;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, CSiftPreaggMonthPlan, SIFT_PREAGG_MAX_DIMS};
 use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::source_preds::CSiftPreaggBindLayout;
-use crate::source::totals::CAggAcc;
 use core::ffi::{c_char, c_int, c_void};
+use sift_abi::acc::Acc;
 use sift_abi::{HostMemCtx, PgList};
 pub use sift_f2_agg::two_abi_consts::*;
 pub use sift_f2_agg::two_abi_types::{
@@ -225,7 +225,7 @@ pub struct CTwoPreaggCtx {
     pub dvals: *mut i64,
     pub dvals_cap: u32,
     pub _pad4: [u8; 4],
-    pub acc: *mut CAggAcc,
+    pub acc: *mut Acc,
     pub pcx: *mut HostMemCtx,
     pub part_cx: *mut HostMemCtx,
     pub payload_cx: *mut HostMemCtx,

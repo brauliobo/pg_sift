@@ -1,11 +1,11 @@
 use crate::common::sift_host_pg_mcxt_delete;
 use crate::consts::{HEAP_TABLE_AM_OID, SIFT_COL_SYNOPSIS_MAX_COLS, SIFT_CSYN_ALL_PARTS};
 use crate::preagg::core::abi::CSiftPlanPartList;
-use crate::source::totals::CAggAcc;
 use crate::stats::card_mstats::{CSiftCardJoint, F2ColCardStats};
 use crate::stats::synopsis::{CSiftCardPartition, CSiftColPlanSynopsis, CSynBuiltView, CSynMetaInfo, CSynPlanInfo};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_host::SiftError;
@@ -204,7 +204,7 @@ pub(crate) unsafe fn sift_f2e_pg_colstat_combine_acc(
     spec: *const sift_abi::handles::SiftAggSpec,
     group: *mut c_void,
     j: c_int,
-    acc: *const CAggAcc,
+    acc: *const Acc,
 ) {
     let _a =
         unsafe { leaf::preaggregate::AggAccCombine::new(j, spec.cast_mut(), group.cast(), acc.cast_mut()).query() };

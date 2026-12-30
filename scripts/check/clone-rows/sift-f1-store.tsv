@@ -93,7 +93,6 @@
 7	fn	dv_slots_of
 16	fn	from_u16
 10	fn	from_u8
-4	fn	read_bytes
 5	fn	to_bytes
 11	struct	CSiftCZone
 30	struct	CSiftF1MetaPage

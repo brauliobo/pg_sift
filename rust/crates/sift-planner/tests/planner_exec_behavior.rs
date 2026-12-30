@@ -1,5 +1,6 @@
+use sift_abi::acc::Acc;
 use sift_planner::distinct_du64g::Du64GCore;
-use sift_planner::distinct_tiered::{SIFT_TIER_INLINE, SIFT_TIER_NAN_BIT, TieredAcc, TieredSetCore, tiered_finalize};
+use sift_planner::distinct_tiered::{SIFT_TIER_INLINE, SIFT_TIER_NAN_BIT, TieredSetCore, tiered_finalize};
 use sift_planner::distinct_u64::{DistinctU64Core, SiftDuStats, du64_pair_hash};
 use sift_planner::fallible_sort::{fallible_introsort_stoppable, fallible_sort, merge_sorted_slices};
 use sift_planner::join::exec::AsofCursor;
@@ -59,8 +60,7 @@ fn distinct_u64_du64g_and_tiered_engines() {
     // TieredSetCore: inline (3) -> slab (32) -> bitset -> spillable
     let mut ts = TieredSetCore::new(1 << 20);
     let mut gflat = Du64GCore::new(1 << 20, 1024);
-    let mut acc =
-        TieredAcc { n: (SIFT_TIER_INLINE | SIFT_TIER_NAN_BIT | (3u64 << 4)) as i64, v0: 100, v1: 101, aux: 102 };
+    let mut acc = Acc { n: (SIFT_TIER_INLINE | SIFT_TIER_NAN_BIT | (3u64 << 4)) as i64, v0: 100, v1: 101, aux: 102 };
     for v in 103u64..140 {
         assert_eq!(TieredSetCore::add_slow_tier(Some(&mut ts), Some(&mut gflat), 2 << 20, &mut acc, 0, v, None), 1);
     }
@@ -69,7 +69,7 @@ fn distinct_u64_du64g_and_tiered_engines() {
     assert_eq!(n, 40);
     assert_eq!(acc.aux, 1); // preserved NaN bit
 
-    let mut acc2 = TieredAcc { n: (SIFT_TIER_INLINE | (2u64 << 4)) as i64, v0: 1, v1: 2, aux: 0 };
+    let mut acc2 = Acc { n: (SIFT_TIER_INLINE | (2u64 << 4)) as i64, v0: 1, v1: 2, aux: 0 };
     tiered_finalize(&mut acc2);
     assert_eq!(acc2.v0, 2);
 }

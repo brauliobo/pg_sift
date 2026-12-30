@@ -1,6 +1,7 @@
 //! Unit tests for safe Rust modules in `sift-agg-vexpr`:
 //! `explain`, `dim_cache_keyed`, `group_ops`, `vexpr_plan`, and `exec_ops`.
 
+use sift_abi::acc::AccOp;
 use sift_agg_vexpr::dim_cache_keyed::{
     ApplyScopeInstallArgs, BuildScopeKeyArgs, CanPublishShmArgs, ConnStamp, KEYED_INLINE_CAP, KEYED_SCOPE_SETS,
     KEYED_SCOPE_WAYS, KeyedLocalCache, RelLoc, ScopeAttrDesc, ScopeSlot, ScopeUpsertPlan, apply_scope_install,
@@ -22,34 +23,15 @@ use sift_agg_vexpr::explain::{
     ExplainFlags, ExplainOp, ExplainStats, build_explain_ops, build_heap_checks_ops, explain_join_tag,
     explain_parallel_strategy, format_grouping_sets_text, format_size_text, format_topn_key_label, pct_of,
 };
-use sift_agg_vexpr::group::AGGW_NAN;
-use sift_agg_vexpr::group::Acc;
-use sift_agg_vexpr::group::AccOp;
-use sift_agg_vexpr::group::FoldErr;
 use sift_agg_vexpr::group::SAGG_AVG;
 use sift_agg_vexpr::group::SAGG_COUNT;
 use sift_agg_vexpr::group::SAGG_COUNT_STAR;
 use sift_agg_vexpr::group::SAGG_MAX;
 use sift_agg_vexpr::group::SAGG_MIN;
 use sift_agg_vexpr::group::SAGG_SUM;
-use sift_agg_vexpr::group::acc_combine;
-use sift_agg_vexpr::group::acc_f64;
-use sift_agg_vexpr::group::acc_set_f64;
-use sift_agg_vexpr::group::acc_wide_add_i64;
-use sift_agg_vexpr::group::acc_wide_add_i128;
-use sift_agg_vexpr::group::acc_wide_add_i256;
-use sift_agg_vexpr::group::acc_wide_combine;
 use sift_agg_vexpr::group::all_keys_mask;
-use sift_agg_vexpr::group::argacc_merge;
-use sift_agg_vexpr::group::argacc_offer;
 use sift_agg_vexpr::group::classify_acc_op;
 use sift_agg_vexpr::group::count_nan_rows;
-use sift_agg_vexpr::group::f8_add_checked;
-use sift_agg_vexpr::group::f8_cmp;
-use sift_agg_vexpr::group::f8_takes;
-use sift_agg_vexpr::group::fold_nan;
-use sift_agg_vexpr::group::fsum_add;
-use sift_agg_vexpr::group::fsum_combine;
 use sift_agg_vexpr::group::ord_u64_of_f64;
 use sift_agg_vexpr::group::ord_u64_of_i64;
 use sift_agg_vexpr::group::plan_code_epoch;
@@ -305,68 +287,11 @@ fn dim_cache_keyed_scope_lru_and_local_cache() {
 
 #[test]
 fn group_ops_wide_fsum_argext_and_planning() {
-    let mut w = Acc::default();
-    acc_wide_add_i64(&mut w, i64::MAX).unwrap();
-    acc_wide_add_i128(&mut w, 1, 0).unwrap();
-    acc_wide_add_i256(&mut w, &[0, 0, 1, 0]).unwrap();
-    assert_eq!(w.aux, 1);
-
-    let mut w_nan = Acc::default();
-    fold_nan(&mut w_nan, true, 1);
-    assert_eq!(w_nan.aux, AGGW_NAN);
-    acc_wide_combine(&mut w, &w_nan).unwrap();
-    assert_eq!(w.aux, AGGW_NAN);
-
-    let mut w_ovf = Acc { n: 0, v0: 0, v1: 0, aux: i64::MAX };
-    assert_eq!(acc_wide_add_i256(&mut w_ovf, &[0, 0, 1, 0]), Err(FoldErr::WideOverflow));
-
-    assert_eq!(f8_cmp(f64::NAN, f64::INFINITY), 1);
-    assert_eq!(f8_cmp(-0.0, 0.0), 0);
-    assert!(f8_takes(f64::NAN, f64::INFINITY, false));
-    assert!(!f8_takes(f64::NAN, f64::INFINITY, true));
-    assert_eq!(f8_add_checked(0, f64::MAX, f64::MAX), Err(FoldErr::FloatOverflow));
-
-    // Order-independent binned float sum
-    let mut f1 = Acc::default();
-    for x in [1e20, 1.0, -1e20] {
-        fsum_add(&mut f1, x, 0);
-        f1.n += 1;
-    }
-    let mut f2 = Acc::default();
-    for x in [-1e20, 1e20, 1.0] {
-        fsum_add(&mut f2, x, 0);
-        f2.n += 1;
-    }
-    assert_eq!(f1, f2);
-
-    let mut fm = Acc::default();
-    fsum_combine(&mut fm, &f1, 0);
-    assert_eq!(fm, f1);
-
     // arg_max / arg_min ordering
     assert!(ord_u64_of_i64(-10) < ord_u64_of_i64(0));
     assert!(ord_u64_of_i64(0) < ord_u64_of_i64(10));
     assert!(ord_u64_of_f64(-1.5) < ord_u64_of_f64(0.0));
     assert!(ord_u64_of_f64(1.5) < ord_u64_of_f64(f64::NAN));
-
-    let mut am = Acc::default();
-    argacc_offer(&mut am, true, ord_u64_of_i64(5), 100, false);
-    argacc_offer(&mut am, true, ord_u64_of_i64(9), 200, true);
-    argacc_offer(&mut am, true, ord_u64_of_i64(9), 300, false); // tie keeps first
-    assert_eq!((am.n, am.v1, am.aux), (3, 200, 1));
-    let mut am2 = Acc::default();
-    argacc_merge(&mut am2, &am, true);
-    assert_eq!(am2, am);
-
-    let mut d = Acc::default();
-    acc_set_f64(&mut d, 1.0);
-    d.n = 1;
-    let mut s = Acc::default();
-    acc_set_f64(&mut s, 5.0);
-    s.n = 1;
-    acc_combine(AccOp::MaxF64, 0, &mut d, &s).unwrap();
-    assert_eq!(acc_f64(&d), 5.0);
-    assert_eq!(d.n, 2);
 
     assert_eq!(classify_acc_op(SAGG_SUM, 1700, 1, false), AccOp::SumWide);
     assert_eq!(classify_acc_op(SAGG_AVG, 701, 0, true), AccOp::SumF64Row);

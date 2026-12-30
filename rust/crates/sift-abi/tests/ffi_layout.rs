@@ -1,9 +1,10 @@
 use core::mem::{align_of, offset_of, size_of};
+use sift_abi::acc::Acc;
 
 use sift_abi::ffi::{
-    CItemPointerData, CSiftAggAcc, CSiftArrayLayout, CSiftColDef, CSiftCompactLineageHdr, CSiftGranuleDesc,
-    CSiftGranuleState, CSiftI128, CSiftInterval16, CSiftLookupDepsSlot, CSiftManifestScopeRef, CSiftPartEscEntry,
-    CSiftSecDirEntry, CSiftTidIndexEntry, CSiftTierPartRef, CSiftTomb, CStringInfoData,
+    CItemPointerData, CSiftArrayLayout, CSiftColDef, CSiftCompactLineageHdr, CSiftGranuleDesc, CSiftGranuleState,
+    CSiftI128, CSiftInterval16, CSiftLookupDepsSlot, CSiftManifestScopeRef, CSiftPartEscEntry, CSiftSecDirEntry,
+    CSiftTidIndexEntry, CSiftTierPartRef, CSiftTomb, CStringInfoData,
 };
 
 #[test]
@@ -17,8 +18,8 @@ fn layouts_without_a_probed_c_header_are_pinned() {
 
 #[test]
 fn shared_c_abi_mirrors_match_c_layouts() {
-    assert_eq!((size_of::<CSiftAggAcc>(), align_of::<CSiftAggAcc>()), (32, 8));
-    assert_eq!(offset_of!(CSiftAggAcc, aux), 24);
+    assert_eq!((size_of::<Acc>(), align_of::<Acc>()), (32, 8));
+    assert_eq!(offset_of!(Acc, aux), 24);
 
     assert_eq!((size_of::<CSiftGranuleDesc>(), align_of::<CSiftGranuleDesc>()), (64, 8));
     assert_eq!(

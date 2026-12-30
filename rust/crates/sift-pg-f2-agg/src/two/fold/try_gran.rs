@@ -6,7 +6,6 @@ use crate::preagg::elem::dicts::put_dict_vals;
 use crate::preagg::elem::sift_agg_preagg_dict_str_vec;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, sift_agg_preagg_range_set_period_row};
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
-use crate::source::totals::CAggAcc;
 use crate::two::core::abi::{
     CTwoKeyValue, CTwoPreaggCtx, TWO_DIST_SRC_DIM, TWO_DIST_SRC_LIST, TWO_DIST_SRC_NONE, TWO_MAX_AGGS, TWO_PDIST_EMPTY,
     TWO_PDIST_MODE_MASK, TWO_SAGG_C_I32, TWO_STAR_MAX_DIMS, TWO_SVEC_I32, TWO_SVEC_I64, TWO_SVEC_STRVIEW,
@@ -28,6 +27,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::SiftStatus;
+use sift_abi::acc::Acc;
 use sift_host::SiftError;
 #[inline]
 unsafe fn fail_corrupt(msg: &core::ffi::CStr, err: *mut SiftErrBuf) {
@@ -87,7 +87,7 @@ pub(super) struct RsTwoFoldHost<'a> {
     pub(super) f: *const TwoFoldGran,
     red_keys: *const CTwoKeyValue,
     red_valid: *const u32,
-    red_acc: *const CAggAcc,
+    red_acc: *const Acc,
     rows: *const u32,
     pub(super) first: [u32; TWO_STAR_MAX_DIMS],
     sp_rows: *const i64,
@@ -102,7 +102,7 @@ pub(super) struct RsTwoFoldHost<'a> {
     pub(super) agg_descs: [sift_f2_agg::two_preagg::fold_engine::TwoAggDesc; TWO_MAX_AGGS],
     cur_acc_cell: u32,
     cur_acc_ok: bool,
-    cur_acc: [CAggAcc; TWO_MAX_AGGS],
+    cur_acc: [Acc; TWO_MAX_AGGS],
     pub(super) fused_dist: Vec<FusedDistGroup>,
     fused_dist_aggs: Vec<i32>,
     pub(super) memo: TwoJexprMemoGuard,
@@ -670,7 +670,7 @@ pub(crate) unsafe fn two_preagg_emit_reduced(
     ctx: &mut CTwoPreaggCtx,
     keys: *const CTwoKeyValue,
     valid: *const u32,
-    acc: *const CAggAcc,
+    acc: *const Acc,
     ngroups: u32,
     err: *mut SiftErrBuf,
 ) {
@@ -696,7 +696,7 @@ pub(crate) unsafe fn two_preagg_emit_reduced(
         agg_descs: [EMPTY_AGG_DESC; TWO_MAX_AGGS],
         cur_acc_cell: u32::MAX,
         cur_acc_ok: false,
-        cur_acc: [CAggAcc::default(); TWO_MAX_AGGS],
+        cur_acc: [Acc::default(); TWO_MAX_AGGS],
         fused_dist: Vec::new(),
         fused_dist_aggs: Vec::new(),
         memo: TwoJexprMemoGuard::empty(),
@@ -790,7 +790,7 @@ impl<'a> RsTwoFoldHost<'a> {
             agg_descs,
             cur_acc_cell: u32::MAX,
             cur_acc_ok: false,
-            cur_acc: [CAggAcc::default(); TWO_MAX_AGGS],
+            cur_acc: [Acc::default(); TWO_MAX_AGGS],
             fused_dist,
             fused_dist_aggs,
             memo,

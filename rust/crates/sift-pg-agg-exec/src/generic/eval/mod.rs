@@ -6,6 +6,7 @@ use crate::generic::agg::{
 };
 use crate::generic::exports::{gen_agg_new, gen_attr_step, gen_can_spill_impl, gen_mem_bytes_impl};
 use crate::host::{gensort_begin, gensort_drain, gensort_each, gensort_end, gensort_put_weighted};
+use sift_abi::acc::Acc;
 
 pub use crate::shared::plan::consts::TAG_VAR;
 use crate::shared::plan::consts::{TAG_AGGREF, TAG_PARAM, TAG_PHV, TAG_WINDOWFUNC};
@@ -33,8 +34,6 @@ const WHY_ORDER: &CStr = c"the ORDER BY of its inputs keeps the values of a grou
 const WHY_UNBOUNDED: &CStr = c"its state grows with the rows of a group, and a record of the workers carries one state";
 const WHY_NO_COMBINE: &CStr = c"its partial states cannot be carried and combined";
 const WHY_UNSAFE: &CStr = c"a function of it is not parallel safe";
-/// C-ABI mirror of `AggAcc` (`src/agg/accumulator.h`).
-pub use sift_pg_base::abi::sift_types::CAggAcc;
 /// C-ABI mirror of `AggGenCol` (`src/agg/ag/ag.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -159,7 +158,7 @@ pub fn anon_rec(ty: u32) -> Result<bool, SiftError> {
     let e = native_ast::element_type(u32::from(b))? as u32;
     Ok(e != 0 && (native_ast::base_type(u32::from(e))? as u32) == RECORDOID)
 }
-fn init_acc(ag: *mut c_void, ga: *mut c_void, acc: *mut CAggAcc) -> Result<(), SiftError> {
+fn init_acc(ag: *mut c_void, ga: *mut c_void, acc: *mut Acc) -> Result<(), SiftError> {
     let f4 = crate::host::s1_aggregate_properties(ga)?;
     let initnull = ((f4.1 >> 32) & 1) != 0;
     let strict = (f4.3 & 1) != 0;
@@ -189,7 +188,7 @@ fn begin_inputs(ga: *mut c_void, cx: *mut c_void, kb: c_int) -> Result<(), SiftE
 pub fn gen_advance(
     ag: *mut c_void,
     ga: *mut c_void,
-    acc: *mut CAggAcc,
+    acc: *mut Acc,
     args: *const u64,
     nulls: *const bool,
 ) -> Result<(), SiftError> {
@@ -224,7 +223,7 @@ pub fn gen_advance(
         Ok(())
     }
 }
-pub fn gen_combine(ag: *mut c_void, j: c_int, d: *mut CAggAcc, s: *const CAggAcc) -> Result<(), SiftError> {
+pub fn gen_combine(ag: *mut c_void, j: c_int, d: *mut Acc, s: *const Acc) -> Result<(), SiftError> {
     let (da, sa, ga) = unsafe {
         let ag = &*ag.cast::<CAggGen>();
         (&mut *d, &*s, (*ag.agg.add(j as usize)).cast::<c_void>())
@@ -255,7 +254,7 @@ pub fn gen_combine(ag: *mut c_void, j: c_int, d: *mut CAggAcc, s: *const CAggAcc
     )?;
     Ok(())
 }
-fn eval_final(ag: *mut c_void, ga: *mut c_void, acc: *mut CAggAcc, switch_tmp: bool) -> Result<(u64, bool), SiftError> {
+fn eval_final(ag: *mut c_void, ga: *mut c_void, acc: *mut Acc, switch_tmp: bool) -> Result<(u64, bool), SiftError> {
     if (unsafe { (*acc).n } & AGGGEN_INIT) == 0 {
         init_acc(ag, ga, acc)?;
     }
@@ -280,7 +279,7 @@ fn eval_final(ag: *mut c_void, ga: *mut c_void, acc: *mut CAggAcc, switch_tmp: b
 pub fn gen_keep_result(
     ag: *mut c_void,
     ga: *mut c_void,
-    acc: *mut CAggAcc,
+    acc: *mut Acc,
     mut value: u64,
     isnull: bool,
 ) -> Result<(), SiftError> {
@@ -334,7 +333,7 @@ pub fn gen_keep_result(
         Ok(())
     }
 }
-pub fn gen_final(ag: *mut c_void, ga: *mut c_void, acc: *mut CAggAcc) -> Result<(), SiftError> {
+pub fn gen_final(ag: *mut c_void, ga: *mut c_void, acc: *mut Acc) -> Result<(), SiftError> {
     let (res, isnull) = eval_final(ag, ga, acc, true)?;
     gen_keep_result(ag, ga, acc, res, isnull)?;
     unsafe {
@@ -344,7 +343,7 @@ pub fn gen_final(ag: *mut c_void, ga: *mut c_void, acc: *mut CAggAcc) -> Result<
     }
     Ok(())
 }
-fn gen_state_put(ag: *mut c_void, j: c_int, acc: *const CAggAcc, buf: u64) -> Result<(), SiftError> {
+fn gen_state_put(ag: *mut c_void, j: c_int, acc: *const Acc, buf: u64) -> Result<(), SiftError> {
     let (a, ga) = unsafe {
         let ag = &*ag.cast::<CAggGen>();
         (&*acc, (*ag.agg.add(j as usize)).cast::<c_void>())
@@ -358,8 +357,8 @@ fn gen_state_put(ag: *mut c_void, j: c_int, acc: *const CAggAcc, buf: u64) -> Re
 fn gen_state_take(
     ag_u64: *mut c_void,
     j: c_int,
-    dst: *mut CAggAcc,
-    src: *const CAggAcc,
+    dst: *mut Acc,
+    src: *const Acc,
     mut tail: u64,
 ) -> Result<u64, SiftError> {
     unsafe {

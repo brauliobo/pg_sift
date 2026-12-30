@@ -5,11 +5,12 @@
 //! - Day-span to `ScopeDayWindow` conversion & entity-month whole-month bounds
 //! - Dimension filter evaluation (INT / DICT / IN-set with SQL 3-value & unseen semantics)
 //! - Two-level dim-group open-addressing hash-table accumulation & entity-month distinct dedup
-//! - Deterministic `fsum_of_double` 26-bit grid accumulator & outer `AggAcc` construction
+//! - Outer accumulator construction
 //! - Shared 5-bin predicate mask computation (`compute_bin_mask`)
 //! - Range-dimension overlap pair check.
 
 pub use crate::scope::merge_lookup::{SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN};
+use sift_abi::acc::Acc;
 use std::collections::HashMap;
 
 use sift_f2_cube::shape::{
@@ -508,45 +509,6 @@ impl TwoScopeDimCollector {
     }
 }
 
-/// C-ABI 32-byte `AggAcc` (`src/agg/ffi.h`).
-pub use sift_abi::ffi::CSiftAggAcc as AggAccC;
-
-const FSUM_HI_SHIFT: u32 = 48;
-const FSUM_FLAG_SHIFT: u32 = 56;
-const FSUM_NAN: u64 = 1;
-const FSUM_PINF: u64 = 2;
-const FSUM_NINF: u64 = 4;
-const FSUM_POS_ZERO: u64 = 8;
-
-/// Bit-identical mirror of `fsum_of_double(sum, count)` (`src/agg/accumulator.h`).
-pub fn fsum_of_double(sum: f64, count: i64) -> AggAccC {
-    let mut a = AggAccC { n: count, v0: 0, v1: 0, aux: 0 };
-    if count <= 0 {
-        return a;
-    }
-    if sum.is_nan() {
-        a.v0 = sum.to_bits();
-        a.v1 = 0;
-        a.aux = 0;
-        // top = -1 => (top + 1) = 0
-        a.n = ((a.n as u64 & !(0xffu64 << FSUM_HI_SHIFT)) | (FSUM_NAN << FSUM_FLAG_SHIFT)) as i64;
-    } else if sum.is_infinite() {
-        let flag = if sum > 0.0 { FSUM_PINF } else { FSUM_NINF };
-        a.n = (a.n as u64 | (flag << FSUM_FLAG_SHIFT)) as i64;
-    } else if sum != 0.0 {
-        let top = sift_vec::fsum::fsum_top_of(sum);
-        // cur top is -1, so raise simply sets top
-        a.n = ((a.n as u64 & !(0xffu64 << FSUM_HI_SHIFT)) | (((top + 1) as u64) << FSUM_HI_SHIFT)) as i64;
-        let [d0, d1, d2] = sift_vec::fsum::fsum_split_cols(sum, top);
-        a.v0 = d0 as u64;
-        a.v1 = d1;
-        a.aux = d2;
-    } else if !sum.is_sign_negative() {
-        a.n = (a.n as u64 | (FSUM_POS_ZERO << FSUM_FLAG_SHIFT)) as i64;
-    }
-    a
-}
-
 /// `SiftTwoAggSrc` constants matching `src/agg/expr/pg.h`.
 pub use sift_abi::agg::FACT_COUNT as STWO_AGG_FACT_COUNT;
 pub const STWO_AGG_FACT_NONNULL: u32 = 3;
@@ -580,7 +542,7 @@ impl BuildOneGroupAccArgs {
     }
 }
 
-/// Computes `AggAccC` for one outer aggregate slot from a collected group (`build_group_acc`).
+/// Computes `Acc` for one outer aggregate slot from a collected group (`build_group_acc`).
 pub fn build_one_group_acc(
     plan: TwoScopeAccPlanC,
     cnt: u64,
@@ -589,15 +551,15 @@ pub fn build_one_group_acc(
     enum_sums: &[i128; SIFT_SCOPE_LIST_ENUM_MAX],
     bin_n: &[u64; 5],
     BuildOneGroupAccArgs { min_bits, max_bits }: BuildOneGroupAccArgs,
-) -> AggAccC {
-    let mut acc = AggAccC::default();
+) -> Acc {
+    let mut acc = Acc::default();
     match plan.agg_src {
         STWO_AGG_FACT_COUNT | STWO_AGG_FACT_NONNULL => {
             acc.n = cnt as i64;
         }
         STWO_AGG_FACT_AVG => {
             if plan.agg_kind == SAGG_AVG || plan.agg_kind == SAGG_SUM {
-                acc = fsum_of_double(avg_sum_f, cnt as i64);
+                acc = Acc::of_f64_sum(avg_sum_f, cnt as i64);
             } else {
                 acc.n = cnt as i64;
                 acc.v0 = if plan.agg_kind == SAGG_MIN { min_bits as u64 } else { max_bits as u64 };

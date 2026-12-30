@@ -1,8 +1,6 @@
 9	block	collect_flat_group
 9	block	emit_map_each_group
 27	block	fold_cont_batch
-12	block	list_cube_run
-13	block	list_cube_run
 9	block	read_member_partial
 9	block	same_dim_keys
 9	block	save_distinct
@@ -28,7 +26,6 @@
 1	const	SLOT_INLINE_BYTES
 1	const	STWO_AGG_FACT_AVG
 1	const	UDM_PAIR_HT_CAP
-3	fn	acc_to_core
 29	fn	append_run
 7	fn	bind_elem0_dict
 6	fn	bit_ptr
@@ -44,8 +41,8 @@
 3	fn	get_valid_bit
 3	fn	hash1_coll
 7	fn	hash_cell_key
-6	fn	i128_acc_add
 3	fn	index_store_pointer
+46	fn	list_cube_dim_run
 5	fn	list_first_int
 3	fn	make_expression_context
 3	fn	make_tuple_slot
@@ -53,7 +50,6 @@
 4	fn	new_probe
 2	fn	nkeys
 12	fn	op_phase2_cb
-4	fn	outer_datum_word
 12	fn	pair_buf_push_none
 9	fn	pg_lookup_group_eq
 4	fn	pg_lookup_group_hash
@@ -65,7 +61,6 @@
 8	fn	put_rdim_payload_vec
 3	fn	release_relation
 4	fn	repeatable_read_state
-7	fn	reset
 7	fn	reset
 9	fn	same_col
 13	fn	scope_close
@@ -81,13 +76,14 @@
 6	fn	star_pay_bits
 5	fn	star_pay_null
 5	fn	star_row_null_key
-12	fn	stream_work_cb
+11	fn	stream_work_cb
 11	fn	t_pg_arm_unwrap
 6	fn	t_pg_fold_direct_inputs
 6	fn	t_pg_genkeys_new
 3	fn	t_pg_node_natts
 7	fn	to_lookup_group_wire
 9	fn	two_cov_hash
+4	fn	two_stream_accumulate_acc
 3	fn	type_ops
 2	fn	u_pg_array_len
 6	fn	u_pg_array_values
@@ -143,21 +139,14 @@
 1	text	a window of the facts is read from the ring of their time le
 1	text	allocation size overflow
 1	text	dimension values cannot be resolved
-1	text	dimension values cannot be resolved
 1	text	folded by the threads
-1	text	list cube per-fact value column contains NULLs
 1	text	list cube per-fact value column contains NULLs
 1	text	list cube section is missing or incomplete
 1	text	list cube summary has unrefreshed overlay changes
-1	text	list cube summary has unrefreshed overlay changes
-1	text	list cube summary has unrefreshed overlay changes
-1	text	list cube summary has unrefreshed overlay changes
-1	text	multi-match dimension key
 1	text	multi-match dimension key
 1	text	overing scope does not contain all live members of the scope
 1	text	sift scope list cube run
 1	text	the NULL key word is the scan's
-1	text	the months of the summary are those of UTC, not of the sessi
 1	text	the months of the summary are those of UTC, not of the sessi
 1	text	the pairs of the item are more than the sink holds
 1	text	the rows of the key above the window are more than a read of

@@ -10,14 +10,15 @@ use crate::plan::group::driver::batch::update_slice_inner;
 use crate::plan::group::driver::fold::fold_row_inner;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::acc::{Acc, FoldErr};
+use sift_abi::float::NanRule;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::group::{
-    Acc, FoldErr, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, acc_combine, agg_nan_op_index, classify_acc_op,
-    is_ext_call, is_gen_kind, spec_count_only, wide_slice_cap,
+    SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, agg_nan_op_index, classify_acc_op, is_ext_call, is_gen_kind,
+    spec_count_only, wide_slice_cap,
 };
 use sift_host::SiftError;
-use sift_pg_agg_abi::acc::CAggAcc;
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::group::{CAggSet, CSiftAggGroup, SiftAggDistPutFn};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
@@ -63,13 +64,6 @@ use crate::plan::group::node::{
     host_float_overflow, host_gen_combine, host_hbytes_put_str, host_scan_sink, host_update_genkeys_loop,
     host_wide_overflow,
 };
-#[inline]
-pub fn write_acc(dst: &mut CAggAcc, src: Acc) {
-    dst.n = src.n;
-    dst.v0 = src.v0;
-    dst.v1 = src.v1;
-    dst.aux = src.aux;
-}
 #[inline]
 pub fn raise_fold_err(e: FoldErr) -> Result<(), SiftError> {
     match e {
@@ -161,8 +155,8 @@ pub unsafe fn group_update_set_run(
 pub unsafe fn group_merge_acc_run(
     g: *mut CSiftAggGroup,
     a: *const CSiftAggCall,
-    d: *mut CAggAcc,
-    s: *const CAggAcc,
+    d: *mut Acc,
+    s: *const Acc,
 ) -> Result<(), SiftError> {
     unsafe {
         let (call, dst_c, src_c) = (&*a, &mut *d, &*s);
@@ -187,14 +181,8 @@ pub unsafe fn group_merge_acc_run(
             return sift_pg_base::host_result!(sift_rs_group_ext_merge(g.cast(), a.cast(), d, s));
         }
         let op = classify_acc_op(call.kind, call.arg.typid, call.arg.derive, exact_float());
-        let nmask = nan_mask(agg_nan_op_index(call.kind, call.arg.typid));
-        let mut dv = to_acc(dst_c);
-        let sv = to_acc(src_c);
-        if let Err(e) = acc_combine(op, nmask, &mut dv, &sv) {
-            raise_fold_err(e)?;
-        }
-        write_acc(dst_c, dv);
-        Ok(())
+        let nan = nan_rule(agg_nan_op_index(call.kind, call.arg.typid));
+        dst_c.merge(op, nan, src_c).or_else(raise_fold_err)
     }
 }
 pub unsafe fn group_scan_sink_run(
@@ -217,7 +205,7 @@ pub unsafe fn group_scan_sink_run(
 pub unsafe fn sift_rs_group_fold_row(
     g: *mut CSiftAggGroup,
     a: *const CSiftAggCall,
-    acc: *mut CAggAcc,
+    acc: *mut Acc,
     v: *const CSiftVec,
     v2: *const CSiftVec,
     r: u16,
@@ -255,8 +243,8 @@ pub unsafe fn sift_rs_group_update_set(
 pub unsafe fn sift_rs_group_merge_acc(
     g: *mut CSiftAggGroup,
     a: *const CSiftAggCall,
-    d: *mut CAggAcc,
-    s: *const CAggAcc,
+    d: *mut Acc,
+    s: *const Acc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -264,19 +252,17 @@ pub unsafe fn sift_rs_group_merge_acc(
         sift_pg_base::guard::run_ffi(err, _f)
     }
 }
-pub fn to_acc(a: &CAggAcc) -> Acc {
-    Acc { n: a.n, v0: a.v0, v1: a.v1, aux: a.aux }
-}
 pub fn exact_float() -> bool {
     sift_pg_agg_abi::core_misc::sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed)
 }
-pub fn nan_mask(op_idx: usize) -> u8 {
-    sift_pg_agg_abi::sys::root_nan_fold::sift_nan_next[op_idx & 3].load(core::sync::atomic::Ordering::Relaxed)
+pub fn nan_rule(op_idx: usize) -> NanRule {
+    let next = &sift_pg_agg_abi::sys::root_nan_fold::sift_nan_next[op_idx & 3];
+    NanRule(next.load(core::sync::atomic::Ordering::Relaxed))
 }
 pub unsafe fn group_fold_row_run(
     g: *mut CSiftAggGroup,
     a: *const CSiftAggCall,
-    acc: *mut CAggAcc,
+    acc: *mut Acc,
     v: *const CSiftVec,
     v2: *const CSiftVec,
     r: u16,

@@ -5,7 +5,6 @@ use crate::abi::src::{SiftAggInColC, SiftAggInputC, SiftVecC};
 pub(crate) use crate::abi::ws::{SIFT_AGG_MAX_COLS, SIFT_F1_MAX_ELEM_COLS};
 use crate::abi::ws::{SiftF1ElemBatchC, SiftF1ElemSpecC, SiftF1RangeC, SiftF1ScanC, SiftSrcUnitC};
 use crate::amscan::pg::status_from_res;
-use crate::engine::preagg_orch::AggAccC;
 use crate::engine::unnest_driver::{sift_rs_f1_un_cnt_offer, sift_rs_f1_un_cube_offer};
 pub(crate) use crate::engine::{
     ELEM_EACH, ELEM_EACH_TEXT, ELEM_MEMBERS, ELEM_PATH, ELEM_UNNEST, INNER_VARNO, JSON_LEAF_ATTR_BASE, SAGG_C_DATUM,
@@ -25,6 +24,7 @@ use crate::root::pg_callbacks::{pg_error, rel_meta_info};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_abi::acc::Acc;
 pub(crate) use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 pub(crate) use sift_abi::pg::{BOOLOID, FLOAT8OID, INT2OID, INT4OID, NUMERICOID};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -367,7 +367,7 @@ pub(crate) unsafe fn sift_cpg_un_cube_emit(
     ev: *mut SiftVecC,
     nel: c_int,
     keep: *mut u64,
-    acc: *const AggAccC,
+    acc: *const Acc,
     n: u32,
 ) -> Result<(), SiftError> {
     let u = unsafe { &mut *u_p };

@@ -6,11 +6,11 @@ use crate::scan::chunk_filter::CF2ScanDecodeView;
 use crate::scan::verdict::CF2ScanVerdictView;
 use crate::scan::zones::CSiftColPrune;
 use crate::sink::image::{CPullImageView, CSiftStrCell};
-use crate::source::totals::CAggAcc;
 use crate::two::star_read::CTwoStarReadView;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::{HostF2Scan, HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats;
@@ -28,7 +28,7 @@ use sift_pg_f2_storage::storage::leaf::{pg_chunk_cx, pg_mcxt_alloc};
 #[inline]
 pub(crate) unsafe fn sift_f2e_pg_totals_merge_cells(
     group: *mut c_void,
-    accs: *const CAggAcc,
+    accs: *const Acc,
     stats: *mut CSiftAggScanStats,
     nrows: u32,
     do_merge: bool,

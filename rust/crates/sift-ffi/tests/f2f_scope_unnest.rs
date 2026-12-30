@@ -1,13 +1,14 @@
 #![cfg(feature = "host-pg")]
 
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 
 use sift_f2_agg::scope::exec::{GRAIN_QUARTER, LcAggDescC, LcCellC, LcFilterDescC, SLC_FLT_EQ, TopRowC};
 use sift_f2_agg::scope::exec_ext::{DistWindowPartsC, ScopeSpanC};
 use sift_f2_agg::two_scope::{
-    AggAccC, DaySpan, SAGG_AVG, STWO_AGG_FACT_AVG, STWO_PRED_GE, STWO_PRED_LT, ScopeMonthWindowC, TwoScopeAccPlanC,
+    DaySpan, SAGG_AVG, STWO_AGG_FACT_AVG, STWO_PRED_GE, STWO_PRED_LT, ScopeMonthWindowC, TwoScopeAccPlanC,
     USECS_PER_DAY,
 };
 use sift_f2_agg::unnest::two_stream_exec::{
@@ -82,7 +83,7 @@ fn ffi_two_scope_and_scope_core() {
         max_bits: 0,
     };
     let plan = TwoScopeAccPlanC { agg_src: STWO_AGG_FACT_AVG, agg_kind: SAGG_AVG, bin_mask: 0, enum_idx: -1 };
-    let mut acc = AggAccC::default();
+    let mut acc = Acc::default();
     // SAFETY: valid stack pointers.
     unsafe {
         sift_rs_two_scope_build_group_acc(opt_slice(&plan, 1), 1, &g, opt_slice_mut(&mut acc, 1));

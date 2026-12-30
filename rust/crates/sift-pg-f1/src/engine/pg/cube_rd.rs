@@ -5,12 +5,13 @@ use crate::core::store_card::SiftSrcLayoutC;
 use crate::engine::SCV_CODE;
 use crate::engine::cube_abi::{SiftF1UnitSinkC, SiftSrcPresenceC, SiftSrcRollupNeedC};
 use crate::engine::pg::cal_key::SiftSrcFoldArgsC;
-use crate::engine::preagg_orch::{AggAccC, SiftSrcHistC, SiftSrcRollupC, SiftSrcUnitAggC};
+use crate::engine::preagg_orch::{SiftSrcHistC, SiftSrcRollupC, SiftSrcUnitAggC};
 use crate::execution_kernels::agg_abi::CSiftAggScanStats;
 use crate::pagg::reader_preagg::SiftSrcPreaggC;
 use crate::root::rel_cache_api::col_pre_stats_impl;
 use crate::root::scan_sample_exports::SiftRollupCoverDescC;
 use core::ffi::{c_int, c_void};
+use sift_abi::acc::Acc;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg_leaf;
@@ -24,7 +25,7 @@ pub(crate) unsafe fn sift_cpg_f1_agg_takes_cells(g: *mut c_void) -> bool {
 pub(crate) unsafe fn sift_cpg_f1_agg_merge_cells(
     g: *mut c_void,
     keys: *const *mut SiftVecC,
-    acc: *const AggAccC,
+    acc: *const Acc,
     n: u16,
 ) -> Result<(), SiftError> {
     let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: g, p1: keys.cast_mut(), p2: acc.cast_mut(), u32s_0: u32::from(n));
@@ -45,7 +46,7 @@ pub(crate) unsafe fn sift_cpg_f1_agg_merge_dist(
 pub(crate) unsafe fn sift_cpg_f1_agg_sketch_acc(
     blob: *const u8,
     ucx: *mut HostMemCtx,
-    out: *mut AggAccC,
+    out: *mut Acc,
 ) -> Result<(), SiftError> {
     let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: blob.cast_mut(), p1: ucx, p2: out);
     unsafe { r.try_call() }

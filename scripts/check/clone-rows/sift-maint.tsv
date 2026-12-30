@@ -1,4 +1,4 @@
-14	block	frontier_sift_down_by
+1	const	DATA
 1	const	DEFER_DBS_MAX
 1	const	EXPLAIN_XI_KEEP
 1	const	FEATURE_NOT_SUPPORTED
@@ -12,6 +12,7 @@
 1	const	META_FAILURES_MASK
 1	const	OBJECT_NOT_IN_PREREQ
 1	const	PACER_DB_SLOTS_CAP
+1	const	PAGE_PD_LOWER_OFF
 1	const	PROGRESS_CELLS
 1	const	PROGRESS_PARTICIPANTS
 1	const	PROGRESS_SLOTS
@@ -40,8 +41,6 @@
 1	const	SIFT_PAGE_DATA_OFF
 1	const	SIFT_PHASE_SCAN
 1	const	SIFT_PHASE_SCOPE_REFRESH
-1	const	SIFT_PJDIR_V2_VERSION
-1	const	SIFT_PJDIR_VERSION
 1	const	SIFT_PROGRESS_UNITS
 1	const	SIFT_SKIP_BUDGET_EXHAUSTED
 1	const	SIFT_SKIP_SNAPSHOT_HELD
@@ -71,8 +70,6 @@
 9	fn	has
 12	fn	has_deleted_in
 9	fn	heap_sift_up
-3	fn	read_u32_ne
-3	fn	write_u32_ne
 7	struct	BackendRelHold
 17	struct	CMaintCleanStamp
 9	struct	CMaintDbState
@@ -89,7 +86,6 @@
 5	struct	CStandbyHorizon
 16	struct	CleanStamp
 7	struct	PaceLoad
-10	struct	PairJournalSummary
 21	struct	UxOpView
 1	text	sift: % %: %); % (% written, % total)
 1	text	sift: % %: %); starting %

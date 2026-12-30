@@ -18,6 +18,7 @@ use crate::shared::{CSiftAggSpec, CSiftBatchSel, CSiftStarDim, CSiftStrView, CSi
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::agg::{
     SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_VEC_LEN, SIFT_VEC_WORDS,
     SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW,
@@ -27,9 +28,7 @@ use sift_abi::pg::{
     USECS_PER_DAY,
 };
 use sift_abi::{HostBufFile, SiftStatus};
-use sift_f2_agg::two_scope::{
-    AggAccC, BuildOneGroupAccArgs, SIFT_SCOPE_LIST_ENUM_MAX, TwoScopeAccPlanC, build_one_group_acc,
-};
+use sift_f2_agg::two_scope::{BuildOneGroupAccArgs, SIFT_SCOPE_LIST_ENUM_MAX, TwoScopeAccPlanC, build_one_group_acc};
 use sift_f2_cube::shape::scope_month_first;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts_shared::SSC_STR;
@@ -345,7 +344,7 @@ unsafe fn emit_one_target(
     spine_cx: *mut sift_abi::HostMemCtx,
     dv: &mut CSiftVec,
     argvec: &mut [*mut CSiftVec],
-    acc: &[AggAccC],
+    acc: &[Acc],
     batch_cx: *mut sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -474,7 +473,7 @@ pub unsafe fn two_scope_emit_groups(
                 enum_idx: tp.aplan[j].enum_idx,
             });
         }
-        let mut acc = vec![AggAccC::default(); naggs.max(1)];
+        let mut acc = vec![Acc::default(); naggs.max(1)];
         let mut kv_buf: Vec<CSiftVec> = vec![FromZeros::new_zeroed(); nkeys.max(1)];
         let mut spine_expr: Vec<*mut c_void> = vec![ptr::null_mut(); nkeys.max(1)];
         let elem_sz = size_of::<CSiftStrView>().max(size_of::<i64>());

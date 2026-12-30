@@ -1,13 +1,13 @@
+1	const	FLAGS_OFF
 1	const	HREF_MAX_PAGES
 1	const	INVALID_FULL_XID
+1	const	MIN_XID_OFF
 1	const	SCAN_TSTRIDE_ROWS
 1	const	SIFT_DV_VERSION_V2
 1	const	SIFT_L0_SLAB_FLUSH_ROWS
 1	const	SIFT_STAGE_CHUNK_ROWS
 1	const	ZONE_FLAG_NONE
 1	const	ZONE_FLAG_PROMO
-11	fn	decode
-17	fn	decode
 21	fn	decode
 10	fn	filter_pdel_live_only
 11	fn	first_reaching_partition
@@ -15,7 +15,6 @@
 5	fn	morton_split3
 2	fn	needs_new_granule
 3	fn	note_whole_loaded
-3	fn	push_initial
 5	fn	read_u32
 5	fn	read_u64
 9	fn	stage_del_hash_probe
@@ -32,5 +31,4 @@
 6	struct	DvCoverage
 16	struct	DvHeader
 13	struct	L0ShardDirData
-13	struct	ShardDirFull
 8	struct	SiftVersV2Hdr

@@ -1,4 +1,3 @@
-use crate::abi::agg::CAggAcc;
 use crate::abi::par::{
     AGGGEN_INIT, AGGGEN_NULL, AGGREC_DIST, CParEnv, CParLocal, CSiftAggRecHdr, PG_LOG, SAGG_P_RADIX_UNGROUPED_DIST,
     SIFT_DIST_CACHE_ENTRY_BYTES, SIFT_DIST_CACHE_SLOTS, SIFT_TSLOT_INLINE, SiftAggRecPutFn,
@@ -36,6 +35,7 @@ use crate::vexpr::agg_kern::sift_aggk_hash_bytes;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -65,7 +65,7 @@ pub fn agg_has_record_tail(a: &CSiftAggCall) -> bool {
 }
 #[inline]
 pub fn scan_group_bytes(sp: &CSiftAggSpec) -> u64 {
-    (2 * (size_of::<CSiftAggSlot64>() + 1) + (sp.naggs.max(1) as usize) * size_of::<CAggAcc>()) as u64
+    (2 * (size_of::<CSiftAggSlot64>() + 1) + (sp.naggs.max(1) as usize) * size_of::<Acc>()) as u64
 }
 #[derive(Debug)]
 pub struct TailCur {
@@ -81,8 +81,8 @@ fn gen_is_sorted(g: &CSiftAggGroup, k: usize) -> bool {
 }
 pub unsafe fn tail_build(
     l: &mut CParLocal,
-    acc: &[CAggAcc],
-    out_acc: &mut [CAggAcc],
+    acc: &[Acc],
+    out_acc: &mut [Acc],
     tc: &mut TailCur,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -91,7 +91,7 @@ pub unsafe fn tail_build(
         let buf_r = &mut l.tail;
         let naggs = sp.naggs;
         let aggs = opt_slice(sp.agg, naggs.max(0) as usize);
-        out_acc.fill(CAggAcc::default());
+        out_acc.fill(Acc::default());
         if tc.first {
             for k in 0..(naggs as usize) {
                 let (a, ak) = (&aggs[k], &acc[k]);
@@ -144,7 +144,7 @@ pub unsafe fn tail_build(
                     })?;
                     if prev > 0 && buf_r.len > PAR_TAIL_CHUNK {
                         buf_r.len = prev;
-                        out_acc[j] = CAggAcc::default();
+                        out_acc[j] = Acc::default();
                         return Ok(true);
                     }
                 }
@@ -167,8 +167,8 @@ pub unsafe fn tail_build(
 }
 pub unsafe fn combine_accs(
     l: &CParLocal,
-    dst: *mut CAggAcc,
-    src: *const CAggAcc,
+    dst: *mut Acc,
+    src: *const Acc,
     mut tail: *const c_char,
 ) -> Result<(), SiftError> {
     unsafe {

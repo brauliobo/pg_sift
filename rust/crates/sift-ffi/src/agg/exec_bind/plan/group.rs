@@ -22,7 +22,7 @@ pub const PLAN_GROUP: PlanGroupHooks = PlanGroupHooks {
         crate::agg::plan::group::driver::group_group_hash(a0, a1.cast(), a2, a3)
     },
     #[cfg(feature = "host-pg")]
-    nan_mask: crate::agg::plan::group::driver::nan_mask,
+    nan_rule: crate::agg::plan::group::driver::nan_rule,
     #[cfg(feature = "host-pg")]
     sift_rs_group_append_key_str: crate::agg::plan::group::driver::sift_rs_group_append_key_str,
     #[cfg(feature = "host-pg")]

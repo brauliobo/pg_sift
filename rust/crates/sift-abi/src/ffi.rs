@@ -219,17 +219,6 @@ pub struct CSiftInterval16 {
 }
 no_padding!(CSiftInterval16, 16, align 16: i64, i32, i32);
 
-/// C-ABI mirror of `AggAcc` (`agg/acc_type.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
-pub struct CSiftAggAcc {
-    pub n: i64,
-    pub v0: u64,
-    pub v1: i64,
-    pub aux: i64,
-}
-no_padding!(CSiftAggAcc, 32, align 8: i64, u64, i64, i64);
-
 /// C-ABI mirror of `SiftGranuleDesc` (`col/granule/granule.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]

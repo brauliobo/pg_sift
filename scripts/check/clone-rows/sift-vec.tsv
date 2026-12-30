@@ -1,5 +1,3 @@
-16	block	fsum_split_cols
-1	const	AGGW_NAN
 1	const	AGG_AVG
 1	const	AGG_SUM
 1	const	BOUND_BYTES
@@ -22,8 +20,6 @@
 1	const	F8_CANON_NAN_BITS
 1	const	FCLAUSE_DIST_DIM
 1	const	FCLAUSE_DIST_NOTNULL
-1	const	FSUM_BITS
-1	const	FSUM_MASK
 1	const	F_DATE_MI_INTERVAL
 1	const	F_DATE_PL_INTERVAL
 1	const	F_DATE_TIMESTAMP
@@ -54,7 +50,6 @@
 1	const	OID_CSTRING
 1	const	OID_DATE
 1	const	OID_INT2
-1	const	OID_INT4
 1	const	OID_INT4
 1	const	OID_INT8
 1	const	OID_INTERVAL
@@ -134,11 +129,9 @@
 1	const	VEC_WORDS
 24	fn	bin_filter_op_mask
 4	fn	clear
-5	fn	f64_at
-6	fn	f8_add
+5	fn	first
 9	fn	flatten_route_node
 6	fn	from_bytes
-3	fn	from_raw32
 7	fn	fromless_row
 3	fn	is_const_true_or_null
 10	fn	is_fromless_row
@@ -150,20 +143,17 @@
 4	fn	output_of
 4	fn	popcount_prefix
 20	fn	resolve_outer_var
-11	fn	route_why_str
-11	fn	route_why_to_code
+6	fn	scale
 9	fn	simple_values_query_ok
 5	fn	span_all_below
 4	fn	span_before
 4	fn	tail_word_mask
 7	fn	tighten_hi
-5	struct	OwnedDict
 6	struct	ParArenaSizes
 18	struct	ScopeInputLayout
 6	struct	SpecLcFilterWire
 6	struct	VariantExcEntry
 6	struct	WelfordAcc
-1	text	a sum of a numeric expression is out of the range the aggreg
 1	text	orrupt packed scope spe
 1	text	orrupt packed scope spec bin_bands
 1	text	orrupt packed scope spec extra
@@ -175,5 +165,4 @@
 1	text	orrupt packed scope spec lookups
 1	text	orrupt packed scope spec map_each
 1	text	orrupt packed scope spec period_shift
-1	text	value out of range: overflow
 1	text	value out of range: overflow

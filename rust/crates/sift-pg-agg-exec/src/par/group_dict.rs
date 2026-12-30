@@ -1,11 +1,11 @@
 use crate::par::group::{CSiftParGroup, GroupWorker, SIFT_RADIX_PARTS, fail_mem};
-use crate::par::group_key::{CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, fsum_combine_words, pgk_put};
+use crate::par::group_key::{CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, float_sum_nan_rule, pgk_put};
 use crate::par::tseries::CSiftErr;
 use core::cell::Cell;
 use core::ptr;
 use core::sync::atomic::Ordering;
+use sift_abi::acc::Acc;
 use sift_abi::agg::SIFT_STR_NULL;
-use sift_agg_exec::par::threads_pack::fsum_of_double;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 pub const DICT_FAST_MAX_N: u32 = 65_536;
@@ -34,7 +34,7 @@ pub struct DictAcc {
     pub cnt: *mut u64,
     pub fcnt: *mut u64,
     pub fsum: *mut f64,
-    pub fexact: *mut [u64; 4],
+    pub fexact: *mut Acc,
 }
 #[derive(Copy, Clone, Debug)]
 pub struct DictWorker {
@@ -53,21 +53,13 @@ pub fn set_dict_batch_hint(hint: DictBatchHint) {
 pub fn take_dict_batch_hint() -> Option<DictBatchHint> {
     DICT_HINT.with(|c| c.replace(None))
 }
-#[inline]
-fn fsum_words_of(sum: f64, count: u64) -> [u64; 4] {
-    if count == 0 {
-        return [0; 4];
-    }
-    let (n, v0, v1, aux) = fsum_of_double(sum, count as i64);
-    [n as u64, v0, v1 as u64, aux as u64]
-}
 fn promote_fexact(w: &mut GroupWorker, slot_idx: usize, slots: usize) -> bool {
     unsafe {
         if !w.dict.slots[slot_idx].fexact.is_null() {
             return true;
         }
         let a = &mut *w.raw.arena;
-        let ptr = a.alloc(slots * 32, 8, true).cast::<[u64; 4]>();
+        let ptr = a.alloc(slots * 32, 8, true).cast::<Acc>();
         if ptr.is_null() {
             return false;
         }
@@ -76,7 +68,7 @@ fn promote_fexact(w: &mut GroupWorker, slot_idx: usize, slots: usize) -> bool {
             (opt_slice(acc.fcnt, slots), opt_slice(acc.fsum, slots), opt_slice_mut(ptr, slots));
         for i in 0..slots {
             if fcnts[i] != 0 {
-                fexacts[i] = fsum_words_of(fsums[i], fcnts[i]);
+                fexacts[i] = Acc::of_f64_sum(fsums[i], fcnts[i] as i64);
             }
         }
         acc.fexact = ptr;
@@ -90,7 +82,7 @@ unsafe fn row_for_code(
     code: usize,
     count: u64,
     has_fsum: bool,
-    fwords: [u64; 4],
+    fsum: Acc,
 ) -> CSiftParGroupRow {
     unsafe {
         let mut r: CSiftParGroupRow = FromZeros::new_zeroed();
@@ -102,23 +94,20 @@ unsafe fn row_for_code(
             r.str_vals[0] = CSiftStrRef { p: dict_bytes.add(s0 as usize), len: s1 - s0 };
         }
         if has_fsum {
-            r.sum[0] = fwords[0];
-            r.sum[1] = fwords[1];
-            r.sum[2] = fwords[2];
-            r.sum[3] = fwords[3];
+            r.sum[..4].copy_from_slice(&fsum.words());
         }
         r
     }
 }
 #[inline]
-fn dict_acc_fwords(acc: &DictAcc, code: usize) -> [u64; 4] {
+fn dict_acc_fwords(acc: &DictAcc, code: usize) -> Acc {
     unsafe {
         if !acc.has_fsum {
-            [0; 4]
+            Acc::default()
         } else if !acc.fexact.is_null() {
             *acc.fexact.add(code)
         } else {
-            fsum_words_of(*acc.fsum.add(code), *acc.fcnt.add(code))
+            Acc::of_f64_sum(*acc.fsum.add(code), *acc.fcnt.add(code) as i64)
         }
     }
 }
@@ -131,8 +120,8 @@ fn for_each_acc_row(acc: &DictAcc, mut f: impl FnMut(&CSiftParGroupRow) -> bool)
             if cnt == 0 {
                 continue;
             }
-            let fwords = dict_acc_fwords(acc, code);
-            let r = row_for_code(dn, acc.dict_off, acc.dict_bytes, code, cnt, has_fsum, fwords);
+            let fsum = dict_acc_fwords(acc, code);
+            let r = row_for_code(dn, acc.dict_off, acc.dict_bytes, code, cnt, has_fsum, fsum);
             if !f(&r) {
                 return false;
             }
@@ -241,7 +230,7 @@ pub unsafe fn fold_dict_batch(g: &mut CSiftParGroup, t: usize, dh: &DictBatchHin
             let nw = (dh.n as usize).div_ceil(64);
             let n_rows = dh.n as usize;
             let active = opt_slice(dh.active, nw);
-            let is_avg = (g.sp.avg_sums & 1) != 0;
+            let nan = float_sum_nan_rule((g.sp.avg_sums & 1) != 0);
             let has_knull = !dh.key_isnull.is_null();
             let has_fnull = !dh.f_isnull.is_null();
             let cnt_p = w.dict.slots[si].cnt;
@@ -301,8 +290,8 @@ pub unsafe fn fold_dict_batch(g: &mut CSiftParGroup, t: usize, dh: &DictBatchHin
                     for r in start_r..n_rows {
                         let idx = (dcodes[r] as usize).min(dn);
                         cnt_s[idx] += 1;
-                        let src = fsum_words_of(fvals[r], 1);
-                        fsum_combine_words(&mut fexact_s[idx], &src, is_avg);
+                        let src = Acc::of_f64_sum(fvals[r], 1);
+                        fexact_s[idx].fsum_merge(&src, nan);
                     }
                     return true;
                 }
@@ -335,8 +324,8 @@ pub unsafe fn fold_dict_batch(g: &mut CSiftParGroup, t: usize, dh: &DictBatchHin
                             return spill_dict_batch_from(g, t, dh, wi, r, err);
                         }
                     }
-                    let src = fsum_words_of(v, 1);
-                    fsum_combine_words(&mut *w.dict.slots[si].fexact.add(idx), &src, is_avg);
+                    let src = Acc::of_f64_sum(v, 1);
+                    (*w.dict.slots[si].fexact.add(idx)).fsum_merge(&src, nan);
                 }
             }
             return true;
@@ -378,12 +367,12 @@ unsafe fn spill_dict_batch_from(
                 }
                 let code =
                     if has_knull && *dh.key_isnull.add(r) != 0 { dn } else { ((*dh.dcode.add(r)) as usize).min(dn) };
-                let fwords = if !dh.has_fsum || (has_fnull && *dh.f_isnull.add(r) != 0) {
-                    [0; 4]
+                let fsum = if !dh.has_fsum || (has_fnull && *dh.f_isnull.add(r) != 0) {
+                    Acc::default()
                 } else {
-                    fsum_words_of(*dh.fvals.add(r), 1)
+                    Acc::of_f64_sum(*dh.fvals.add(r), 1)
                 };
-                let row = row_for_code(dn, dh.dict_off, dh.dict_bytes, code, 1, dh.has_fsum, fwords);
+                let row = row_for_code(dn, dh.dict_off, dh.dict_bytes, code, 1, dh.has_fsum, fsum);
                 if !pgk_put(&w.local, &g.sp, ptr::from_mut(&mut w.raw).cast(), false, &row) {
                     return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
                 }
@@ -489,7 +478,7 @@ pub unsafe fn finish_dict_fast(g: &CSiftParGroup) {
             return;
         };
         let (dicts, nu) = collect_unique_dicts(g);
-        let is_avg = (g.sp.avg_sums & 1) != 0;
+        let nan = float_sum_nan_rule((g.sp.avg_sums & 1) != 0);
         let mut row: CSiftParGroupRow = FromZeros::new_zeroed();
         for u in &dicts[..nu] {
             let mut accs: [*const DictAcc; 256] = [ptr::null(); 256];
@@ -507,8 +496,8 @@ pub unsafe fn finish_dict_fast(g: &CSiftParGroup) {
                 if count == 0 {
                     continue;
                 }
-                let fwords = if !u.has_fsum {
-                    [0; 4]
+                let fsum = if !u.has_fsum {
+                    Acc::default()
                 } else if !any_exact {
                     let (mut fcnt, mut fsum, mut ok) = (0u64, 0.0f64, true);
                     for &ap in &accs[..nact_w] {
@@ -525,29 +514,29 @@ pub unsafe fn finish_dict_fast(g: &CSiftParGroup) {
                         }
                     }
                     if ok {
-                        fsum_words_of(fsum, fcnt)
+                        Acc::of_f64_sum(fsum, fcnt as i64)
                     } else {
-                        let mut acc = [0u64; 4];
+                        let mut acc = Acc::default();
                         for &ap in &accs[..nact_w] {
                             let wc = *(*ap).fcnt.add(code);
                             if wc != 0 {
-                                let wsrc = fsum_words_of(*(*ap).fsum.add(code), wc);
-                                fsum_combine_words(&mut acc, &wsrc, is_avg);
+                                let wsrc = Acc::of_f64_sum(*(*ap).fsum.add(code), wc as i64);
+                                acc.fsum_merge(&wsrc, nan);
                             }
                         }
                         acc
                     }
                 } else {
-                    let mut acc = [0u64; 4];
+                    let mut acc = Acc::default();
                     for &ap in &accs[..nact_w] {
                         let da = &*ap;
                         let wsrc = if !da.fexact.is_null() {
                             *da.fexact.add(code)
                         } else {
-                            fsum_words_of(*da.fsum.add(code), *da.fcnt.add(code))
+                            Acc::of_f64_sum(*da.fsum.add(code), *da.fcnt.add(code) as i64)
                         };
-                        if wsrc[0] != 0 {
-                            fsum_combine_words(&mut acc, &wsrc, is_avg);
+                        if wsrc.n != 0 {
+                            acc.fsum_merge(&wsrc, nan);
                         }
                     }
                     acc
@@ -560,10 +549,7 @@ pub unsafe fn finish_dict_fast(g: &CSiftParGroup) {
                     row.str_vals[0] = CSiftStrRef { p: u.dict_bytes.add(s0 as usize), len: s1 - s0 };
                 }
                 if u.has_fsum {
-                    row.sum[0] = fwords[0];
-                    row.sum[1] = fwords[1];
-                    row.sum[2] = fwords[2];
-                    row.sum[3] = fwords[3];
+                    row.sum[..4].copy_from_slice(&fsum.words());
                 }
                 emit(g.hooks.arg, 0, &row);
             }

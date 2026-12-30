@@ -45,8 +45,7 @@ pub unsafe fn call_group_acc_fn(
         Ok(())
     }
 }
-type GroupAccFn =
-    unsafe extern "C" fn(*const sift_abi::handles::SiftAggGroup, u32, *const crate::abi::agg::CAggAcc) -> bool;
+type GroupAccFn = unsafe extern "C" fn(*const sift_abi::handles::SiftAggGroup, u32, *const sift_abi::acc::Acc) -> bool;
 #[inline]
 pub unsafe fn resolve_genkeys_if_any(
     gkeys: *mut c_void,

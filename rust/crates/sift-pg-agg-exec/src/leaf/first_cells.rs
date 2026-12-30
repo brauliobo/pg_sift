@@ -1,9 +1,9 @@
-use crate::abi::agg::CAggAcc;
 use crate::abi::spec::CSiftAggCall;
 use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel};
 use crate::first::exec::CSiftAggFirstKeys;
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::host::{sift_rs_group_fold_row, sift_rs_group_merge_acc};
+use sift_abi::acc::Acc;
 
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::group_ops::sift_rs_group_spill_if_over;
@@ -319,15 +319,15 @@ pub unsafe fn sift_r3_cells_grouped_slots(
 pub unsafe fn sift_r3_cells_merge_acc(
     g: *mut CSiftAggGroup,
     a: *const CSiftAggCall,
-    dst: *mut CAggAcc,
-    src: *const CAggAcc,
+    dst: *mut Acc,
+    src: *const Acc,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { crate::guard::call_host(|err| sift_rs_group_merge_acc(g, a, dst, src, err)) }
 }
 pub unsafe fn sift_r3_cells_fold_row(
     g: *mut CSiftAggGroup,
     a: *const CSiftAggCall,
-    acc: *mut CAggAcc,
+    acc: *mut Acc,
     v: *const CSiftVec,
     r: u16,
 ) -> Result<(), sift_host::SiftError> {

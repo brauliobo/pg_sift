@@ -6,6 +6,7 @@
 
 extern crate alloc;
 
+pub mod acc;
 pub mod agg;
 pub mod align;
 pub mod bits;

@@ -1,12 +1,13 @@
 use crate::abi::vec::SVEC_F64;
 use crate::c::sift_host_free;
-use crate::common::{alloc_pg_bytes, f8_takes, realloc_pg_bytes};
+use crate::common::{alloc_pg_bytes, realloc_pg_bytes};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::views::VecView;
 use core::cmp::Ordering;
 use core::ffi::c_void;
 use core::mem::{align_of, size_of};
 use core::ptr;
+use sift_abi::float::f8_takes;
 use sift_abi::{SiftErrBuf, SiftStatus};
 const SIFT_STREAM_NO_LIMIT: u64 = u64::MAX;
 pub use sift_abi::ffi::CSiftI128;

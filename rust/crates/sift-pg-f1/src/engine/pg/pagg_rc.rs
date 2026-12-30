@@ -11,7 +11,6 @@ use crate::engine::pagg_sql::{PaggSqlCbs, sift_rs_col_unit_pagg_sql};
 use crate::engine::pg::cal_key::SiftSrcFoldArgsC;
 use crate::engine::pg::preagg_pred::{count_only_reader_impl, heap_att_leaf_impl};
 use crate::engine::preagg_eval::sift_rs_eng_range_narrow_int;
-use crate::engine::preagg_orch::AggAccC;
 use crate::engine::{
     BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL, SCL_SCALAR, SCV_CODE, SCV_I32, SCV_I64,
 };
@@ -23,6 +22,7 @@ use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::ktab::sift_ktab_spec;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::col::{
     SIFT_COLS_F4, SIFT_COLS_INT, SIFT_COLT_BOOL, SIFT_COLT_DATE, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT2,
     SIFT_COLT_INT4, SIFT_COLT_NUMERIC,
@@ -253,7 +253,7 @@ pub(crate) unsafe fn rc_offer_impl(
         let read = rrc.p5;
         c.segs.push(SegCount { seg: seg.cast(), counted, read: read.cast() });
         if counted {
-            let mut acc = AggAccC::default();
+            let mut acc = Acc::default();
             acc.n = rows as i64;
             let _rm = unsafe {
                 pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: c.group, p2: ptr::from_ref(&acc).cast_mut(), u32s_0: 1).try_run()?

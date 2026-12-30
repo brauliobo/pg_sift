@@ -1,6 +1,6 @@
 10	block	dml_tuple_update_try
 12	block	make_gq_shift
-8	block	xid_fxid_at
+9	block	xid_fxid_at
 1	const	ACCESS_EXCL_LOCK
 1	const	ARR_OID_INT4
 1	const	ARR_OID_INT8
@@ -52,7 +52,6 @@
 1	const	sift_test_col_gorder_ends
 1	const	sift_test_col_gorder_noskip
 8	fn	alloc_cx
-8	fn	alloc_cx
 9	fn	alloc_zero_holder
 5	fn	anchor_flags_of
 5	fn	append_inpl_fast
@@ -77,10 +76,7 @@
 2	fn	def_has_kinds
 6	fn	def_is_image
 7	fn	def_is_present
-3	fn	def_shape
 6	fn	def_shape
-10	fn	default
-11	fn	default
 18	fn	default
 8	fn	delete_item_meta
 6	fn	dlist_delete
@@ -97,9 +93,6 @@
 9	fn	fi_coarse_conflicts
 7	fn	fmix64
 2	fn	fmt
-3	fn	from
-14	fn	from
-14	fn	from
 14	fn	from
 3	fn	grp_sbits
 4	fn	host_alloc
@@ -202,7 +195,6 @@
 11	fn	width_log2
 11	fn	width_of
 1	sql	vacuum batch not initialized
-1	sql	vacuum batch not initialized
 7	struct	CChainStamp
 6	struct	CDHashLocal
 5	struct	CExtVec
@@ -216,7 +208,7 @@
 7	struct	CScanPartRef
 5	struct	CScanRoot
 7	struct	CScanWindow
-22	struct	CShmIndexMeta
+21	struct	CShmIndexMeta
 16	struct	CSiftColDeltaBatch
 10	struct	CSiftColDeltaCells
 8	struct	CSiftColDeltaChain
@@ -281,8 +273,6 @@
 1	text	This server has BLCKSZ %.
 1	text	Use a PostgreSQL build with the default 8 kB block size.
 1	text	\"%\" is not a column of the index
-1	text	\"%\" is not a column of the index
-1	text	\"%\" is not a per-table option of a sift_table
 1	text	\"%\" is not a per-table option of a sift_table
 1	text	\"%\" is not a sift_table
 1	text	a column delta page has fewer records than its summary says
@@ -290,38 +280,24 @@
 1	text	a name is expected here
 1	text	a wide value of table \"%\" fails its checksum
 1	text	an item is 'column: bloom' or 'column: trigram'
-1	text	an item is 'column: bloom' or 'column: trigram'
-1	text	an item is 'column: bloom' or 'column: trigram'
-1	text	an item is 'column: bloom' or 'column: trigram'
-1	text	invalid % option \"%\": %
-1	text	invalid % option \"%\": %
-1	text	invalid % option \"%\": %
 1	text	invalid % option \"%\": %
 1	text	invalid UTF-8 in scope option
 1	text	invalid list of column names
-1	text	invalid list of column names:
 1	text	invalid list of column names:
 1	text	invalid list of column names: \"%\" follows a quoted name
 1	text	invalid list of column names: the quote that opens at \"%\"
 1	text	invalid value for key_order: \"%\
 1	text	not an integer, date or timestamp column
 1	text	not fired by the event trigger manage
-1	text	not fired by the event trigger manage
-1	text	not fired by the event trigger manage
 1	text	onnect: \"%\" is not a column of this index
 1	text	option \"%\" of sift_table \"%\" is an option of Format 1 th
 1	text	ould not obtain lock on row in relation \"%\
 1	text	ould not serialize access due to concurrent update
 1	text	scan window not initialized
-1	text	scan window not initialized
 1	text	scope of table \"%\" names the column \"%\", which it does n
-1	text	short record of % bytes
 1	text	short record of % bytes
 1	text	sift cache f2 chain log
 1	text	sift column delta append record of % bytes
-1	text	sift: a row of a row pack is damaged
-1	text	sift: a row of a row pack is damaged
-1	text	sift: a row of a row pack is damaged
 1	text	sift: a row of a row pack is damaged
 1	text	sift: a row pack block does not match its entry
 1	text	sift: a row pack is shorter than its heade

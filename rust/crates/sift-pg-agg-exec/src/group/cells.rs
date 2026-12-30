@@ -6,23 +6,23 @@
 
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
+use sift_abi::acc::{Acc, AccOp};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::group::{
-    Acc, AccOp, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, acc_combine, agg_nan_op_index, classify_acc_op,
-    fsum_combine, is_ext_call, is_gen_kind,
+    SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, agg_nan_op_index, classify_acc_op, is_ext_call, is_gen_kind,
 };
 use sift_vec::VEC_LEN;
 
-use crate::abi::agg::CAggAcc;
 use crate::abi::inline::agg_exact_float;
 use crate::abi::vec::{CSiftBatchSel, CSiftSaltedHT};
 use crate::common::{
     agg_kind_distinct, alloc_pg_bytes, batch_sel_all as all_rows, ht_bytes, opt_slice, set_err,
     vec_is_nan as acc_nan_row,
 };
-use crate::host::nan_mask;
+use crate::host::nan_rule;
 use crate::shared::exec_abi_vec::CSiftVec;
+use sift_abi::float::NanRule;
 
 use crate::common::aggk;
 use crate::group::abi::{CAggSet, CSiftAggGroup, call_fusable, group_dist_tiers};
@@ -121,7 +121,7 @@ pub(super) unsafe fn dist_nan(
         for k in 0..(n as usize) {
             let r = g_ref.sel[k];
             if acc_nan_row(vref, usize::from(r)) && group_row_takes_c(g, a, r) {
-                let acc = sift_ht_ext_ptr(ht, g_ref.slots[k]).add(agg_off).cast::<CAggAcc>();
+                let acc = sift_ht_ext_ptr(ht, g_ref.slots[k]).add(agg_off).cast::<Acc>();
                 sift_r3_cells_fold_row(g, a, acc, v, r)?;
             }
         }
@@ -129,10 +129,8 @@ pub(super) unsafe fn dist_nan(
     Ok(())
 }
 
-const _: () = assert!(size_of::<Acc>() == size_of::<CAggAcc>());
-
 enum ExtLoc {
-    Plain(*mut CAggAcc),
+    Plain(*mut Acc),
     Inline,
     Flat { slab: *mut u8, stride: usize },
     TwoLevel(*const crate::abi::vec::CSiftTwoLevelHT),
@@ -194,17 +192,17 @@ impl ExtLoc {
 unsafe fn merge_rows_op(
     g: *mut CSiftAggGroup,
     a: *const crate::abi::spec::CSiftAggCall,
-    plain_dst: *mut CAggAcc,
+    plain_dst: *mut Acc,
     ext_ptrs: &[*mut u8],
     sel: &[u16],
     take: *const u64,
     has_filter: bool,
     is_dense: bool,
-    acc_j: *const CAggAcc,
+    acc_j: *const Acc,
     naggs: usize,
     agg_off: usize,
     op: AccOp,
-    nmask: u8,
+    nan: NanRule,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         for k in 0..sel.len() {
@@ -212,9 +210,9 @@ unsafe fn merge_rows_op(
             if has_filter && ((*take.add(r >> 6) >> (r & 63)) & 1) == 0 {
                 continue;
             }
-            let dst = if !plain_dst.is_null() { plain_dst } else { ext_ptrs[k].add(agg_off).cast::<CAggAcc>() };
+            let dst = if !plain_dst.is_null() { plain_dst } else { ext_ptrs[k].add(agg_off).cast::<Acc>() };
             let src = acc_j.add(r * naggs);
-            if acc_combine(op, nmask, &mut *dst.cast::<Acc>(), &*src.cast::<Acc>()).is_err() {
+            if (*dst).merge(op, nan, &*src).is_err() {
                 sift_r3_cells_merge_acc(g, a, dst, src)?;
             }
         }
@@ -223,21 +221,19 @@ unsafe fn merge_rows_op(
 }
 
 #[inline(always)]
-fn merge_sum_int_acc(dst: &mut CAggAcc, src: &CAggAcc) {
-    let lhs = (((dst.v1 as u64 as u128) << 64) | u128::from(dst.v0)) as i128;
-    let rhs = (((src.v1 as u64 as u128) << 64) | u128::from(src.v0)) as i128;
-    let sum = lhs.wrapping_add(rhs) as u128;
-    dst.v0 = sum as u64;
-    dst.v1 = (sum >> 64) as u64 as i64;
-    dst.n += src.n;
-    dst.aux += src.aux;
+fn merge_sum(dst: &mut Acc, int: bool, nan: NanRule, src: &Acc) {
+    if int {
+        dst.merge_int(src);
+    } else {
+        dst.fsum_merge(src, nan);
+    }
 }
 
 unsafe fn cells_merge_chunk(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     bs: *const CSiftBatchSel,
-    acc: *const CAggAcc,
+    acc: *const Acc,
     filters: bool,
     agg_mode: *const u8,
     count: u16,
@@ -311,15 +307,15 @@ unsafe fn cells_merge_chunk(
                 SAGG_COUNT | SAGG_COUNT_STAR => {
                     if let Some(pd) = plain_dst.as_mut() {
                         let (mut dn, mut daux) = (pd.n, pd.aux);
-                        for_each_row!(has_filter, take, acc_j, |_k: usize, src: &CAggAcc| {
+                        for_each_row!(has_filter, take, acc_j, |_k: usize, src: &Acc| {
                             dn += src.n;
                             daux += src.aux;
                         });
                         pd.n = dn;
                         pd.aux = daux;
                     } else {
-                        for_each_row!(has_filter, take, acc_j, |k: usize, src: &CAggAcc| {
-                            let dst = &mut *ext_ptrs[k].add(agg_off).cast::<CAggAcc>();
+                        for_each_row!(has_filter, take, acc_j, |k: usize, src: &Acc| {
+                            let dst = &mut *ext_ptrs[k].add(agg_off).cast::<Acc>();
                             dst.n += src.n;
                             dst.aux += src.aux;
                         });
@@ -328,15 +324,15 @@ unsafe fn cells_merge_chunk(
                 SAGG_COUNT_DISTINCT => {
                     if let Some(pd) = plain_dst.as_mut() {
                         let (mut dv0, mut daux) = (pd.v0, pd.aux);
-                        for_each_row!(has_filter, take, acc_j, |_k: usize, src: &CAggAcc| {
+                        for_each_row!(has_filter, take, acc_j, |_k: usize, src: &Acc| {
                             dv0 = dv0.wrapping_add(src.v0);
                             daux |= src.aux;
                         });
                         pd.v0 = dv0;
                         pd.aux = daux;
                     } else {
-                        for_each_row!(has_filter, take, acc_j, |k: usize, src: &CAggAcc| {
-                            let dst = &mut *ext_ptrs[k].add(agg_off).cast::<CAggAcc>();
+                        for_each_row!(has_filter, take, acc_j, |k: usize, src: &Acc| {
+                            let dst = &mut *ext_ptrs[k].add(agg_off).cast::<Acc>();
                             dst.v0 = dst.v0.wrapping_add(src.v0);
                             dst.aux |= src.aux;
                         });
@@ -348,44 +344,30 @@ unsafe fn cells_merge_chunk(
                         if has_filter && ((*take.add(r >> 6) >> (r & 63)) & 1) == 0 {
                             continue;
                         }
-                        let dst =
-                            if !plain_dst.is_null() { plain_dst } else { ext_ptrs[k].add(agg_off).cast::<CAggAcc>() };
+                        let dst = if !plain_dst.is_null() { plain_dst } else { ext_ptrs[k].add(agg_off).cast::<Acc>() };
                         sift_r3_cells_merge_acc(g, a, dst, acc_j.add(r * naggs))?;
                     }
                 }
                 kind => {
                     let op = classify_acc_op(kind, call.arg.typid, call.arg.derive, agg_exact_float());
-                    let nmask = nan_mask(agg_nan_op_index(kind, call.arg.typid));
+                    let nan = nan_rule(agg_nan_op_index(kind, call.arg.typid));
                     match op {
-                        AccOp::SumInt => {
-                            if let Some(pd) = plain_dst.as_mut() {
-                                for_each_row!(has_filter, take, acc_j, |_k: usize, src: &CAggAcc| merge_sum_int_acc(
-                                    pd, src
+                        AccOp::SumInt | AccOp::SumF64 => {
+                            let int = op == AccOp::SumInt;
+                            if let Some(dst) = plain_dst.as_mut() {
+                                for_each_row!(has_filter, take, acc_j, |_k: usize, src: &Acc| merge_sum(
+                                    dst, int, nan, src
                                 ));
                             } else {
-                                for_each_row!(has_filter, take, acc_j, |k: usize, src: &CAggAcc| {
-                                    let dst = &mut *ext_ptrs[k].add(agg_off).cast::<CAggAcc>();
-                                    merge_sum_int_acc(dst, src);
-                                });
-                            }
-                        }
-                        AccOp::SumF64 => {
-                            if !plain_dst.is_null() {
-                                let dst = &mut *plain_dst.cast::<Acc>();
-                                for_each_row!(has_filter, take, acc_j, |_k: usize, src: &CAggAcc| {
-                                    fsum_combine(dst, &*ptr::from_ref(src).cast::<Acc>(), nmask);
-                                });
-                            } else {
-                                for_each_row!(has_filter, take, acc_j, |k: usize, src: &CAggAcc| {
-                                    let dst = &mut *ext_ptrs[k].add(agg_off).cast::<Acc>();
-                                    fsum_combine(dst, &*ptr::from_ref(src).cast::<Acc>(), nmask);
+                                for_each_row!(has_filter, take, acc_j, |k: usize, src: &Acc| {
+                                    merge_sum(&mut *ext_ptrs[k].add(agg_off).cast::<Acc>(), int, nan, src);
                                 });
                             }
                         }
                         AccOp::None => {}
                         other => merge_rows_op(
                             g, a, plain_dst, ext_ptrs, sel, take, has_filter, is_dense, acc_j, naggs, agg_off, other,
-                            nmask,
+                            nan,
                         )?,
                     }
                 }
@@ -398,7 +380,7 @@ unsafe fn cells_merge_chunk(
 enum ChunkKind<'a> {
     Merge {
         bs: *const CSiftBatchSel,
-        acc: *const CAggAcc,
+        acc: *const Acc,
         filters: bool,
         agg_mode: *const u8,
         dist_aggs: &'a [i32],
@@ -470,7 +452,7 @@ struct CellsUpdateInnerArgs<'a> {
     bs: *const CSiftBatchSel,
     keyvec: *const *mut CSiftVec,
     argvec: *const *mut CSiftVec,
-    acc: *const CAggAcc,
+    acc: *const Acc,
     eval_fclause_mask: u64,
     agg_mode: *const u8,
     dist_aggs: &'a [i32],
@@ -576,7 +558,7 @@ pub unsafe fn sift_rs_cells_update(
     use_all_rows: bool,
     keyvec: *const *mut CSiftVec,
     argvec: *const *mut CSiftVec,
-    acc: *const CAggAcc,
+    acc: *const Acc,
     eval_fclause_mask: u64,
     agg_mode: *const u8,
     err: *mut SiftErrBuf,
@@ -610,7 +592,7 @@ pub struct SiftRsCellsUpdateWithDistArgs {
     pub g: *mut CSiftAggGroup,
     pub bs_in: *const CSiftBatchSel,
     pub keyvec: *const *mut CSiftVec,
-    pub acc: *const CAggAcc,
+    pub acc: *const Acc,
     pub dist_aggs_ptr: *const i32,
     pub ndist_aggs: i32,
     pub dist_argvec: *const *mut CSiftVec,

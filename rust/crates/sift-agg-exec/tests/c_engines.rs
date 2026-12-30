@@ -12,10 +12,10 @@ use sift_abi::pg::FLOAT8OID;
 use sift_abi::pg::INT4OID;
 use sift_abi::pg::INT8OID;
 use sift_agg_exec::par::threads_pack::{
-    UnpackedAcc, decode_dist_keys, fsum_of_double, grp_agg_words, is_par_plain_col, pack_dist_i64_active,
-    pack_fsum_active, pack_minmax_active, pack_nonnull_flags, pack_rows_i64_key, pack_rows_tids, pack_wide_sum_hi,
-    par_add_leaf_slot, par_distinct_why_code, prep_ts_bin_slice, unpack_dist_accs, unpack_grp_accs, unpack_grp_keys,
-    unpack_pin_fold_accs, unpack_pin_word_keys,
+    UnpackedAcc, decode_dist_keys, grp_agg_words, is_par_plain_col, pack_dist_i64_active, pack_fsum_active,
+    pack_minmax_active, pack_nonnull_flags, pack_rows_i64_key, pack_rows_tids, pack_wide_sum_hi, par_add_leaf_slot,
+    par_distinct_why_code, prep_ts_bin_slice, unpack_dist_accs, unpack_grp_accs, unpack_grp_keys, unpack_pin_fold_accs,
+    unpack_pin_word_keys,
 };
 use sift_agg_exec::win::regroup::{
     CELL_NULL, CELL_VALUE, RegroupOrdKey, VEC_F64, VEC_I64, VEC_STRVIEW, WinRegroup, regroup_fits, regroup_type_ok,
@@ -132,10 +132,6 @@ fn win_spill_codec_roundtrip_and_peer_changes() {
 
 #[test]
 fn par_threads_pack_fsum_and_emit() {
-    let (n, v0, v1, aux) = fsum_of_double(12.5, 1);
-    assert_eq!(n & 0xffff_ffff_ffff, 1);
-    assert!(v0 != 0 || v1 != 0 || aux != 0);
-
     assert_eq!(grp_agg_words(SAGG_COUNT_STAR, 0, false, 0, false, false), 0);
     assert_eq!(grp_agg_words(SAGG_COUNT, INT4OID, false, 0, false, false), 1);
     assert_eq!(grp_agg_words(SAGG_SUM, INT8OID, false, 0, false, false), 3);

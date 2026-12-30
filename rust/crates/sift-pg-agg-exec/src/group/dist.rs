@@ -1,4 +1,4 @@
-use crate::abi::agg::{CAggAcc, CSiftKeyDict};
+use crate::abi::agg::CSiftKeyDict;
 use crate::abi::spec::CSiftAggCall;
 use crate::abi::svec_typed::SvecPtr;
 use crate::common::{agg_class_of_oid, agg_col_class, agg_kind_distinct, vec_int_at, vec_is_valid};
@@ -15,6 +15,7 @@ pub use GroupDictSrc as CSiftDictSrc;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::VEC_LEN;
@@ -171,7 +172,7 @@ pub(crate) unsafe fn group_dist_emit_mask(
         while mask != 0 {
             let arm = mask.trailing_zeros() as usize;
             let agg_j = fg_ref.aggs[arm] as usize;
-            let acc = state.add(*off.add(agg_j) as usize).cast::<CAggAcc>();
+            let acc = state.add(*off.add(agg_j) as usize).cast::<Acc>();
             (*acc).v0 += 1;
             mask &= mask - 1;
         }

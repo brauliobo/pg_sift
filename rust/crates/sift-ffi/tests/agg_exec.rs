@@ -2,12 +2,11 @@ mod common;
 
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::acc::Acc;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostBufFile, HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
-use sift_pg_agg_plan::plan::expr::acc_wide::{
-    SiftAggAcc, sift_rs_acc_wide_add, sift_rs_acc_wide_combine, sift_rs_acc_wide_overflow_err,
-};
+use sift_pg_agg_plan::plan::expr::acc_wide::sift_rs_acc_wide_overflow_err;
 use sift_pg_agg_plan::plan::expr::calendar::{
     SiftRsVcalDateTruncArgs, SiftRsVcalExtractArgs, sift_rs_vcal_date_to_ts, sift_rs_vcal_date_trunc,
     sift_rs_vcal_extract, vcal_extract_scale,
@@ -199,18 +198,10 @@ pub unsafe extern "C" fn sift_host_buffile_close(f: *mut HostBufFile) {
 // ============================================================================
 
 #[test]
-fn test_acc_wide_and_overflow_ffi() {
-    let mut a = SiftAggAcc::default();
-    let mut b = SiftAggAcc::default();
+fn test_acc_wide_overflow_err_ffi() {
     let mut eb = SiftErrBuf::default();
-    // SAFETY: all pointers reference valid stack/owned buffers for this test call.
-    unsafe {
-        assert_eq!(sift_rs_acc_wide_add(&mut a, 100, 0, 0, &mut eb), SiftStatus::Ok);
-        assert_eq!(sift_rs_acc_wide_add(&mut b, 250, 0, 0, &mut eb), SiftStatus::Ok);
-        assert_eq!(sift_rs_acc_wide_combine(&mut a, &b, &mut eb), SiftStatus::Ok);
-        assert_eq!(a.v0, 350);
-        assert_eq!(sift_rs_acc_wide_overflow_err(&mut eb), SiftStatus::ErrRange);
-    }
+    // SAFETY: the error buffer lives on the stack of this test.
+    assert_eq!(unsafe { sift_rs_acc_wide_overflow_err(&mut eb) }, SiftStatus::ErrRange);
     assert!(eb.msg_str().contains("out of the range"));
     assert!(eb.hint_str().contains("sift.enable_agg"));
 }
@@ -398,7 +389,7 @@ fn test_distinct_u64_du64g_tiered_and_rawkey_ffi() {
 
         // Tiered distinct (Inline -> Slab -> Bitset -> Drain -> Finalize)
         let ts = sift_rs_tiered_create(1024 * 1024);
-        let mut acc = SiftAggAcc {
+        let mut acc = Acc {
             n: (1 | (3 << 4)), // SIFT_TIER_INLINE, cnt=3
             v0: 100,
             v1: 101,

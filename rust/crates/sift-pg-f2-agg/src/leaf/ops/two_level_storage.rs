@@ -1,11 +1,11 @@
 use crate::preagg::cells::CSiftPreaggDistRef;
 use crate::preagg::elem_month::CSiftF2GranOffer;
-use crate::source::totals::CAggAcc;
 use crate::two::core::abi::{
     CMemoryContextCallback, CSiftPartDict, CSiftPreaggCubeStats, CSiftPreaggStored, CTwoPreaggCtx,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::{HostMemCtx, HostRel, PgList};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggCall, CSiftAggScanStats, CSiftAggSpec};
@@ -158,7 +158,7 @@ pub(crate) fn sift_f2pg_two_type_info(
     *typbyval_out = ti.flag0;
     Ok(())
 }
-pub(crate) unsafe fn sift_f2pg_two_acc_combine(op: u8, nan: u8, d: *mut CAggAcc, s: *const CAggAcc) {
+pub(crate) unsafe fn sift_f2pg_two_acc_combine(op: u8, nan: u8, d: *mut Acc, s: *const Acc) {
     unsafe {
         sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::sift_agg_acc_combine(
             u32::from(op),

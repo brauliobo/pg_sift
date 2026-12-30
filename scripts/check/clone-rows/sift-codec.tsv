@@ -9,7 +9,6 @@
 13	fn	alp_f4
 13	fn	alp_f8
 8	fn	alp_keys_f4
-3	fn	auto
 6	fn	bucket_idx_of
 9	fn	colz_decompress
 6	fn	decode
@@ -23,10 +22,8 @@
 17	fn	filter_forbit_ranges
 7	fn	filter_live
 8	fn	filter_scratch
-5	fn	from_u8
 8	fn	from_u8
 23	fn	index_table
-3	fn	le_i64
 6	fn	load_le_bytes
 20	fn	longest_code
 60	fn	nd_filter
@@ -48,17 +45,9 @@
 1	text	ange of rows out of bounds
 1	text	delta node with fewer than two values
 1	text	dictionary code out of range
-1	text	dictionary code out of range
-1	text	dictionary code out of range
-1	text	dictionary code out of range
-1	text	dictionary code out of range
-1	text	dictionary code out of range
-1	text	dictionary code out of range
-1	text	dictionary code out of range
 1	text	dictionary is not sorted
 1	text	forbit length overflow
 1	text	forbyte length overflow
-1	text	it vector length does not match
 1	text	it vector length does not match
 1	text	ow % is out of bounds for ALP-RD chunk of % values
 1	text	split-bits chunk holds code % of table size %

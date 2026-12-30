@@ -14,6 +14,51 @@ pub fn f8_cmp(a: f64, b: f64) -> i32 {
     f8_order(a, b) as i32
 }
 
+/// Whether `x` takes the place of `current` as the minimum or maximum; of equal values the later one does.
+#[inline]
+pub fn f8_takes(x: f64, current: f64, is_min: bool) -> bool {
+    let order = f8_order(x, current);
+    if is_min { order.is_le() } else { order.is_ge() }
+}
+
+const QUIET_BIT: u64 = 1 << 51;
+
+/// Makes a NaN quiet; sign and payload stay.
+#[inline]
+pub const fn f8_quiet(nan: f64) -> f64 {
+    f64::from_bits(nan.to_bits() | QUIET_BIT)
+}
+
+#[inline]
+pub const fn f8_is_signaling(x: f64) -> bool {
+    x.is_nan() && x.to_bits() & QUIET_BIT == 0
+}
+
+/// Which NaN the server keeps when it adds two: bit `2 * previous is signaling + next is signaling` is set for the
+/// next one.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct NanRule(pub u8);
+
+impl NanRule {
+    /// The NaN of a sum of two numbers of which at least one is NaN.
+    #[inline]
+    pub const fn fold(self, previous: f64, next: f64) -> f64 {
+        let case = 2 * f8_is_signaling(previous) as u8 + f8_is_signaling(next) as u8;
+        let keep_previous = previous.is_nan() && (!next.is_nan() || (self.0 >> case) & 1 == 0);
+        f8_quiet(if keep_previous { previous } else { next })
+    }
+
+    /// PostgreSQL's `float8` addition; `None` when finite numbers overflow.
+    #[inline]
+    pub const fn add(self, a: f64, b: f64) -> Option<f64> {
+        if a.is_nan() || b.is_nan() {
+            return Some(self.fold(a, b));
+        }
+        let sum = a + b;
+        if sum.is_infinite() && !a.is_infinite() && !b.is_infinite() { None } else { Some(sum) }
+    }
+}
+
 /// Maps an IEEE 754 `f64` to an order-preserving `i64` in PostgreSQL sort order:
 /// `-Infinity < finite numbers < +Infinity < NaN`, with `-0.0 == +0.0`.
 #[inline]

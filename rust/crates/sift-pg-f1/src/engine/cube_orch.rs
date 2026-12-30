@@ -9,8 +9,8 @@ use crate::engine::preagg_eval::{
     SiftCubeAggMetaC, sift_rs_eng_cube_bind_hist, sift_rs_eng_cube_seg_leaf, sift_rs_eng_cube_unit_verdict,
 };
 use crate::engine::preagg_orch::{
-    AggAccC, CubeAggFlatC, SiftF1PredC, SiftSrcHistC, SiftStrViewC, sift_rs_eng_cube_cal_keep,
-    sift_rs_eng_cube_fold_loop, sift_rs_eng_cube_global_acc, sift_rs_f1_pred_passes,
+    CubeAggFlatC, SiftF1PredC, SiftSrcHistC, SiftStrViewC, sift_rs_eng_cube_cal_keep, sift_rs_eng_cube_fold_loop,
+    sift_rs_eng_cube_global_acc, sift_rs_f1_pred_passes,
 };
 use crate::engine::{SF1V_NONE, SF1V_SOME, SIFT_CAL_DAY};
 use crate::leaf::helpers::create_context;
@@ -19,6 +19,7 @@ use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_abi::acc::Acc;
 use sift_abi::agg::{
     SAGG_AVG, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM, SIFT_VEC_LEN, SIFT_VEC_WORDS,
     SVEC_I64, SVEC_STRVIEW,
@@ -53,7 +54,7 @@ pub struct CubeState {
     nprune: usize,
     pub(super) need: SiftSrcRollupNeedC,
     ucx: *mut HostMemCtx,
-    acc: Vec<AggAccC>,
+    acc: Vec<Acc>,
     kdata: Vec<SiftStrViewC>,
     kvalid: [u64; SIFT_VEC_WORDS],
     kvec: SiftVecC,
@@ -180,9 +181,9 @@ impl CubeState {
         src: *mut u8,
         unit: &SiftSrcUnitC,
         g: &CubeAggFlatC,
-        out: &mut AggAccC,
+        out: &mut Acc,
     ) -> Result<bool, SiftError> {
-        *out = AggAccC::default();
+        *out = Acc::default();
         let kind = g.kind as u32;
         if kind == SAGG_COUNT_STAR {
             out.n = i64::from(unit.nrow);
@@ -263,7 +264,7 @@ impl CubeState {
         }
         for j in 0..self.aggs.len() {
             if self.by_group {
-                let mut acc = AggAccC::default();
+                let mut acc = Acc::default();
                 let kind = self.aggs[j].kind as u32;
                 if kind == SAGG_COUNT_STAR {
                     for r in 0..h.ngroups {
@@ -277,7 +278,7 @@ impl CubeState {
                 self.acc[j] = acc;
             } else {
                 let g = self.aggs[j];
-                let mut acc = AggAccC::default();
+                let mut acc = Acc::default();
                 if !self.global_acc(rd, src, unit, &g, &mut acc)? {
                     return Ok(false);
                 }
@@ -722,7 +723,7 @@ pub(crate) unsafe fn sift_rs_f1_cube_begin(
             nprune: bi.nprune.max(0) as usize,
             need,
             ucx,
-            acc: vec![AggAccC::default(); SIFT_VEC_LEN * naggs.max(1)],
+            acc: vec![Acc::default(); SIFT_VEC_LEN * naggs.max(1)],
             kdata: vec![SiftStrViewC::default(); SIFT_VEC_LEN + 4],
             kvalid: [0; SIFT_VEC_WORDS],
             kvec: zero_vec(),

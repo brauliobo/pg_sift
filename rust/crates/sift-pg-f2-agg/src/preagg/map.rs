@@ -7,10 +7,10 @@ use crate::preagg::core::pred::sift_agg_preagg_cell_passes;
 use crate::preagg::elem::CSiftPreaggGranPrefix;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
 use crate::preagg::scope::CSiftPreaggGroupHdr;
-use crate::source::totals::CAggAcc;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::format::SIFT_PCUBE_LIST;
 use sift_host::SiftError;
 fn map_key_matches(o: &CSiftF2GranOffer, leaf: c_int, parent: c_int) -> bool {
@@ -88,7 +88,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
         let na = naggs as usize;
         let cap = (gr.ncells as usize) + 1;
         let cells = host_alloc_in(ptr::null_mut(), cap * size_of::<c_int>(), 4, false).cast::<c_int>();
-        let acc = host_alloc_in(ptr::null_mut(), cap * na * size_of::<CAggAcc>(), 8, true).cast::<CAggAcc>();
+        let acc = host_alloc_in(ptr::null_mut(), cap * na * size_of::<Acc>(), 8, true).cast::<Acc>();
         if cells.is_null() || acc.is_null() {
             return Ok(false);
         }

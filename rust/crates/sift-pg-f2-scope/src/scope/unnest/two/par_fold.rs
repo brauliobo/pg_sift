@@ -8,10 +8,10 @@ use crate::f2::scope::unnest::two::outer::{
 use crate::shared::CSiftVec;
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::acc::Acc;
 pub(crate) use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::agg::{SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_I64};
 use sift_f2_agg::unnest::parallel_streams::{hash_words_key, two_stream_mix64, words_equal_mask};
-use sift_pg_base::abi::sift_types::CAggAcc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use std::collections::VecDeque;
@@ -54,7 +54,7 @@ pub struct CStreamParPlanInfo {
 }
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct ParCell {
-    pub(crate) acc: [CAggAcc; STREAM_MAX_AGGS],
+    pub(crate) acc: [Acc; STREAM_MAX_AGGS],
     pub(crate) valid: u32,
     pub(crate) row: u16,
 }
@@ -80,7 +80,7 @@ impl ParArmCells {
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct ParContCell {
     pub(crate) key: [i64; SIFT_AGG_MAX_KEYS],
-    pub(crate) acc: [CAggAcc; STREAM_MAX_AGGS],
+    pub(crate) acc: [Acc; STREAM_MAX_AGGS],
     pub(crate) valid: u32,
 }
 #[derive(Debug)]
@@ -348,7 +348,7 @@ fn find_worker_cell<'a>(
     ac: &'a mut ParArmCells,
     row: u16,
     valid: u32,
-) -> Option<&'a mut [CAggAcc; STREAM_MAX_AGGS]> {
+) -> Option<&'a mut [Acc; STREAM_MAX_AGGS]> {
     let id_mask = !(1u32 << (info.base_id as u32));
     let (compare, mask, mut slot) = (valid & id_mask, ac.ht.len() - 1, 0usize);
     if ac.cells.len() < STREAM_HASH_MIN && !ac.ht_dirty {
@@ -383,7 +383,7 @@ fn find_worker_cell<'a>(
         return None;
     }
     let idx = ac.cells.len();
-    ac.cells.push(ParCell { acc: [CAggAcc::default(); STREAM_MAX_AGGS], valid, row });
+    ac.cells.push(ParCell { acc: [Acc::default(); STREAM_MAX_AGGS], valid, row });
     if ac.ht_dirty {
         ac.ht[slot] = (idx + 1) as u32;
     }
@@ -394,7 +394,7 @@ fn find_cont_cell<'a>(
     ac: &'a mut ParContArm,
     key: &[i64; SIFT_AGG_MAX_KEYS],
     valid: u32,
-) -> Option<&'a mut [CAggAcc; STREAM_MAX_AGGS]> {
+) -> Option<&'a mut [Acc; STREAM_MAX_AGGS]> {
     let id_mask = !(1u32 << (info.base_id as u32));
     let (compare, mask, mut slot) = (valid & id_mask, ac.ht.len() - 1, 0usize);
     if ac.cells.len() < STREAM_HASH_MIN && !ac.ht_dirty {
@@ -439,7 +439,7 @@ fn find_cont_cell<'a>(
         kcopy[k] = key[k];
         m &= m - 1;
     }
-    ac.cells.push(ParContCell { key: kcopy, acc: [CAggAcc::default(); STREAM_MAX_AGGS], valid });
+    ac.cells.push(ParContCell { key: kcopy, acc: [Acc::default(); STREAM_MAX_AGGS], valid });
     if ac.ht_dirty {
         ac.ht[slot] = (idx + 1) as u32;
     }
@@ -447,7 +447,7 @@ fn find_cont_cell<'a>(
 }
 fn accumulate_take(
     info: &CStreamParPlanInfo,
-    acc: &mut [CAggAcc; STREAM_MAX_AGGS],
+    acc: &mut [Acc; STREAM_MAX_AGGS],
     take: u32,
     score: &[f64; STREAM_MAX_AGGS],
 ) -> bool {
@@ -467,11 +467,7 @@ fn accumulate_take(
     }
     true
 }
-fn combine_all(
-    info: &CStreamParPlanInfo,
-    dst: &mut [CAggAcc; STREAM_MAX_AGGS],
-    src: &[CAggAcc; STREAM_MAX_AGGS],
-) -> bool {
+fn combine_all(info: &CStreamParPlanInfo, dst: &mut [Acc; STREAM_MAX_AGGS], src: &[Acc; STREAM_MAX_AGGS]) -> bool {
     for j in 0..(info.naggs as usize) {
         let avg = ((info.averages >> j) & 1) != 0;
         if !crate::scope::unnest::two_plan::spine::two_stream_combine_acc(&mut dst[j], &src[j], avg, info.max_rows) {
@@ -482,7 +478,7 @@ fn combine_all(
 }
 fn finalize_cell_acc(
     info: &CStreamParPlanInfo,
-    acc: &[CAggAcc; STREAM_MAX_AGGS],
+    acc: &[Acc; STREAM_MAX_AGGS],
     agg_out: &mut [CStreamParValue; STREAM_MAX_AGGS],
     valid_out: &mut u32,
 ) {

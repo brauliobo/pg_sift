@@ -1,7 +1,6 @@
 17	block	encode_trailer
 11	block	merge_pf_runs
 8	block	merge_sorted_u16_rows
-12	block	open
 1	const	GRANULE_ROW_BITS
 1	const	L1_DAYINDEX_ENTRY_LEN
 1	const	SIFT_EXT_TOP2_DELTA_MAX
@@ -32,17 +31,12 @@
 3	fn	flush_buf
 9	fn	get
 2	fn	is_same
-5	fn	key_entry
-20	fn	maybe_spill_pf
+4	fn	kdir_end_off
 24	fn	maybe_spill_pf
 16	fn	merge_slc_runs
-3	fn	new
 3	fn	pair_by_key
-4	fn	pop_min
 7	fn	put_var128
-7	fn	put_var128
-10	fn	read_dict
-11	fn	read_key
+2	fn	read_dim_dict
 6	fn	scope_day_end
 8	fn	sdict_find_empty_slot
 8	fn	varint_len

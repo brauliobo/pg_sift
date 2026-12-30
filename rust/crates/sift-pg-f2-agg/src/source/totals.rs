@@ -4,6 +4,7 @@ use crate::preagg::elem_month::CSiftF2GranOffer;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use sift_abi::col::{SIFT_COLD_LOSSY, SIFT_COLS_INT, SIFT_COLT_NUMERIC};
 use sift_abi::format::SIFT_ZONE_NONE;
@@ -20,7 +21,6 @@ const SIFT_AGGTOT_NUM64: u8 = 2;
 const SIFT_AGGTOT_F_OVERFLOW: u8 = 1 << 2;
 use crate::consts::SIFT_GVIS_HEAP;
 pub use sift_f2_agg::source_totals_abi_types::{CSiftAggTotalsCol, CSiftGranSum, CTotalsAggInfo};
-pub use sift_pg_base::abi::sift_types::CAggAcc;
 use sift_pg_f2_storage::consts::{SIFT_GVIS_SETTLED, SIFT_PART_DESC_VARIANT_EXC};
 use sift_pg_f2_storage::storage::abi::consts::SIFT_PART_DESC_AGG_TOTALS;
 #[repr(C)]
@@ -49,7 +49,7 @@ pub struct SiftAggTotals {
     at: *mut c_int,
     want_kind: *mut u8,
     want_scale: *mut i32,
-    accs: *mut CAggAcc,
+    accs: *mut Acc,
     pcx: *mut HostMemCtx,
     bound_gen: u64,
     bound: bool,
@@ -59,7 +59,7 @@ pub struct SiftAggTotals {
     nexc: c_int,
 }
 const _: () = {
-    assert!(size_of::<CAggAcc>() == 32);
+    assert!(size_of::<Acc>() == 32);
     assert!(size_of::<CSiftAggTotalsCol>() == 64);
     assert!(size_of::<CSiftGranSum>() == 16);
 };
@@ -151,7 +151,7 @@ pub unsafe fn sift_agg_totals_begin(
             host_alloc_typed::<c_int>(ptr::null_mut(), na, 4, false),
             host_alloc_typed::<u8>(ptr::null_mut(), na, 1, false),
             host_alloc_typed::<i32>(ptr::null_mut(), na, 4, false),
-            host_alloc_typed::<CAggAcc>(ptr::null_mut(), na, 8, false),
+            host_alloc_typed::<Acc>(ptr::null_mut(), na, 8, false),
         );
         let tr = &mut *t;
         tr.spec = spec.cast();
@@ -417,7 +417,7 @@ pub unsafe fn sift_agg_totals_try_granule(
             }
         }
         for (j, &kind) in sift_pg_base::guard::opt_slice(tr.agg_kinds, tr.naggs.max(0) as usize).iter().enumerate() {
-            let mut acc = CAggAcc::default();
+            let mut acc = Acc::default();
             if kind == SAGG_COUNT_STAR {
                 acc.n = i64::from(nrows);
             } else {

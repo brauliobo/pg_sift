@@ -1,4 +1,3 @@
-use crate::abi::agg::CAggAcc;
 use crate::abi::pg_leaves::void_ptr;
 use crate::abi::spec::{CSiftAggCall, SIFT_AGG_MAX_KEYS};
 use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel, CSiftSaltedHT, SVEC_F64};
@@ -28,6 +27,7 @@ use crate::spill::group::{group_slot_keys, group_slot_of};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::pg::INT8OID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -105,13 +105,13 @@ pub(crate) unsafe fn sets_fold_into_rs(
             for (k, &pk) in pos[..to_nk as usize].iter().enumerate() {
                 to_nulls |= ((nulls >> (pk as u32)) & 1) << k;
             }
-            let src_ptr: *const CAggAcc = sift_ht_ext_ptr(ht, s).cast();
+            let src_ptr: *const Acc = sift_ht_ext_ptr(ht, s).cast();
             let srcs = opt_slice(src_ptr, naggs);
             let dst_ptr = if to_nk == 0 {
                 (*to).plain
             } else {
                 let slot = group_slot_of(g, to, &raw mut (*to).ht, key.as_ptr(), str_in.as_ptr().cast(), to_nulls)?;
-                sift_ht_ext_ptr(&raw const (*to).ht, slot).cast::<CAggAcc>()
+                sift_ht_ext_ptr(&raw const (*to).ht, slot).cast::<Acc>()
             };
             let dsts = opt_slice_mut(dst_ptr, naggs);
             for j in 0..naggs {
@@ -290,7 +290,7 @@ unsafe fn fold_two_word_acc(
     r: u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut acc = CAggAcc { n: *st_p as i64, v0: *st_p.add(1), v1: 0, aux: 0 };
+        let mut acc = Acc { n: *st_p as i64, v0: *st_p.add(1), v1: 0, aux: 0 };
         host_result!(sift_rs_group_fold_row(g, a, &raw mut acc, v, ptr::null(), r))?;
         *st_p = acc.n as u64;
         *st_p.add(1) = acc.v0;
@@ -473,7 +473,7 @@ pub unsafe fn sift_rs_group_compact_any(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let naggs = ((*(*g).spec).naggs as usize).max(1);
-        let mut acc = vec![CAggAcc { n: 0, v0: 0, v1: 0, aux: 0 }; naggs];
+        let mut acc = vec![Acc { n: 0, v0: 0, v1: 0, aux: 0 }; naggs];
         let (mut at, mut found) = (0u64, false);
         while !found {
             let slot = sift_rs_compact_next_slot(&*(*set).cmp, &mut at);
@@ -498,7 +498,7 @@ pub unsafe fn sift_rs_group_compact_next(
     set: *mut CAggSet,
     values: *mut u64,
     isnull: *mut bool,
-    acc_out: *mut *const CAggAcc,
+    acc_out: *mut *const Acc,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -512,7 +512,7 @@ pub unsafe fn sift_rs_group_compact_next(
                 }
                 let c = &mut *c;
                 if c.emit_acc.is_null() {
-                    let bytes = ((*(*g).spec).naggs as usize).max(1) * size_of::<CAggAcc>();
+                    let bytes = ((*(*g).spec).naggs as usize).max(1) * size_of::<Acc>();
                     c.emit_acc = crate::common::pg_alloc_bytes((*g).cx, bytes, 8, false)?.cast();
                 }
                 group_compact_key_datums_rs(g, set, slot, values, isnull, AGG_KEYS_ALL)?;

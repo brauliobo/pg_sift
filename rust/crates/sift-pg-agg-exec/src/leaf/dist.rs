@@ -1,4 +1,4 @@
-use crate::abi::agg::{CAggAcc, CSiftDistinctStats};
+use crate::abi::agg::CSiftDistinctStats;
 use crate::abi::spec::CSiftAggCall;
 use crate::common::agg_class_of_oid;
 use crate::consts::SAGG_C_F64;
@@ -20,6 +20,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_abi::acc::Acc;
 #[derive(Debug)]
 pub struct DistinctWrap {
     cx: *mut HostMemCtx,
@@ -300,7 +301,7 @@ pub(crate) unsafe fn dist_finish_d(d: *mut DistinctWrap) -> Result<(), sift_host
                 dist_group_state(set, pfx.as_ptr(), pfx.len() as u32, &mut state)?;
                 if slot < (*g).ndist as u32 {
                     let agg_i = *(*g).dagg.add(slot as usize) as usize;
-                    let acc = state.add(*(*g).off.add(agg_i) as usize).cast::<CAggAcc>();
+                    let acc = state.add(*(*g).off.add(agg_i) as usize).cast::<Acc>();
                     (*acc).v0 = (*acc).v0.wrapping_add(cnt);
                 }
                 crate::spill::group_ops::native_group_spill_if_over(g)
@@ -331,7 +332,7 @@ unsafe fn try_value_visit_one(
             let mut state = ptr::null_mut();
             let st = dist_group_state(set, k.add(size_of::<u32>()), plen, &mut state);
             st?;
-            (state.add(*(*g).off.add(agg_idx) as usize).cast::<CAggAcc>(), k.add(size_of::<u32>() + plen as usize))
+            (state.add(*(*g).off.add(agg_idx) as usize).cast::<Acc>(), k.add(size_of::<u32>() + plen as usize))
         };
         let mut x = 0i64;
         sift_pg_base::guard::copy_opt(valp.add(1), (&raw mut x).cast::<u8>(), size_of::<i64>());

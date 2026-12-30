@@ -14,6 +14,7 @@ use crate::source::pred::{CSiftPredSet, sift_f2_in_i64, sift_f2_str_pred_in};
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::agg::{SAGG_AVG, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_F64, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use sift_abi::pg::NUMERICOID;
 use sift_pg_agg_exec::{CSiftVec, SVEC_DICT32, SVEC_STRVIEW, SVEC_UUID};
@@ -34,13 +35,13 @@ unsafe fn soa_cell_acc_rs(
     soa: &CSiftPreaggSoaGran,
     aggs: &[CCellsAggInfo],
     r: usize,
-    out: &mut [MaybeUninit<CAggAcc>],
+    out: &mut [MaybeUninit<Acc>],
 ) -> bool {
     unsafe {
         let nm = opt_slice(soa.dim_null_mask, r + 1).get(r).copied().unwrap_or(0);
         let rc = opt_slice(soa.row_count, r + 1)[r];
         for (j, (info, slot)) in aggs.iter().zip(out).enumerate() {
-            let dst = slot.write(CAggAcc::default());
+            let dst = slot.write(Acc::default());
             match info.src {
                 SOA_ASRC_ROWS => dst.n = rc as i64,
                 SOA_ASRC_DIM => {
@@ -448,7 +449,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
             }
             let nwords = chunk.div_ceil(64);
             let mut nout = 0usize;
-            let acc = opt_slice_mut(fv.fold_acc.cast::<MaybeUninit<CAggAcc>>(), chunk * naggs);
+            let acc = opt_slice_mut(fv.fold_acc.cast::<MaybeUninit<Acc>>(), chunk * naggs);
             for (w, &orig) in mask[..nwords].iter().enumerate() {
                 let mut bits = orig;
                 while bits != 0 {

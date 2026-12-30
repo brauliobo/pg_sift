@@ -15,7 +15,6 @@ use sift_abi::agg::{
     SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_SUM, SIFT_STR_NULL, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_DICT32, SVEC_F64,
     SVEC_I32, SVEC_I64, SVEC_STRVIEW,
 };
-use sift_f2_agg::two_scope::exec::fsum_of_double;
 use sift_pg_base::abi::consts_shared::{SSC_F64, SSC_STR};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_pg_base::guard::opt_slice;
@@ -693,7 +692,7 @@ pub(super) fn par_gen_fill(
                             continue;
                         }
                         if pa.is_float {
-                            let acc = fsum_of_double(fv, i64::from(ok));
+                            let acc = sift_abi::acc::Acc::of_f64_sum(fv, i64::from(ok));
                             let vs = pa.v_slot as usize;
                             w.arg[vs][out_n] = acc.n as u64;
                             w.arg[vs + 1][out_n] = acc.v0;

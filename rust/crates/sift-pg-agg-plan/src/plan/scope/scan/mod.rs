@@ -1,3 +1,4 @@
+use sift_abi::acc::Acc;
 use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod exec;
@@ -17,7 +18,6 @@ use core::ptr;
 use sift_abi::agg::{SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_agg_abi::acc::CAggAcc;
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::agg::CSiftAggScanStats;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
@@ -234,7 +234,7 @@ pub fn scan_weigh_rows(
 }
 fn scale_agg_cell(
     a: *const CSiftAggCall,
-    acc: *mut CAggAcc,
+    acc: *mut Acc,
     v: *const CSiftVec,
     r: u16,
     extra: u32,
@@ -287,7 +287,7 @@ fn scale_agg_cell(
             }
             acc_r.n = (((acc_r.n as u64) & !SIFT_AGG_FSUM_COUNT_MASK) | u64::from(extra)) as i64;
         } else if sum_wide {
-            let mut step = CAggAcc::default();
+            let mut step = Acc::default();
             step.n = 1;
             let _ = crate::plan::scope::pg::exec::host_operation(
                 crate::plan::scope::pg::exec::HostOperation::Fold,
@@ -351,7 +351,7 @@ pub fn scan_fold_scaled(
         let naggs = spec.naggs.max(0) as usize;
         let exact_fl = (guc_snapshot()?.0 & 16) != 0;
         let total_cells = (usize::from(last_row) + 1) * naggs;
-        let mut cells: Vec<CAggAcc> = vec![FromZeros::new_zeroed(); total_cells.max(1)];
+        let mut cells: Vec<Acc> = vec![FromZeros::new_zeroed(); total_cells.max(1)];
         let ebs = &*extra_bs;
         let weight = crate::guard::opt_slice(weight, usize::from(ebs.n_raw));
         let arguments = crate::guard::opt_slice(args, naggs);

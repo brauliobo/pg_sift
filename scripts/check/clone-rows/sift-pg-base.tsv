@@ -4,6 +4,7 @@
 1	const	JOIN_INNER
 1	const	RELOPT_JOINREL
 1	const	RELOPT_OTHER_MEMBER_REL
+1	const	RING_KB
 1	const	SIFT_AGG_ELSE_BYTES
 1	const	SIFT_AGG_MAX_CASE
 1	const	SIFT_AGG_MAX_DCOLS
@@ -24,17 +25,15 @@
 1	const	SW_BATCH_PAGES
 5	enum	SiftTidProbe
 3	fn	default
-3	fn	index_open_try
+2	fn	fmt
+7	fn	from_pg
+5	fn	into_caught
 3	fn	meta_u64
 8	fn	next
-8	fn	next
 11	fn	opt_slice_mut
-10	fn	pg_result
-8	fn	pg_result_out
+5	fn	pg_try_eb_or
 6	fn	pg_try_out
-3	fn	table_open_try
 6	fn	wide
-6	struct	CAggAcc
 5	struct	CAtomicSiftCpu
 9	struct	CCacheKind
 14	struct	CColView
@@ -43,7 +42,6 @@
 7	struct	CFreeStats
 18	struct	CMemTracker
 5	struct	CMultiRange
-25	struct	CPartHeaderData
 5	struct	CScopeMemberArrays
 11	struct	CSiftAggCall
 15	struct	CSiftAggCol
@@ -54,6 +52,7 @@
 32	struct	CSiftAggXDim
 16	struct	CSiftAggXElem
 12	struct	CSiftAggXTest
+11	struct	CSiftCaught
 10	struct	CSiftCell
 9	struct	CSiftF2Bound
 6	struct	CSiftFfiFrame
@@ -80,6 +79,4 @@
 7	struct	SiftGranuleDict
 6	struct	SiftPlanPartList
 6	struct	SiftTidBridgeMap
-1	text	Raise work_mem or reduce concurrent query memory.
-1	text	Reduce requested element count.
 1	text	Reduce requested element count.

@@ -20,12 +20,12 @@ use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::elem_where::sift_agg_preagg_elem_where_passes;
 use crate::preagg::live::{CLiveGran, CLivePartDict};
 use crate::preagg::scope::{CSiftPreaggGroupHdr, sift_agg_preagg_scope_cell_mult};
-use crate::source::totals::CAggAcc;
 pub(crate) use batch::{prep_batch_rs, sift_pg_map_chunk_cx};
 use core::ffi::c_int;
 use core::ptr;
 pub(crate) use dist_plan::*;
 use sift_abi::SiftErrBuf;
+use sift_abi::acc::Acc;
 pub(crate) use sift_abi::agg::{SAGG_C_I32, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 use sift_f2_agg::map_preagg::fold_cover::{map_bin_direct_counts, map_bin_mask_sum, map_rows_count_tag};
 use sift_f2_agg::map_preagg::kmap::pag_enum_hash;
@@ -188,7 +188,7 @@ unsafe fn cell_acc_impl(
     n: u64,
     nv: u64,
     whole: bool,
-    out: *mut CAggAcc,
+    out: *mut Acc,
     err: *mut SiftErrBuf,
 ) {
     unsafe {
@@ -197,7 +197,7 @@ unsafe fn cell_acc_impl(
         let spec = &*mr.spec;
         let meas = *mr.pb.meas.add(j);
         let ar = &mut *out;
-        *ar = CAggAcc { n: 0, v0: 0, v1: 0, aux: 0 };
+        *ar = Acc { n: 0, v0: 0, v1: 0, aux: 0 };
         if meas == MAP_DIST_ONLY {
             return;
         }

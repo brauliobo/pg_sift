@@ -6,7 +6,6 @@ pub mod abi_unnest;
 pub mod bridge_ast;
 pub mod consts;
 pub mod dist_tiered;
-pub mod expr_acc_wide;
 #[cfg(feature = "host-pg")]
 pub mod expr_lower;
 #[cfg(feature = "host-pg")]

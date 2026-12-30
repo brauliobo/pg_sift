@@ -31,7 +31,6 @@
 1	const	SIFT_DEFAULT_B
 1	const	SIFT_DEFAULT_K1
 1	const	SIFT_DF_CLASSES
-1	const	SIFT_DF_CLASSES
 1	const	SIFT_FIELDS_BYTES
 1	const	SIFT_FIELD_BASE
 1	const	SIFT_FST_MAGIC
@@ -41,8 +40,6 @@
 1	const	SIFT_GROUPED
 1	const	SIFT_GROUPED_MIN_DF
 1	const	SIFT_INLINE_MAX
-1	const	SIFT_INLINE_MAX
-1	const	SIFT_KERN_PAD
 1	const	SIFT_KERN_PAD
 1	const	SIFT_KERN_PAD_USIZE
 1	const	SIFT_LIST_BLOCK
@@ -51,13 +48,10 @@
 1	const	SIFT_MAX_BM25_FIELDS
 1	const	SIFT_MAX_BOOST
 1	const	SIFT_MAX_DEPTH
-1	const	SIFT_MAX_FIELDS
 1	const	SIFT_MAX_PHRASE
 1	const	SIFT_MAX_REGEX_BYTES
 1	const	SIFT_MAX_TERM_BYTES
-1	const	SIFT_MAX_TERM_BYTES
 1	const	SIFT_MAX_TF
-1	const	SIFT_MAX_W
 1	const	SIFT_MAX_W
 1	const	SIFT_MERGE_MAX_SEGMENTS
 1	const	SIFT_META_FAILURES_MASK
@@ -77,7 +71,6 @@
 1	const	SIFT_TERM_INLINE
 1	const	SIFT_TERM_POS
 1	const	SIFT_UNIQUE_TERM_BYTES
-1	const	SIFT_WBUFPAGE_SPANS
 1	const	SIFT_WBUFPAGE_SPANS
 1	const	SIFT_WBUFPAGE_WIDE
 1	const	SIFT_WBUF_FORMAT_FIELDS
@@ -101,13 +94,11 @@
 3	fn	put_u24
 8	fn	record_dict_stat
 5	fn	sift_rs_seg_read_plan_docs
-10	fn	sift_up
 8	fn	slice_ensure_room
 3	fn	slice_put_byte
 8	fn	step_3
 7	fn	step_4
 3	fn	to_le_bytes
-7	fn	try_sort
 8	fn	wbuf_accum_recs_fields
 5	fn	wbuf_bloom_has
 19	fn	wbuf_open_totals_with
@@ -144,103 +135,50 @@
 1	text	A write buffer record position header overruns page.
 1	text	Block at % has length %.
 1	text	GROUPED array entries are not strictly increasing
-1	text	GROUPED array entries are not strictly increasing
-1	text	GROUPED array entry lies outside its page bitmap
 1	text	GROUPED array entry lies outside its page bitmap
 1	text	GROUPED array group has the wrong size
-1	text	GROUPED array group has the wrong size
-1	text	GROUPED bitmap group does not hold its posting count
 1	text	GROUPED bitmap group does not hold its posting count
 1	text	GROUPED bitmap group does not match its page mask
-1	text	GROUPED bitmap group does not match its page mask
-1	text	GROUPED bitmap group has an empty page
 1	text	GROUPED bitmap group has an empty page
 1	text	GROUPED bitmap group is shorter than its page mask
-1	text	GROUPED bitmap group is shorter than its page mask
-1	text	GROUPED group count is out of range
 1	text	GROUPED group count is out of range
 1	text	GROUPED group extents are out of orde
-1	text	GROUPED group extents are out of orde
-1	text	GROUPED group width is invalid
 1	text	GROUPED group width is invalid
 1	text	GROUPED groups are out of orde
-1	text	GROUPED groups are out of orde
-1	text	GROUPED header overruns the blo
 1	text	GROUPED header overruns the blo
 1	text	GROUPED offsets do not start at zero and end at the count
-1	text	GROUPED offsets do not start at zero and end at the count
-1	text	GROUPED packed group does not end a page with its last posti
 1	text	GROUPED packed group does not end a page with its last posti
 1	text	GROUPED packed group does not match its page mask
-1	text	GROUPED packed group does not match its page mask
-1	text	GROUPED packed group has the wrong size
-1	text	GROUPED packed group has the wrong size
 1	text	GROUPED packed group has the wrong size
 1	text	GROUPED packed offsets are outside their page bitmap or not
-1	text	GROUPED packed offsets are outside their page bitmap or not
 1	text	GROUPED payload overruns the blo
-1	text	GROUPED payload overruns the blo
-1	text	GROUPED payload overruns the blo
-1	text	GROUPED tables overrun the blo
 1	text	GROUPED tables overrun the blo
 1	text	Index smaller documents.
 1	text	LIST blob header is invalid
 1	text	LIST block header is out of bounds
-1	text	LIST block header is out of bounds
-1	text	LIST block header overruns the blo
-1	text	LIST block header overruns the blo
-1	text	LIST block header overruns the blo
-1	text	LIST block header overruns the blo
 1	text	LIST block header overruns the blo
 1	text	LIST block high bits do not count its postings
-1	text	LIST block high bits do not count its postings
-1	text	LIST block high bits do not count its postings
-1	text	LIST block overruns the blo
-1	text	LIST block overruns the blo
 1	text	LIST block overruns the blo
 1	text	LIST block postings are not strictly increasing
-1	text	LIST block postings are not strictly increasing
-1	text	LIST block range is out of bounds
 1	text	LIST block range is out of bounds
 1	text	LIST count exceeds u32
 1	text	LIST header overruns the blo
-1	text	LIST header overruns the blo
-1	text	LIST header overruns the blo
-1	text	LIST header overruns the blo
-1	text	LIST header overruns the blo
-1	text	LIST header overruns the blo
 1	text	LIST offset bits out of range
-1	text	LIST offset bits out of range
-1	text	LIST tf stream overruns the blo
 1	text	LIST tf stream overruns the blo
 1	text	Search fewer terms or split the query.
 1	text	Truncated dictionary entry.
-1	text	Truncated dictionary entry.
-1	text	Use a smaller boost value.
-1	text	Use a smaller boost value.
 1	text	Use a smaller boost value.
 1	text	an entry is outside the pages or the offset width
-1	text	an entry is outside the pages or the offset width
 1	text	entries are not ascending
-1	text	entries are not ascending
-1	text	lob header is invalid
-1	text	lob header is invalid
 1	text	lob header is invalid
 1	text	nesting deeper than %
 1	text	offset width out of range
-1	text	offset width out of range
 1	text	oost must be a non-negative numbe
 1	text	shorter than its entries
-1	text	shorter than its entries
-1	text	shorter than its heade
 1	text	shorter than its heade
 1	text	shorter than its page mask
-1	text	shorter than its page mask
-1	text	shorter than the offsets of its pages
 1	text	shorter than the offsets of its pages
 1	text	sift dictionary is corrupted
-1	text	sift query: % at position %
-1	text	sift query: % at position %
 1	text	sift query: % at position %
 1	text	sift: codec size mismatch
 1	text	sift: dictionary terms must be non-empty, at most % bytes an

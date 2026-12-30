@@ -1,4 +1,3 @@
-use crate::abi::agg::CAggAcc;
 use crate::abi::par::{
     CSiftAggParNode, PG_RELOPT_BASEREL, PG_RTE_CTE, PWT_TAG_CUSTOMPATH, PWT_TAG_GATHERMERGEPATH, PWT_TAG_GATHERPATH,
     PWT_TAG_INCSORTPATH, PWT_TAG_INDEXPATH, PWT_TAG_LIMITPATH, PWT_TAG_MEMOIZEPATH, PWT_TAG_NESTPATH,
@@ -36,6 +35,7 @@ use crate::pg::externs::{get_hash_memory_limit, max_parallel_workers_per_gather}
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::agg::SAGG_OSA;
 use sift_agg_vexpr::pipe::mode_preserves_dim;
 use sift_host::SiftError;
@@ -590,7 +590,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                 est_rows: rel_rows,
                 granule_workers: gran_wb(root, rel.cast(), &raw const sp, sc)?,
                 est_groups: groups,
-                state_bytes: (size_of::<CSiftAggSlot64>() + (sp.naggs as usize) * size_of::<CAggAcc>() + 16) as f64,
+                state_bytes: (size_of::<CSiftAggSlot64>() + (sp.naggs as usize) * size_of::<Acc>() + 16) as f64,
                 hash_limit: get_hash_memory_limit() as f64,
                 cost_workers: Some(pick_workers_cb),
                 cost_arg: (&raw mut pk).cast(),

@@ -1,4 +1,4 @@
-use crate::abi::agg::{CAggAcc, CSiftHugeBytes};
+use crate::abi::agg::CSiftHugeBytes;
 use crate::abi::par::{PWT_TAG_RELABEL, SIFT_DIST_CACHE_SLOTS, SIFT_TSLOT_INLINE};
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
@@ -12,7 +12,7 @@ use crate::abi::win_topn::{CSiftCardStatsView, CSiftColCardStats, CSiftTextSlot}
 use crate::c::sift_host_limit_get;
 use crate::consts::{DIST_PHASE_FAST, DIST_TIER_MOVED, SIFT_AGG_ORD_LEAF, SIFT_DIST_CACHE_BYTES};
 use crate::group::abi::{CAggSet, CSiftAggGroup, CSiftBytes, CSiftRadixShape};
-use crate::host::nan_mask;
+use crate::host::nan_rule;
 use crate::pg::externs::{MemoryContextAllocExtended, pfree, work_mem};
 use crate::pipe::pg_exec::sift_agg_wide_overflow;
 use crate::vexpr::host::sift_ht_init_ex;
@@ -22,8 +22,9 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::HostMemCtx;
+use sift_abi::acc::{Acc, AccOp, FoldErr};
 use sift_abi::format::SIFT_GRANULE_ROWS;
-use sift_agg_vexpr::group::{Acc, AccOp, FoldErr, acc_combine, agg_nan_op_index, classify_acc_op};
+use sift_agg_vexpr::group::{agg_nan_op_index, classify_acc_op};
 use sift_pg_base::abi::consts::MCXT_ALLOC_HUGE;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 #[inline]
@@ -350,24 +351,14 @@ pub fn sift_agg_nan_op(c: &CSiftAggCall) -> u32 {
     agg_nan_op_index(c.kind, c.arg.typid) as u32
 }
 #[inline]
-const fn acc_from_c(a: &CAggAcc) -> Acc {
-    Acc { n: a.n, v0: a.v0, v1: a.v1, aux: a.aux }
-}
-#[inline]
-pub unsafe fn sift_agg_acc_combine(op: u32, nan: u32, d: &mut CAggAcc, src: &CAggAcc) {
+pub unsafe fn sift_agg_acc_combine(op: u32, nan: u32, d: &mut Acc, src: &Acc) {
     unsafe {
-        let mut dv = acc_from_c(d);
-        let sv = acc_from_c(src);
-        if let Err(e) = acc_combine(acc_op_from_u32(op), nan_mask(nan as usize), &mut dv, &sv) {
+        if let Err(e) = d.merge(acc_op_from_u32(op), nan_rule(nan as usize), src) {
             match e {
                 FoldErr::FloatOverflow => float_overflow_error(),
                 FoldErr::WideOverflow => sift_agg_wide_overflow(),
             }
         }
-        d.n = dv.n;
-        d.v0 = dv.v0;
-        d.v1 = dv.v1;
-        d.aux = dv.aux;
     }
 }
 #[inline]

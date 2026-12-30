@@ -369,7 +369,7 @@ pub unsafe fn sift_tiered_add_slow(
     budget: u64,
     ts_ptr: *mut *mut CSiftTieredSet,
     gflat_ptr: *mut *mut CSiftDu64G,
-    acc: *mut crate::shared::plan::expr_acc_wide::SiftAggAcc,
+    acc: *mut sift_abi::acc::Acc,
     gid: u32,
     val: u64,
 ) -> bool {
@@ -404,7 +404,7 @@ pub unsafe fn sift_tiered_add_slow(
 }
 pub unsafe fn sift_tiered_drain_acc(
     ts: *mut CSiftTieredSet,
-    acc: *mut crate::shared::plan::expr_acc_wide::SiftAggAcc,
+    acc: *mut sift_abi::acc::Acc,
     func: *const c_void,
     arg: *mut c_void,
 ) {

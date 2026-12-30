@@ -1,4 +1,3 @@
-use crate::abi::agg::CAggAcc;
 use crate::abi::pg_leaves::{c_try, check_interrupts};
 use crate::abi::spec::CSiftAggSpec;
 use crate::abi::vec::{CSiftAggSlot64, allocate};
@@ -16,6 +15,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_abi::acc::Acc;
 use sift_host::SiftError;
 const INT8_LT_OPERATOR: u32 = 412;
 const INT8_GT_OPERATOR: u32 = 413;
@@ -47,7 +47,7 @@ struct Cand {
     set: *const CAggSet,
     slot: *const CSiftAggSlot64,
     cslot: *const u64,
-    acc: *const CAggAcc,
+    acc: *const Acc,
     values: *mut u64,
     isnull: *mut bool,
     keys_done: u32,
@@ -153,7 +153,7 @@ impl GroupOffer {
         r: &mut CSiftAggTopKRun,
         slot: *const CSiftAggSlot64,
         cslot: *const u64,
-        acc: *const CAggAcc,
+        acc: *const Acc,
     ) -> Result<(), SiftError> {
         unsafe {
             if self.bar.set {
@@ -193,7 +193,7 @@ impl GroupOffer {
         }
         Ok(())
     }
-    unsafe fn compact(&mut self, r: &mut CSiftAggTopKRun, acc: *mut CAggAcc) -> Result<(), SiftError> {
+    unsafe fn compact(&mut self, r: &mut CSiftAggTopKRun, acc: *mut Acc) -> Result<(), SiftError> {
         unsafe {
             let set = (*self.g).set;
             let mut at = 0;
@@ -228,7 +228,7 @@ impl GroupOffer {
                 }
             } else if !set.cmp.is_null() {
                 let n = (*(*self.g).spec).naggs.max(1) as usize;
-                let acc = allocate((*self.g).cx, n * size_of::<CAggAcc>(), 8, false)?.cast();
+                let acc = allocate((*self.g).cx, n * size_of::<Acc>(), 8, false)?.cast();
                 let result = self.compact(r, acc);
                 sift_host_free(acc);
                 result?;

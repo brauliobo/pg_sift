@@ -3,6 +3,5 @@
 1	const	PACK_MAX_BYTES
 1	const	PACK_MAX_KEYS
 1	const	STR_NULL_LEN
-12	fn	base
 11	fn	new
 11	struct	FromRawArgs

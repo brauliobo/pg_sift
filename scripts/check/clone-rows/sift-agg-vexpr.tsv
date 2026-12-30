@@ -1,17 +1,9 @@
 8	block	collect_plan
 9	block	eval_affine_256
-14	block	fsum_deposit
 1	const	DATEBIN_MONTH
 1	const	DATEBIN_QUARTER
 1	const	DATEBIN_WEEK
 1	const	DATEBIN_YEAR
-1	const	FSUM_BITS
-1	const	FSUM_FLAG_SHIFT
-1	const	FSUM_HI_SHIFT
-1	const	FSUM_NAN
-1	const	FSUM_NINF
-1	const	FSUM_PINF
-1	const	FSUM_POS_ZERO
 1	const	F_JSONB_ARRAY_ELEMENTS_TEXT
 1	const	F_JSONB_EACH
 1	const	F_JSONB_EACH_TEXT
@@ -35,6 +27,7 @@
 1	const	OID_TIMESTAMPTZ
 1	const	OID_VARCHAR
 1	const	PG_FIRST_NORMAL_OID
+1	const	PG_FLOAT8OID
 1	const	PG_INT2OID
 1	const	PG_INT4OID
 1	const	PG_INT8OID
@@ -64,7 +57,6 @@
 1	const	VEXPR_FLAG_INT2
 8	fn	agg_class_of
 10	fn	agg_json_value_type_safe
-6	fn	argacc_offer
 12	fn	arith_f64
 12	fn	arith_i64
 6	fn	bytes
@@ -79,7 +71,7 @@
 7	fn	extract_time_unit
 6	fn	fast_mod64
 13	fn	format_multi_identity_prefix
-6	fn	fsum_raise
+10	fn	group_sum_f64_exact_batch
 4	fn	int
 4	fn	is_float_widen_cast
 2	fn	keyed_of

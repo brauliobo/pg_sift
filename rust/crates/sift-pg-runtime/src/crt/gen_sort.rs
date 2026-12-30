@@ -1,5 +1,6 @@
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
+use sift_abi::acc::Acc;
 use sift_abi::handles::SiftRsOwned;
 use sift_abi::pg::{INT4OID, INT8OID};
 use sift_abi::{HostMemCtx, PgNode};
@@ -10,7 +11,7 @@ use sift_pg_agg_exec::compat::execution_kernels::pct::{
     sift_agg_pct_disc_pos, sift_agg_pct_interpolate, sift_agg_pct_positions,
 };
 use sift_pg_agg_exec::gen_agg::gen_cmp_pct_f8;
-use sift_pg_agg_exec::s1_gen::{CAggAcc, CAggGen, CAggGenAggHead, gen_advance, gen_final, gen_keep_result};
+use sift_pg_agg_exec::s1_gen::{CAggGen, CAggGenAggHead, gen_advance, gen_final, gen_keep_result};
 use sift_pg_agg_plan::plan::s1::exec::executor;
 use sift_pg_agg_plan::plan::s1::{ast, exec};
 use sift_pg_base::abi::consts;
@@ -59,13 +60,13 @@ struct SortRunHost<'a> {
     s: &'a mut RustGenSort,
     each_fn: *mut u8,
     each_arg: *mut u8,
-    accs: *const *mut CAggAcc,
+    accs: *const *mut Acc,
     nsid: u32,
     args: Vec<u64>,
     nulls: Vec<bool>,
 }
 impl SortRunHost<'_> {
-    fn acc_ptr(&self, sid: u32) -> *mut CAggAcc {
+    fn acc_ptr(&self, sid: u32) -> *mut Acc {
         unsafe { *self.accs.add(sid as usize) }
     }
     fn write_samples(&self, ptr: *mut u8, count: usize) -> Result<(), SiftError> {
@@ -503,7 +504,7 @@ pub fn gensort_put_weighted(
         Ok(())
     }
 }
-pub fn gensort_drain(ag: u64, ga: u64, s_u64: u64, accs: *const *mut CAggAcc, nsid: u32) -> Result<(), SiftError> {
+pub fn gensort_drain(ag: u64, ga: u64, s_u64: u64, accs: *const *mut Acc, nsid: u32) -> Result<(), SiftError> {
     unsafe {
         let s = &mut *ptr_from_u64::<RustGenSort>(s_u64);
         let mut init_args = vec![0u64; s.nargs.max(1)];

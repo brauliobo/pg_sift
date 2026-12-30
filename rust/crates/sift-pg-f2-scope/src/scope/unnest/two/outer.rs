@@ -9,11 +9,11 @@ use crate::shared::{CSiftStrView, CSiftVec};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::agg::SVEC_I32;
 use sift_f2_agg::unnest::parallel_streams::{
     ApplyTwoCovDatesArgs, apply_two_cov_dates, outer_distinct_hash, outer_key_hash_words,
 };
-use sift_pg_base::abi::sift_types::CAggAcc;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 pub const STREAM_GROUPS: usize = 2048;
@@ -119,7 +119,7 @@ pub(crate) struct StreamOuterDistinct {
 #[derive(Debug)]
 struct StreamOuterSeg {
     groups: Vec<StreamOuterGroup>,
-    acc: Vec<CAggAcc>,
+    acc: Vec<Acc>,
     values: Vec<StreamOuterDistinct>,
     cells: u32,
 }
@@ -134,7 +134,7 @@ pub struct StreamOuterBatchState {
     counts_only: bool,
     groups: Vec<StreamOuterGroup>,
     group_at: Vec<u16>,
-    acc: Vec<CAggAcc>,
+    acc: Vec<Acc>,
     values: Vec<StreamOuterDistinct>,
     value_at: Vec<u16>,
     outputs: Box<[OuterOutputs]>,
@@ -146,7 +146,7 @@ pub struct StreamOuterBatchState {
 }
 unsafe impl Send for StreamOuterBatchState {}
 #[inline]
-fn i128_acc_add(acc: &mut CAggAcc, x: i64) {
+fn i128_acc_add(acc: &mut Acc, x: i64) {
     let cur = ((acc.v1 as u64 as u128) << 64 | (acc.v0 as u128)) as i128;
     let next = cur.wrapping_add(i128::from(x)) as u128;
     acc.v0 = next as u64;
@@ -443,7 +443,7 @@ pub unsafe fn sift_two_stream_outer_size(p: *const c_void) -> usize {
         + meta.narms as usize * size_of::<OuterOutputs>()
         + STREAM_GROUPS * size_of::<StreamOuterGroup>()
         + 2 * STREAM_GROUPS * size_of::<u16>()
-        + STREAM_GROUPS * (meta.outer_naggs.max(0) as usize) * size_of::<CAggAcc>()
+        + STREAM_GROUPS * (meta.outer_naggs.max(0) as usize) * size_of::<Acc>()
         + if meta.distinct == 0 { 0 } else { STREAM_VALUES * (size_of::<StreamOuterDistinct>() + 4 * size_of::<u16>()) }
         + spine_bytes
 }
@@ -470,7 +470,7 @@ pub unsafe fn sift_two_stream_outer_new(p: *const c_void, seg_budget: u64) -> *m
         let naggs = meta.outer_naggs.max(0) as usize;
         let has_dist = meta.distinct != 0;
         let need = STREAM_GROUPS * size_of::<StreamOuterGroup>()
-            + STREAM_GROUPS * naggs * size_of::<CAggAcc>()
+            + STREAM_GROUPS * naggs * size_of::<Acc>()
             + if has_dist { STREAM_VALUES * size_of::<StreamOuterDistinct>() } else { 0 };
         let max_segs =
             if need > 0 && seg_budget >= need as u64 { ((seg_budget / need as u64).min(4)) as usize } else { 0 };
@@ -479,7 +479,7 @@ pub unsafe fn sift_two_stream_outer_new(p: *const c_void, seg_budget: u64) -> *m
         let segment = || {
             let mut groups = vec![StreamOuterGroup::default(); STREAM_GROUPS];
             groups.clear();
-            let mut acc = vec![CAggAcc::default(); STREAM_GROUPS * naggs];
+            let mut acc = vec![Acc::default(); STREAM_GROUPS * naggs];
             acc.clear();
             StreamOuterSeg {
                 groups,

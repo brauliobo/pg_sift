@@ -16,7 +16,7 @@ sift_pg_base::pg_extern! {
 }
 sift_pg_base::pg_status! {
     pub(super) fn sift_ca_weighted(values: *const u64, nulls: *const bool, num0: i64, arg0: *mut AggGenAgg, oid1: u32);
-    pub(super) fn sift_ca_keep(arg0: *mut AggGen, arg1: *mut AggGenAgg, arg2: *mut sift_pg_base::abi::CAggAcc, value0: u64);
+    pub(super) fn sift_ca_keep(arg0: *mut AggGen, arg1: *mut AggGenAgg, arg2: *mut sift_abi::acc::Acc, value0: u64);
     pub(super) fn sift_ca_each(arg0: *mut AggGenAgg, arg1: *mut sift_abi::PgNode);
     pub(super) fn sift_ca_ownership(flag0: *mut bool, flag1: *mut bool, arg0: *mut sift_abi::HostPlannerInfo, index0: i32, input_s0: i32);
     pub(super) fn sift_ca_path_target(flag0: *mut bool, flag1: *mut bool, cost0: *mut f64, cost1: *mut f64, num0: *mut i64, arg0: *mut *mut Path, arg1: *mut *mut PathTarget, arg2: *mut *mut sift_abi::PgList, index0: *mut i32, index1: *mut i32, input_p3: *mut sift_abi::PgNode, input_p4: *mut sift_abi::PgNode);
@@ -38,7 +38,7 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_ca_build_unnest_projection(s: *mut Query, flag0: bool, arg1: *mut sift_abi::PgList, arg2: *mut Expr, arg3: *mut sift_abi::PgList, arg4: *mut sift_abi::PgNode, arg5: *mut *mut Query, index1: i32);
     pub(super) fn sift_ca_group_target(flag0: bool, flag1: bool, flag2: bool, arg0: *mut *mut Query, arg1: *mut *mut sift_abi::PgNode, arg2: *mut *mut SortGroupClause, arg3: *mut *mut sift_abi::PgNode, arg4: *mut *mut String, index1: i32, oid1: u32, input_b2: bool);
     pub(super) fn sift_ca_unwrap(arg1: *mut TargetEntry);
-    pub(super) fn sift_ca_fold(arg0: *mut SiftAggGroup, arg1: *mut sift_pg_base::abi::CAggAcc, arg2: *mut SiftVec, arg3: *mut u64, index0: i32, oid1: u32);
+    pub(super) fn sift_ca_fold(arg0: *mut SiftAggGroup, arg1: *mut sift_abi::acc::Acc, arg2: *mut SiftVec, arg3: *mut u64, index0: i32, oid1: u32);
     pub(super) fn sift_ca_overflow(flag0: bool, flag1: *mut bool, flag2: bool, arg0: *mut SiftAggGroup, arg1: *mut AggSet, arg2: *mut sift_abi::PgNode);
     pub(super) fn sift_ca_shape(arg0: *mut SiftAggGroup, arg1: *mut AggSet);
     pub(super) fn sift_ca_init(arg0: *mut SiftAggState, arg1: *mut sift_abi::PgExecutorState, arg2: *mut *mut SiftAggSpec, arg3: *mut *mut ExprState, index0: i32, value0: u64, value1: u64, value2: u64);

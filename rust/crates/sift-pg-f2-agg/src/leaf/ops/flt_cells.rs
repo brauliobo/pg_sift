@@ -3,11 +3,11 @@ use crate::consts::SEC_ZONES;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::filter::{CFilterAggBindInfo, CFilterPredInfo, SiftPreaggFcols};
 use crate::preagg::scope::CSiftKeyDict;
-use crate::source::totals::CAggAcc;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
+use sift_abi::acc::Acc;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -386,7 +386,7 @@ pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(
     n: u16,
     keys: *const *mut CSiftVec,
     argvec: *const *mut CSiftVec,
-    acc: *const CAggAcc,
+    acc: *const Acc,
     eval_mask: u64,
     agg_mode: *const u8,
 ) -> Result<(), SiftError> {

@@ -9,10 +9,10 @@ use crate::map::dim::{map_dim_close_rs, map_dim_init_rs, map_notnull_col_rs};
 use crate::map::emit::{MemoryContextDelete, sift_f2agg_mcxt_create, sift_pg_map_derived_list_release};
 use crate::map_helpers::map_spec_nvec;
 use crate::preagg::elem_month::plan::sift_agg_preagg_star_vec_type;
-use crate::source::totals::CAggAcc;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::agg::SAGG_COUNT_ROWS;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
@@ -203,13 +203,9 @@ pub unsafe fn sift_rs_map_preagg_begin(
                 );
                 mr.dv = crate::common::make_sift_vec(dv_data.cast(), ptr::null_mut(), 0, true, true, 0, ptr::null());
                 let naggs_alloc = (sr.naggs.max(1)) as usize;
-                mr.acc = host_alloc_in(
-                    ptr::null_mut::<HostMemCtx>(),
-                    VEC_LEN * naggs_alloc * size_of::<CAggAcc>(),
-                    8,
-                    false,
-                )
-                .cast::<CAggAcc>();
+                mr.acc =
+                    host_alloc_in(ptr::null_mut::<HostMemCtx>(), VEC_LEN * naggs_alloc * size_of::<Acc>(), 8, false)
+                        .cast::<Acc>();
                 mr.dist_aggs = host_alloc_in(ptr::null_mut::<HostMemCtx>(), naggs_alloc * 4, 4, false).cast::<c_int>();
                 mr.dist_seen = host_alloc_in(ptr::null_mut::<HostMemCtx>(), naggs_alloc, 1, false).cast::<bool>();
                 mr.pcx = sift_f2agg_mcxt_create(ptr::null_mut(), c"sift agg map preagg part".as_ptr(), err).cast();

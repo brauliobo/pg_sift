@@ -121,7 +121,7 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_cell_mult(
 pub unsafe extern "C" fn sift_agg_preagg_scope_scale_cell(
     sb: *const CSiftPreaggScopeBind,
     spec: *const SiftAggSpec,
-    acc: *mut sift_pg_base::abi::CAggAcc,
+    acc: *mut sift_abi::acc::Acc,
     mult: u32,
 ) -> bool {
     if sb.is_null() {

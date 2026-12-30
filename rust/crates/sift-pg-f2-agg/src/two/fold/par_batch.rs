@@ -2,7 +2,6 @@ use super::par::*;
 use super::try_gran::{two_preagg_emit_reduced, two_preagg_fold_dist};
 use crate::common::{call_eb, closed, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::source::totals::CAggAcc;
 use crate::two::core::abi::{
     CMemoryContextCallback, CTwoKeyValue, CTwoPreaggCtx, TWO_AGGA_SUM_F64_ROW, TWO_DIST_BINS, TWO_MAX_AGGS,
     TWO_MAX_DIST, TWO_MAX_KEYS, TWO_MEM_INIT_BLOCK, TWO_PG_C_COLL, TWO_PG_DEFAULT_COLL, TWO_STAR_MAX_DIMS,
@@ -22,6 +21,7 @@ use core::ffi::c_int;
 use core::mem::{align_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
+use sift_abi::acc::Acc;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::par_reduce::{can_worker_reduce_keys, two_preagg_gran_bytes};
@@ -259,7 +259,7 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox) -> Result<(), SiftError> {
                     let wkeys =
                         if w.raw_keys.is_empty() { ptr::null() } else { w.raw_keys.as_ptr().cast::<CTwoKeyValue>() };
                     let wvalid = if w.valids.is_empty() { ptr::null() } else { w.valids.as_ptr() };
-                    let wacc = if w.raw_accs.is_empty() { ptr::null() } else { w.raw_accs.as_ptr().cast::<CAggAcc>() };
+                    let wacc = if w.raw_accs.is_empty() { ptr::null() } else { w.raw_accs.as_ptr().cast::<Acc>() };
                     call_eb(|eb| two_preagg_emit_reduced(ctx, wkeys, wvalid, wacc, ng, eb))?;
                     sift_f2pg_two_rstat_inc(7, w.reduced_cells);
                     sift_f2pg_two_rstat_inc(8, u64::from(ng));
@@ -495,7 +495,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
             !f.comp.gran.is_null() && f.shared_comp.is_null(),
             f.comp.mask,
             u64::from(f.nmatch),
-            size_of::<CAggAcc>() as u64,
+            size_of::<Acc>() as u64,
             size_of::<TwoDistSet>() as u64,
             size_of::<TwoFoldGran>() as u64,
             size_of::<CTwoKeyValue>() as u64,
@@ -558,7 +558,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
             two_shared_dist_ref(f.shared_dist[k]);
         }
         let alloc_res = (|| -> Result<(), SiftError> {
-            f.acc = batch_alloc::<CAggAcc>(nacc as usize)?;
+            f.acc = batch_alloc::<Acc>(nacc as usize)?;
             f.acc_ok = batch_alloc::<bool>(gran.ncells as usize)?;
             if lookup {
                 f.lookup = batch_alloc::<[u32; TWO_STAR_MAX_DIMS]>(gran.ncells as usize)?;

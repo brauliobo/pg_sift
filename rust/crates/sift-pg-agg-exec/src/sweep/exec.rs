@@ -1,4 +1,3 @@
-use crate::abi::agg::CAggAcc;
 use crate::abi::externs::sift_rs_own;
 use crate::abi::par::{CSiftParPartHdr, CSiftParPlan};
 use crate::abi::pg_leaves::opaque;
@@ -32,6 +31,7 @@ use crate::sweep::state::{
 };
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::{HostMemCtx, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_XI_KEEP;
@@ -100,9 +100,9 @@ unsafe fn rec_absorb_table(
                 str_in.as_mut_ptr().cast(),
                 &raw mut nulls,
             );
-            let acc_ptr = sift_ht_ext_ptr(ht, s).cast::<CAggAcc>();
+            let acc_ptr = sift_ht_ext_ptr(ht, s).cast::<Acc>();
             let acc = opt_slice(acc_ptr, naggs);
-            let dst_ptr: *mut CAggAcc = if !is_r.tlht.is_null() {
+            let dst_ptr: *mut Acc = if !is_r.tlht.is_null() {
                 if (*(*into).set).nk > 0 {
                     crate::group::cells::native_group_table_only(into, (*into).set)?;
                 }
@@ -125,7 +125,7 @@ unsafe fn compact_absorb_local(into: *mut CAggSet, from: *const CAggSet) -> Resu
         let (g, c) = (into_r.owner, &*from_r.cmp);
         let naggs = (*(*g).spec).naggs.max(0) as usize;
         let aggs = opt_slice((*(*g).spec).agg, naggs);
-        let acc = mcxt_alloc(mcxt_cur(), naggs.max(1) * size_of::<CAggAcc>())?.cast::<CAggAcc>();
+        let acc = mcxt_alloc(mcxt_cur(), naggs.max(1) * size_of::<Acc>())?.cast::<Acc>();
         let mut at = 0u64;
         loop {
             let slot = sift_rs_compact_next_slot(c, &raw mut at);
@@ -133,7 +133,7 @@ unsafe fn compact_absorb_local(into: *mut CAggSet, from: *const CAggSet) -> Resu
                 break;
             }
             let out_s = compact_upsert(g, into_r, c, slot)?;
-            let dst = opt_slice_mut(sift_ht_ext_ptr(&raw const into_r.ht, out_s).cast::<CAggAcc>(), naggs);
+            let dst = opt_slice_mut(sift_ht_ext_ptr(&raw const into_r.ht, out_s).cast::<Acc>(), naggs);
             group_compact_acc(from_r.owner.cast(), from.cast(), slot, acc);
             let acc_s = opt_slice(acc, naggs);
             for j in 0..naggs {

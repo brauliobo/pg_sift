@@ -440,7 +440,7 @@ pub unsafe extern "C" fn sift_agg_pipe_cells(
     p: *mut crate::abi::spec::CSiftAggPipe,
     fact: *const *mut CSiftVec,
     bs: *const CSiftBatchSel,
-    acc: *const crate::abi::agg::CAggAcc,
+    acc: *const sift_abi::acc::Acc,
 ) {
     unsafe {
         pwt_pg_entry(|| {

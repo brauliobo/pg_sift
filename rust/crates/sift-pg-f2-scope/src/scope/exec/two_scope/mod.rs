@@ -1,3 +1,4 @@
+use sift_abi::acc::Acc;
 use sift_f2_agg::two_scope::exec::AddRecordArgs;
 pub mod exec_bind;
 pub mod exec_collect;
@@ -12,7 +13,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_STRVIEW};
 use sift_f2_agg::two_scope::{
-    AggAccC, BuildOneGroupAccArgs, DaySpan, DimGroupRecord, DimSetSpec, SIFT_SCOPE_LIST_ENUM_MAX, ScopeMonthWindowC,
+    BuildOneGroupAccArgs, DaySpan, DimGroupRecord, DimSetSpec, SIFT_SCOPE_LIST_ENUM_MAX, ScopeMonthWindowC,
     TwoScopeAccPlanC, TwoScopeDimCollector, TwoScopeDimFilter, build_one_group_acc, intersect_day_spans,
     merge_day_spans, window_from_days,
 };
@@ -355,7 +356,7 @@ pub fn sift_rs_two_scope_build_group_acc(
     plans: &[TwoScopeAccPlanC],
     naggs: i32,
     g: &TwoEmitGroupC,
-    acc_out: &mut [AggAccC],
+    acc_out: &mut [Acc],
 ) {
     if plans.is_empty() || acc_out.is_empty() || naggs <= 0 {
         return;

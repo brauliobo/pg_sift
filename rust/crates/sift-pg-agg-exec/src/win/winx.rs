@@ -1,6 +1,5 @@
 use crate::abi::vec::{CSiftI128, SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128};
 use crate::c::sift_host_buffile_close;
-use crate::common::f8_takes;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::set::{read_slice, rewind_file, temp_file, write_slice};
 use crate::win::datebin::{
@@ -12,6 +11,7 @@ use crate::win::tseries::{sift_winvar_f64_add, sift_winvar_f64_final, sift_winva
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostBufFile;
+use sift_abi::float::f8_takes;
 use sift_host::SiftError;
 #[cold]
 fn range_error(message: &str) -> SiftError {

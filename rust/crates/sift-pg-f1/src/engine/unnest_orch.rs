@@ -1,6 +1,7 @@
-use crate::engine::preagg_orch::{AggAccC, SiftSrcRollupC, extreme_acc};
+use crate::engine::preagg_orch::{SiftSrcRollupC, extreme_acc};
 use crate::engine::unnest::sift_rs_eng_unnest_apply_need;
 use core::ffi::{c_int, c_void};
+use sift_abi::acc::Acc;
 use sift_abi::agg::{SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SVEC_I64, SVEC_STRVIEW};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts_shared::SAGG_SRC_ELEM;
@@ -426,7 +427,7 @@ pub unsafe fn sift_rs_eng_un_cube_run_tuples(
     agg_kind: *const c_int,
     agg_is_f64: *const bool,
     meas: *const c_int,
-    acc: *mut AggAccC,
+    acc: *mut Acc,
     strview_cb: unsafe fn(ctx: *mut c_void, e: c_int, row: u32, dict: *const c_void, code: u32),
     emit_cb: unsafe extern "C" fn(ctx: *mut c_void, n: u32),
     ctx: *mut c_void,
@@ -477,7 +478,7 @@ pub unsafe fn sift_rs_eng_un_cube_run_tuples(
                 let kind = akind[j] as u32;
                 let (m, flt) = (meas_sl[j], af64[j]);
                 let out = &mut acc_sl[(n as usize) * naggs_u + j];
-                *out = AggAccC::default();
+                *out = Acc::default();
                 if m == UN_ROWS_ONLY {
                     out.n = i64::from(cnt);
                 } else if m < UN_ROWS_ONLY {

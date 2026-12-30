@@ -35,7 +35,6 @@
 1	const	DERIVED_DIR_V4_MAGIC
 1	const	DERIVED_LOOKUP_MAX_KEYS
 1	const	DERIVED_ROOT_V4_SIZE
-1	const	DIMS_CAP
 1	const	ENTITY_CACHE_MAX
 1	const	EXPLICIT_SLACK
 1	const	FIRST_LOW_INVALID_HEAP_ATTR
@@ -46,12 +45,9 @@
 1	const	PDL_PDIM_DICT32
 1	const	PDL_PDIM_TS_DAY
 1	const	PDL_PDIM_TS_YEAR
-1	const	ROLLUPS_CAP
 1	const	SIFT_AGG_USECS_PER_DAY
 1	const	SIFT_AM_PROJ
 1	const	SIFT_BRIDGE_MAX_HOPS
-1	const	SIFT_BRIDGE_MAX_NEW
-1	const	SIFT_BRIDGE_MAX_OLD
 1	const	SIFT_CFAM_CAL_DAY
 1	const	SIFT_CFAM_CAL_MONTH
 1	const	SIFT_CONTRIB_FANOUT
@@ -122,7 +118,6 @@
 9	fn	c_layout_to_rust
 55	fn	cache_slab_entry
 4	fn	call_name
-7	fn	ci128_add
 6	fn	ci128_add_i64
 7	fn	civil_from_days
 4	fn	clear_all
@@ -138,23 +133,19 @@
 4	fn	create_temp_mcxt
 11	fn	cube_has_ext_top2
 10	fn	days_from_civil
-13	fn	default
 19	fn	default
 4	fn	derived_is_building
 9	fn	derived_ledger_should_spool
 9	fn	dict_code
 4	fn	dims
-4	fn	dims
 4	fn	dims_mut
 8	fn	dirty_has_cb
 9	fn	drop
 8	fn	dset_mut
-8	fn	em_heap_push
 3	fn	em_mem_used
 10	fn	emit_key_bin
 12	fn	excl_acc_free
 9	fn	excl_find_cell
-3	fn	ext_fields
 3	fn	ext_fields
 3	fn	ext_fields_mut
 23	fn	ext_merge2_leaf
@@ -165,7 +156,7 @@
 3	fn	flat_need
 4	fn	floor_div
 7	fn	fmix64
-7	fn	fmix64
+3	fn	fmt
 14	fn	fold_raw_for_merge
 20	fn	footer_read
 14	fn	from
@@ -186,7 +177,6 @@
 6	fn	host_try_bool
 5	fn	hot_finish_commit
 8	fn	images_free_cb
-5	fn	is_native_v3
 5	fn	is_native_v3
 5	fn	is_part_aligned
 11	fn	ixscan_key_code
@@ -209,7 +199,6 @@
 9	fn	merge_leaf_bounds
 3	fn	mm_clear
 23	fn	mpost_validate_block
-3	fn	ne_i64_at
 6	fn	new
 3	fn	next_u64
 8	fn	node_at
@@ -235,7 +224,6 @@
 4	fn	record_granule_span
 4	fn	return_i64_row_rs
 4	fn	rollups
-4	fn	rollups
 4	fn	rollups_mut
 10	fn	route_it_next
 3	fn	sbld_em_in_shard
@@ -247,10 +235,7 @@
 25	fn	sday_add_leaf_row
 14	fn	sday_merge_cube_mask_inner
 3	fn	shape_needs_pcontrib
-3	fn	shape_needs_pcontrib
-3	fn	shape_needs_pcontrib
 4	fn	si_append
-11	fn	sift_bsort_begin_raw_ord
 10	fn	sift_derived_bind
 12	fn	sift_derived_bound
 9	fn	sift_derived_lock_inputs
@@ -263,8 +248,6 @@
 5	fn	sift_f2_scope_keymap
 32	fn	sift_f2_scope_move_chunk
 12	fn	sift_f2_scope_open_part
-8	fn	sift_f2_scope_plan_keymap
-5	fn	sift_f2_scope_ring_eligible
 8	fn	sift_f2a_cow_call_scan_cb
 17	fn	sift_f2a_ent_added_cube
 11	fn	sift_f2a_ent_added_months
@@ -296,10 +279,8 @@
 18	fn	sift_f2b_hook_delta_key_ctx
 7	fn	sift_f2b_hook_dim_repalloc
 10	fn	sift_f2b_hook_dv_entry_rows
-25	fn	sift_f2b_hook_map_slab_check_exact
-10	fn	sift_f2b_open_translate_transient
+22	fn	sift_f2b_hook_map_slab_check_exact
 12	fn	sift_f2s_absorb
-8	fn	sift_f2s_bridge_unpin
 13	fn	sift_f2s_build_pairs
 12	fn	sift_f2s_commit_scopes
 14	fn	sift_f2s_commit_scopes_cas
@@ -366,7 +347,6 @@
 11	fn	sift_mem_init
 13	fn	sift_mpost_refresh_merge
 55	fn	sift_opt_get_dim_sparse
-10	fn	sift_part_read_granule_into
 10	fn	sift_part_read_granule_into
 15	fn	sift_pck2_overlay_pairmap
 14	fn	sift_pg_base_readiness_eval
@@ -435,9 +415,7 @@
 9	fn	sift_rs_f2a_scope_ring_excl_mask
 13	fn	sift_rs_f2a_scope_rmask_members
 5	fn	sift_rs_f2b_am_covers
-9	fn	sift_rs_f2b_bridge_mark_replacements
 6	fn	sift_rs_f2b_bridge_subxact_cb
-7	fn	sift_rs_f2b_bridge_xact_end
 7	fn	sift_rs_f2b_cow_dead_bytes
 21	fn	sift_rs_f2b_filter_live_replaced
 4	fn	sift_rs_f2b_probe_cache_inval
@@ -459,7 +437,6 @@
 9	fn	sift_scope_monthmap_bucket_granules
 13	fn	sift_scope_part_blocks
 15	fn	sift_scope_pck2_cursor_lookup
-14	fn	sift_scope_rmask_build
 13	fn	sift_scope_root_read
 13	fn	sift_scope_storage_open
 12	fn	sift_scope_storage_publish
@@ -467,7 +444,6 @@
 5	fn	sift_scope_sub_state_free
 4	fn	sift_sday_bytes
 11	fn	sift_spm_patched
-11	fn	sift_uncommitted_guard_track_part
 8	fn	slab_owns_any_cb
 8	fn	slice_at
 12	fn	sort_dedup_i64_raw
@@ -503,9 +479,7 @@
 16	fn	writer_init_one
 15	fn	zero
 1	sql	Set sift.max_maint_workers above zero or run sift.maintain()
-5	struct	CBridgeUnnamed
 5	struct	CFlipSpan
-12	struct	COpenNeed
 6	struct	CParCfg
 13	struct	CParOps
 5	struct	CParThreadArenas
@@ -514,7 +488,6 @@
 15	struct	CPdlPathSpec
 11	struct	CPdlPaths
 10	struct	CPreaggMergePart
-11	struct	CPreaggRange
 5	struct	CPreaggSoaSample
 6	struct	CPreaggVisibleParts
 15	struct	CProbeEnv
@@ -523,7 +496,6 @@
 10	struct	CScopeDvGran
 6	struct	CScopeExtentReader
 6	struct	CScopeGenerationRunV3
-10	struct	CScopeGranSourceFull
 7	struct	CScopeHotSubKey
 18	struct	CScopeKeyRangeChunk
 15	struct	CScopeMergeJob
@@ -534,12 +506,10 @@
 12	struct	CScopePartSource
 7	struct	CScopePartitionV3
 7	struct	CScopeProjEmTestStats
-6	struct	CScopeReadMask
 13	struct	CScopeRootV3
 14	struct	CScopeSlabCacheEntry
 7	struct	CScopeStorageFull
 8	struct	CScopeSubLruSlot
-5	struct	CSiftBridgeUnnamed
 6	struct	CSiftDerivedBase
 5	struct	CSiftEntRoutePartTriple
 6	struct	CSiftEntRoutePartsHdr
@@ -587,7 +557,6 @@
 10	struct	SiftCell
 9	struct	SiftCompactLineageSrcC
 7	struct	SiftCondLiteral
-6	struct	SiftDerivedBaseC
 6	struct	SiftDerivedIoHostC
 5	struct	SiftDerivedPreReclaim
 7	struct	SiftDerivedPredicateC
@@ -606,7 +575,6 @@
 6	struct	SiftPreaggDirtyRange
 11	struct	SiftPreaggDistIter
 9	struct	SiftPreaggDistinct
-6	struct	SiftPreaggDvStateC
 5	struct	SiftPreaggKeyBoundC
 6	struct	SiftPreaggMergeDictsC
 11	struct	SiftPreaggPartView
@@ -638,24 +606,19 @@
 1	text	INCLUDE columns must be supported numeric measures.
 1	text	Invalid compressed scope hot header.
 1	text	Invalid scope chunk payload.
-1	text	Invalid scope chunk payload.
-1	text	Invalid scope chunk payload.
 1	text	Invalid scope sub-chunk count.
 1	text	Narrow the timestamp range of excluded rows per scope key.
-1	text	Narrow the timestamp range per scope key.
-1	text	Narrow the timestamp range per scope key.
-1	text	Narrow the timestamp range per scope key.
 1	text	Narrow the timestamp range per scope key.
 1	text	Pin a base explicitly with WITH (base = 'index_name').
 1	text	REINDEX INDEX % puts it back in service.
 1	text	Retry the scope build and check temporary storage.
-1	text	Retry the scope build and check temporary storage.
+1	text	SLC range offset overflow
+1	text	SLC range out of bounds
 1	text	Scope extent read out of range.
 1	text	Scope hot header checksum mismatch.
 1	text	Scope opt sub-chunk lookup out of range.
 1	text	Specify one pairs declaration.
 1	text	The base must store % and cover every row that satisfies the
-1	text	The derived list has invalid granule dependencies.
 1	text	The derived list has invalid granule dependencies.
 1	text	The derived list header is truncated.
 1	text	The derived list predicate is invalid.
@@ -664,15 +627,6 @@
 1	text	The part has no usable TID index.
 1	text	The preaggregate granule directory has too many records.
 1	text	Unsupported distinct measure or too many distinct measures.
-1	text	Use fewer keys per member or cluster the scope.
-1	text	Use fewer keys per member or cluster the scope.
-1	text	Use fewer keys per member or cluster the scope.
-1	text	Use fewer keys per member or cluster the scope.
-1	text	Use fewer keys per member or cluster the scope.
-1	text	Use fewer keys per member or cluster the scope.
-1	text	Use fewer keys per member or cluster the scope.
-1	text	Use fewer keys per member or cluster the scope.
-1	text	Use fewer keys per member or cluster the scope.
 1	text	Use fewer keys per member or cluster the scope.
 1	text	Use fewer scope keys or partitions per summary build.
 1	text	asynchronous population of derived index \"%\" has no mainte
@@ -684,8 +638,6 @@
 1	text	invalid scope ring block fences
 1	text	list_lookup entity key must be unique
 1	text	orrupt scope object: bytes lie outside section
-1	text	orrupt scope object: bytes lie outside section
-1	text	orrupt scope object: malformed member postings section
 1	text	orrupt scope object: malformed member postings section
 1	text	orrupt scope object: section byte range exceeds section leng
 1	text	ound to base index \"%\
@@ -699,7 +651,6 @@
 1	text	scope join: damaged L1 day block
 1	text	scope join: damaged L1 excl block
 1	text	scope join: level-1 block length overflows
-1	text	scope join: level-1 member filter outside block
 1	text	scope join: level-1 member filter outside block
 1	text	scope level-1 month cube
 1	text	scope level-1 month directory

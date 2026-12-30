@@ -8,7 +8,7 @@ use crate::f2::scope::unnest::run::{unnest_batch_inner, unnest_open_run_inner, u
 use crate::f2::scope::unnest::two::outer::{CStreamParContResult, CStreamParValue, SIFT_AGG_MAX_KEYS};
 use crate::f2::scope::unnest::two::par_fold::vec_valid_at;
 use crate::f2::scope::unnest::two_plan::spine::{
-    fsum_count_acc, fsum_value_acc, outer_datum_word, two_cov_find, two_stream_key, two_stream_word_datum,
+    fsum_value, outer_datum_word, two_cov_find, two_stream_key, two_stream_word_datum,
 };
 use crate::f2::scope::unnest::two_plan::{
     STREAM_MAX_AGGS, StreamPlan, get_typbyval, probe_values, sift_agg_genkeys_datum, sift_agg_genkeys_is,
@@ -23,8 +23,8 @@ use crate::shared::{CSiftAggExt, CSiftAggSpec, CSiftBatchSel, CSiftF2GranOffer, 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
-use sift_pg_base::abi::sift_types::CAggAcc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::storage::leaf::custom_scan::{ExecClearTuple, ExecStoreVirtualTuple};
 use sift_vec::VEC_WORDS;
@@ -175,7 +175,7 @@ pub(crate) unsafe fn ts_finalize_cell(
     coded: u32,
     cell_keys: *const Datum,
     cell_valid: u32,
-    cell_acc: *const CAggAcc,
+    cell_acc: *const Acc,
     for_outer: bool,
     row_out: *mut CStreamParContResult,
     agg_d: *mut Datum,
@@ -203,12 +203,9 @@ pub(crate) unsafe fn ts_finalize_cell(
             for j in 0..naggs {
                 let avg = spec_aggs[j].kind == sift_abi::agg::SAGG_AVG;
                 let acc = &cacc[j];
-                let n = if avg { fsum_count_acc(acc) } else { acc.n };
+                let n = if avg { acc.fsum_rows() } else { acc.n };
                 if avg {
-                    let mut sum = 0.0f64;
-                    if n > 0 {
-                        fsum_value_acc(acc, &mut sum)?;
-                    }
+                    let sum = if n > 0 { fsum_value(acc)? } else { 0.0 };
                     ro.agg[j] = CStreamParValue { avg: if n > 0 { (sum + 0.0) / (n as f64) } else { 0.0 } };
                 } else {
                     ro.agg[j] = CStreamParValue { count: n };
@@ -222,10 +219,9 @@ pub(crate) unsafe fn ts_finalize_cell(
             for j in 0..naggs {
                 let avg = spec_aggs[j].kind == sift_abi::agg::SAGG_AVG;
                 let acc = &cacc[j];
-                let n = if avg { fsum_count_acc(acc) } else { acc.n };
+                let n = if avg { acc.fsum_rows() } else { acc.n };
                 let d = if avg && n > 0 {
-                    let mut sum = 0.0f64;
-                    fsum_value_acc(acc, &mut sum)?;
+                    let sum = fsum_value(acc)?;
                     ((sum + 0.0) / (n as f64)).to_bits() as usize
                 } else {
                     n as usize

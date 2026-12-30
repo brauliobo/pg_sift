@@ -4,12 +4,9 @@
 1	const	CIDROID
 1	const	EXTENT_TARGET
 1	const	FG_IDLE_US
-1	const	F_COUNT_ANY
-1	const	F_COUNT_STAR
 1	const	HOR_CBS_DONE
 1	const	INETOID
 1	const	INT4_LESS_OPERATOR
-1	const	IS_NOT_TRUE
 1	const	PAR_EXIT_REG
 1	const	PG_PD_LOWER_OFF
 1	const	POOL_PTR
@@ -40,21 +37,17 @@
 1	const	SIFT_TIDB_POINT_MAX
 1	const	SIFT_TID_SHARDS
 1	const	SIFT_UNLEASED_CAP
-1	const	SIFT_VN_MAX_FACTORS
 1	const	VM_MAPSIZE
 1	const	WORKER_REFUSED_PTR
 1	const	WORKER_SLOTS_PTR
 4	fn	alloc_in_cx_or_raise
 10	fn	bt_commute
-5	fn	build_sum_coalesce0
 9	fn	cancel_lead
 6	fn	cat_lookup_func
 6	fn	cat_lookup_oid
 11	fn	cc_query_rs
 3	fn	close
 16	fn	configure
-3	fn	const_info
-4	fn	const_info
 8	fn	core_ereport
 4	fn	core_tranche_new
 4	fn	core_tranche_register
@@ -67,7 +60,6 @@
 5	fn	dsm_host_addin_unlock
 7	fn	dsm_host_raise_invariant
 6	fn	dyn_ctrl_get
-7	fn	expr_evaluate
 3	fn	from
 7	fn	has_lower_claim
 10	fn	hash_search
@@ -85,10 +77,8 @@
 6	fn	leaf_find
 9	fn	load_loc_relaxed
 33	fn	mutate_impl
-3	fn	nulltest_info
 3	fn	on_unpin
 9	fn	par_cv_prep
-4	fn	param_info
 3	fn	prog_xact_cb
 4	fn	put
 15	fn	qual_saop_inspect
@@ -101,7 +91,6 @@
 26	fn	scope_intersect
 6	fn	sel_andnot_into
 9	fn	set_active_participant_state
-3	fn	set_eval_row
 9	fn	shm_lease_fill_exit
 13	fn	sift_agg_join_paths
 3	fn	sift_agg_join_subquery_blocking
@@ -192,7 +181,6 @@
 8	fn	slot_is_derived_incr
 10	fn	step_progress_current
 5	fn	store_loc_relaxed
-5	fn	store_loc_relaxed
 7	fn	strip_relabel
 3	fn	table_const_type
 10	fn	vac_lock_held
@@ -220,7 +208,6 @@
 14	struct	CMaintRefused
 12	struct	CMaintSwitch
 9	struct	CMaintTally
-11	struct	CManifestEntryDelta
 5	struct	CMemContextCallback
 8	struct	CNoteMaintObs
 9	struct	COrderOps
@@ -245,7 +232,6 @@
 9	struct	CTidIdxView
 5	struct	CTidTable
 13	struct	CZoneOps
-5	struct	Coalesce
 5	struct	LeaseLocKey
 8	struct	SiftCDictCacheStats
 5	struct	SiftStreamDictStats
@@ -265,15 +251,14 @@
 1	text	Use the index of one of its partitions.
 1	text	\"%\" is a partitioned index, which holds no data
 1	text	\"%\" is not a sift index
-1	text	\"%\" is not a sift index
 1	text	eloption \"%\" is deprecated and ignored
 1	text	eloption \"%\" is the older name of \"%\
 1	text	invalid item \"%\" in sift.test_limits
 1	text	invalid value \"%\" for limit \"%\
 1	text	sift index \"%\" cannot grow past % blocks
 1	text	sift maintenance launche
-1	text	sift maintenance launche
 1	text	sift.async_maintenance is off
 1	text	sift: could not rewind a spool file
 1	text	sift: direction B takes chunks of hits
 1	text	sift: invalid stream alignment %
+1	text	sift: the header page of a segment would take % bytes, its p

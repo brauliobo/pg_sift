@@ -2,10 +2,10 @@ use crate::consts::ASRC_MEAS;
 use crate::preagg::cells::{CCellsAggInfo, CPreaggCellsView, CSiftPreaggDistRef, CSiftPreaggMeasure};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::scope::CSiftKeyDict;
-use crate::source::totals::CAggAcc;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::agg::SAGG_COUNT_STAR;
 use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftVec;
@@ -16,7 +16,7 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{pg_chunk_cx, pg_list_free, pg_list_len, pg_list_nth, pg_mcxt_alloc, pg_pfree};
 use sift_pg_table::col::api::SiftColSchema;
-pub(crate) unsafe fn sift_f2e_pg_cells_f64_sum_acc(hi: f64, lo: f64, n: i64, out: *mut CAggAcc) {
+pub(crate) unsafe fn sift_f2e_pg_cells_f64_sum_acc(hi: f64, lo: f64, n: i64, out: *mut Acc) {
     let _a = unsafe { leaf::preaggregate::GroupAccOfF64Sum::new(hi, lo, n, out.cast()).query() };
 }
 pub(crate) unsafe fn sift_f2e_pg_cells_view(
@@ -95,7 +95,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_line_acc(
     pb: *const sift_abi::HostPreaggBlock,
     j: c_int,
     pm: *const CSiftPreaggMeasure,
-    out: *mut CAggAcc,
+    out: *mut Acc,
 ) -> bool {
     let (pb_m, pm_m) = (pb.cast_mut(), pm.cast_mut());
     let a = unsafe { leaf::preaggregate::AggLinearFits::new(j, pb_m.cast(), pm_m.cast(), out.cast()).query() };
@@ -106,7 +106,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_hll_acc<R>(
     gran: *const c_void,
     sk_idx: c_int,
     r: *const R,
-    out: *mut CAggAcc,
+    out: *mut Acc,
 ) -> Result<bool, SiftError> {
     let (pb_m, gran_m, r_m) = (pb.cast_mut(), gran.cast_mut(), r.cast_mut());
     let mut a = leaf::preaggregate::PreaggSketchMerge::new(sk_idx, pb_m.cast(), gran_m.cast(), r_m.cast(), out.cast());
@@ -163,7 +163,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_ensure_fold_bufs(
     need: u32,
     naggs: c_int,
     cells_out: &mut *mut c_int,
-    acc_out: &mut *mut CAggAcc,
+    acc_out: &mut *mut Acc,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut a0 = leaf::preaggregate::Spec { arg0: pa, ..Default::default() };
@@ -172,13 +172,13 @@ pub(crate) unsafe fn sift_f2e_pg_cells_ensure_fold_bufs(
         pg_try(|eb| a2.call(eb))?;
         let fold_cap = a0.index3 as u32;
         let mut fold_cells: *mut c_int = a2.arg6.cast();
-        let mut fold_acc: *mut CAggAcc = a2.arg7.cast();
+        let mut fold_acc: *mut Acc = a2.arg7.cast();
         if need > fold_cap {
             let owner = pg_chunk_cx(pa);
             let ncap = need.max(fold_cap.saturating_mul(2));
             let alloc = |bytes: usize| crate::common::call_eb(|eb| pg_mcxt_alloc(owner, bytes, 0, false, eb));
             let nc = alloc((ncap as usize) * size_of::<c_int>())?;
-            let na = alloc((ncap as usize) * (naggs.max(1) as usize) * size_of::<CAggAcc>())?;
+            let na = alloc((ncap as usize) * (naggs.max(1) as usize) * size_of::<Acc>())?;
             pg_pfree(fold_cells.cast());
             pg_pfree(fold_acc.cast());
             fold_cells = nc.cast();
@@ -207,7 +207,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_scope_mult_scale<G>(
 pub(crate) unsafe fn sift_f2e_pg_cells_scope_scale(
     pa: *const c_void,
     pb: *const sift_abi::HostPreaggBlock,
-    acc: *mut CAggAcc,
+    acc: *mut Acc,
     mult: u32,
 ) -> bool {
     let (pb_m, pa_m) = (pb.cast_mut(), pa.cast_mut());
@@ -361,7 +361,7 @@ pub(crate) unsafe fn sift_f2e_pg_map_match_cell<G>(
     grp: *const G,
     key_bytes: *const c_char,
     key_len: u32,
-    out: *mut CAggAcc,
+    out: *mut Acc,
 ) -> Result<bool, SiftError> {
     unsafe {
         let naggs = (&*spec_p).naggs;
@@ -408,7 +408,7 @@ pub(crate) unsafe fn sift_f2e_pg_preagg_merge_cells<G>(
     gran: *const G,
     cells: *const c_int,
     ncells: c_int,
-    acc: *const CAggAcc,
+    acc: *const Acc,
 ) -> Result<(), SiftError> {
     let mut a = leaf::preaggregate::AggPreaggMergeCells::new(
         ncells,

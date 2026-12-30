@@ -3,6 +3,8 @@ use crate::source::totals;
 use crate::stats::colstat;
 use core::ffi::c_void;
 #[cfg(feature = "host-pg")]
+use sift_abi::acc::Acc;
+#[cfg(feature = "host-pg")]
 use sift_abi::ffi::{CSiftGranuleDesc, CSiftSecDirEntry};
 use sift_abi::handles::SiftPart;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -16,7 +18,6 @@ use sift_pg_f2_storage::storage::abi::base::CPartHeaderData;
 #[cfg(feature = "host-pg")]
 use sift_pg_f2_storage::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 #[cfg(feature = "host-pg")]
-use totals::CAggAcc;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn gd_nrows(gd: *const CSiftGranuleDesc) -> u32 {
@@ -406,7 +407,7 @@ pub(crate) unsafe fn cells_star_key_info(
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn map_counts(spec_p: *const CSiftAggSpec, rows: u64, acc: *mut totals::CAggAcc) {
+pub(crate) unsafe fn map_counts(spec_p: *const CSiftAggSpec, rows: u64, acc: *mut sift_abi::acc::Acc) {
     unsafe {
         use sift_abi::agg::SAGG_COUNT_STAR;
         use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
@@ -419,12 +420,12 @@ pub(crate) unsafe fn map_counts(spec_p: *const CSiftAggSpec, rows: u64, acc: *mu
     }
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn scope_scale_all(spec_p: *const CSiftAggSpec, acc_p: *mut CAggAcc, mult: u32) -> bool {
+pub(crate) unsafe fn scope_scale_all(spec_p: *const CSiftAggSpec, acc_p: *mut Acc, mult: u32) -> bool {
     unsafe {
         use sift_abi::agg::SAGG_COUNT_DISTINCT;
         use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
         let s = &*spec_p.cast::<CSiftAggSpec>();
-        let accs = acc_p.cast::<totals::CAggAcc>();
+        let accs = acc_p.cast::<sift_abi::acc::Acc>();
         for j in 0..(s.naggs.max(0) as usize) {
             let a = s.agg.add(j);
             if (*a).kind == SAGG_COUNT_DISTINCT {

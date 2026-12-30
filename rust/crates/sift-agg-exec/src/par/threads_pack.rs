@@ -1,64 +1,13 @@
 //! Safe Rust parallel thread-pool shape planning, active-row column packing,
-//! deterministic `fsum_of_double`, and emit-row unpacking for `src/agg/par/threads_pg*.c`
+//! and emit-row unpacking for `src/agg/par/threads_pg*.c`
 //! (`#![forbid(unsafe_code)]`).
 
+use sift_abi::acc::Acc;
 use sift_abi::agg::{
     SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM, SIFT_STR_NULL,
 };
 use sift_abi::pg::{DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
 pub(crate) const PAR_SIGN_FLIP: u64 = 1u64 << 63;
-
-const FSUM_BITS: i32 = 26;
-const FSUM_MASK: u128 = (1u128 << FSUM_BITS) - 1;
-const FSUM_HI_SHIFT: u32 = 48;
-const FSUM_FLAG_SHIFT: u32 = 56;
-const FSUM_NAN: u64 = 1;
-const FSUM_PINF: u64 = 2;
-const FSUM_NINF: u64 = 4;
-const FSUM_POS_ZERO: u64 = 8;
-
-/// Bit-identical mirror of `fsum_of_double(sum, count)` (`src/agg/accumulator.h`).
-/// Returns `(n, v0, v1, aux)`.
-#[must_use]
-pub fn fsum_of_double(sum: f64, count: i64) -> (i64, u64, i64, i64) {
-    let mut n = count;
-    if count <= 0 {
-        return (n, 0, 0, 0);
-    }
-    if sum.is_nan() {
-        n |= (FSUM_NAN << FSUM_FLAG_SHIFT) as i64;
-        return (n, sum.to_bits(), 0, 0);
-    }
-    if sum.is_infinite() {
-        let fl = if sum > 0.0 { FSUM_PINF } else { FSUM_NINF };
-        n |= (fl << FSUM_FLAG_SHIFT) as i64;
-        return (n, 0, 0, 0);
-    }
-    if sum == 0.0 {
-        if !sum.is_sign_negative() {
-            n |= (FSUM_POS_ZERO << FSUM_FLAG_SHIFT) as i64;
-        }
-        return (n, 0, 0, 0);
-    }
-    let u = sum.to_bits();
-    let e = ((u >> 52) & 0x7ff) as i32;
-    let m = (u & ((1u64 << 52) - 1)) | if e != 0 { 1u64 << 52 } else { 0 };
-    let pos = if e != 0 { e - 1 } else { 0 };
-    let top = (pos + 52) / FSUM_BITS;
-    n = (((n as u64) & !(0xffu64 << FSUM_HI_SHIFT)) | (((top + 1) as u64) << FSUM_HI_SHIFT)) as i64;
-    let s = pos - FSUM_BITS * (top - 2);
-    let t = if s >= 0 {
-        u128::from(m) << (s as u32)
-    } else if -s < 64 {
-        u128::from(m >> ((-s) as u32))
-    } else {
-        0u128
-    };
-    let d0 = (t >> (2 * FSUM_BITS)) as i64;
-    let d1 = ((t >> FSUM_BITS) & FSUM_MASK) as i64;
-    let d2 = (t & FSUM_MASK) as i64;
-    if (u >> 63) != 0 { (n, (-d0) as u64, -d1, -d2) } else { (n, d0 as u64, d1, d2) }
-}
 
 /// Computes accumulator word count for one aggregate call in `PAR_KIND_GROUP` (`grp_agg_words`).
 /// Returns `-1` when unsupported.
@@ -127,7 +76,7 @@ pub fn pack_nonnull_flags(n: u32, active: &[u64], isnull: &[bool], out: &mut [u6
     });
 }
 
-/// Packs active row `f64` values into 4-word `fsum_of_double` columns (`grp_fill` float sums).
+/// Packs active row `f64` values into the four columns of their [`Acc`] (`grp_fill` float sums).
 pub fn pack_fsum_active(
     n: u32,
     active: &[u64],
@@ -139,18 +88,8 @@ pub fn pack_fsum_active(
     w3: &mut [u64],
 ) {
     for_each_active_row(n, active, |r, i| {
-        if isnull[r] {
-            w0[i] = 0;
-            w1[i] = 0;
-            w2[i] = 0;
-            w3[i] = 0;
-        } else {
-            let (an, av0, av1, aaux) = fsum_of_double(fvals[r], 1);
-            w0[i] = an as u64;
-            w1[i] = av0;
-            w2[i] = av1 as u64;
-            w3[i] = aaux as u64;
-        }
+        let acc = if isnull[r] { Acc::default() } else { Acc::of_f64_sum(fvals[r], 1) };
+        [w0[i], w1[i], w2[i], w3[i]] = acc.words();
     });
 }
 

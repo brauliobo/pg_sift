@@ -4,13 +4,13 @@ use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::soa::CSoaFoldView;
 use crate::preagg::time::CSiftPreaggQual;
 use crate::source::pred::CColView;
-use crate::source::totals::CAggAcc;
 use crate::stats::card_mstats::{CSiftCardJoint, F2ColCardStats};
 use crate::two::star_read::CSiftPreaggReadSpec;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::HostRel;
+use sift_abi::acc::Acc;
 use sift_abi::agg::SIFT_VEC_LEN;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_host::SiftError;
@@ -84,7 +84,7 @@ pub(crate) unsafe fn sift_f2e_pg_elem_eval_one(
     pg_try(|eb| unsafe { a.call(eb) })
 }
 pub(crate) unsafe fn sift_f2e_pg_group_merge_count(group: *mut c_void, count: u32) -> Result<(), SiftError> {
-    let mut acc: CAggAcc = CAggAcc::default();
+    let mut acc: Acc = Acc::default();
     acc.n = i64::from(count);
     let mut a = leaf::preaggregate::AggGroupMergeCells::new(group.cast(), (&raw mut acc).cast());
     pg_try(|eb| unsafe { a.call(eb) })
@@ -437,7 +437,7 @@ pub(crate) unsafe fn sift_f2e_pg_soa_finish_batch(
     pa: *mut c_void,
     pb: *const sift_abi::HostPreaggBlock,
     _cd: *const CSiftPreaggCubeDesc,
-    acc: *const CAggAcc,
+    acc: *const Acc,
     nout: u16,
     used_dict32: bool,
 ) -> Result<(), SiftError> {

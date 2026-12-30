@@ -3,6 +3,7 @@
 13	block	ensure_aos_meas_flat
 10	block	filter_vals_dense_branching
 11	block	flush_fact_accs
+9	block	get_sub_vec_sparse
 10	block	pack_bins_stream
 12	block	unpack_cell
 1	const	BATCH_CD
@@ -102,9 +103,7 @@
 1	const	SIFT_PREAGG_SKETCH_VERSION
 1	const	SIFT_PREAGG_SOA_VERSION
 1	const	SIFT_PREAGG_V2_MAX_DIMS
-1	const	SIFT_PREAGG_V2_MAX_DIMS
 1	const	SIFT_PREAGG_V2_MAX_DIST
-1	const	SIFT_PREAGG_V2_MAX_MEAS
 1	const	SIFT_PREAGG_V2_MAX_MEAS
 1	const	SIFT_PREAGG_V2_MAX_SKETCHES
 1	const	SIFT_PREAGG_V2_PACKED_VERSION
@@ -127,30 +126,15 @@
 1	const	UNSETTLED_DV
 1	const	V2_WIRE_SIZE
 1	const	WIRE_SIZE
-1	const	WIRE_SIZE
-1	const	WIRE_SIZE
-1	const	WIRE_SIZE
-1	const	WIRE_SIZE
-1	const	WIRE_SIZE
-1	const	WIRE_SIZE
-1	const	WIRE_SIZE
 12	fn	add_cube_dim
 2	fn	cell_ndist
 5	fn	children_by_group
 6	fn	cmp
-6	fn	decode
-6	fn	decode
-7	fn	decode
-9	fn	decode
 12	fn	decode
 19	fn	decode_u64_stream_or_zero
 3	fn	dict_bsearch_bytes
 4	fn	elem_group_leaf
-3	fn	encode_into
-4	fn	encode_into
-4	fn	encode_into
 7	fn	encode_into
-9	fn	encode_into
 11	fn	ensure_aos_bins
 16	fn	ensure_bins_flat
 7	fn	ensure_meas
@@ -162,18 +146,16 @@
 8	fn	find_group
 4	fn	find_scalar_leaf
 24	fn	from_u8
-9	fn	get_sub_vec_sparse
 9	fn	group
 11	fn	is_int_dist_mode
 4	fn	lead_bloom_bits
-6	fn	load_le_u64_partial
 6	fn	neumaier_accum
-5	fn	read_at
+7	fn	read_at
 9	fn	read_mixed_eq_mask_into
 6	fn	rebuild_slots
 11	fn	resolve_stream
 5	fn	resolve_stream_slice
-5	fn	skip_sub_vec
+4	fn	skip_sub_vec
 10	fn	unpack_measures_into_aos
 19	struct	CCubeDescV2
 5	struct	CDerivedPreReclaim
@@ -210,7 +192,6 @@
 5	struct	SiftPreaggGranCount
 9	struct	SiftPreaggSecHdr
 11	struct	SiftTransformCorrectionC
-7	struct	SiftWriteRangesPlanC
 6	struct	SoaReuseResult
 1	text	Too many dimensions in grouping set.
 1	text	aos buffer allocation failed
@@ -221,38 +202,17 @@
 1	text	invalid fact enum code/cnt stream
 1	text	invalid fact enum nn stream
 1	text	invalid fact_count subve
-1	text	invalid fact_count subve
-1	text	invalid full fact bins subve
 1	text	invalid full fact bins subve
 1	text	invalid full fact float meas
-1	text	invalid full fact float meas
-1	text	invalid full fact float meas
-1	text	invalid mixed fact bins mask
 1	text	invalid mixed fact bins mask
 1	text	invalid mixed fact bins subve
-1	text	invalid mixed fact bins subve
-1	text	invalid mixed fact bins subve
 1	text	invalid mixed fact float meas
-1	text	invalid mixed fact float meas
-1	text	invalid mixed fact float meas
-1	text	invalid mixed fact meas mask
 1	text	invalid mixed fact meas mask
 1	text	invalid soa bins stream
 1	text	invalid soa dim stream
-1	text	invalid soa dim stream
-1	text	invalid soa dim stream
-1	text	invalid soa dim stream
-1	text	invalid soa dim stream
-1	text	invalid soa dim stream
 1	text	invalid soa dist stream
 1	text	invalid soa flags stream
-1	text	invalid soa flags stream
 1	text	invalid soa measure stream
-1	text	invalid soa measure stream
-1	text	invalid soa measure stream
-1	text	invalid soa measure stream
-1	text	invalid soa rows stream
-1	text	invalid soa rows stream
 1	text	invalid soa rows stream
 1	text	malformed compact cell record
 1	text	sketch \"%\" is not a supported leaf of the selected base pa

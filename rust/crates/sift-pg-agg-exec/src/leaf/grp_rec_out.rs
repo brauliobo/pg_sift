@@ -1,4 +1,3 @@
-use crate::abi::agg::CAggAcc;
 use crate::abi::misc::sift_agg_exact_float;
 use crate::abi::pg_leaves::c_try;
 use crate::abi::spec::{CSiftAggCall, SIFT_AGG_MAX_KEYS};
@@ -25,6 +24,7 @@ use crate::spill::group_ops::sift_rs_group_spill_if_over;
 use core::ffi::c_void;
 use core::ptr;
 use core::sync::atomic::Ordering;
+use sift_abi::acc::Acc;
 use sift_abi::pg::NUMERICOID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -75,7 +75,7 @@ pub(super) fn int_datum(typid: u32, x: i64) -> Result<u64, SiftError> {
 const SIFT_AGG_FSUM_MAX_ROWS: i64 = 137_438_953_472;
 
 #[inline(always)]
-fn try_fsum_finite(acc: &CAggAcc) -> Option<f64> {
+fn try_fsum_finite(acc: &Acc) -> Option<f64> {
     let u = acc.n as u64;
     let flags = (u >> FSUM_FLAG_SHIFT) as u32;
     if (flags & (FSUM_NAN | FSUM_PINF | FSUM_NINF)) != 0 {
@@ -100,7 +100,7 @@ enum ScalarAggFast {
     Fallback,
 }
 
-fn try_scalar_agg_datum(a: &CSiftAggCall, acc: &CAggAcc) -> ScalarAggFast {
+fn try_scalar_agg_datum(a: &CSiftAggCall, acc: &Acc) -> ScalarAggFast {
     let kind = a.kind;
     if agg_is_gen(kind) {
         return ScalarAggFast::Fallback;
@@ -189,7 +189,7 @@ fn try_scalar_agg_datum(a: &CSiftAggCall, acc: &CAggAcc) -> ScalarAggFast {
 unsafe fn finish_scalar_agg_datum(
     g: *const CSiftAggGroup,
     a: *const CSiftAggCall,
-    acc: *const CAggAcc,
+    acc: *const Acc,
 ) -> Result<(u64, bool), SiftError> {
     unsafe {
         match try_scalar_agg_datum(&*a, &*acc) {
@@ -209,7 +209,7 @@ unsafe fn finish_scalar_agg_datum(
 pub(crate) unsafe fn agg_datum(
     g: *const CSiftAggGroup,
     a: *const CSiftAggCall,
-    acc: *const CAggAcc,
+    acc: *const Acc,
     mask: u32,
 ) -> Result<(u64, bool), SiftError> {
     unsafe {
@@ -247,7 +247,7 @@ pub unsafe fn sift_rs_group_tlht_next(
     set: *mut CAggSet,
     values: *mut u64,
     isnull: *mut bool,
-    acc_out: *mut *const CAggAcc,
+    acc_out: *mut *const Acc,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut bht, mut s) = (ptr::null(), ptr::null());
@@ -376,7 +376,7 @@ pub unsafe fn sift_rs_group_fold_rec(
         let bulk_slot = sift_rs_group_bulk_alloc_slot(g.cast(), key, key_nulls);
         if !bulk_slot.is_null() {
             for j in 0..spec.naggs as usize {
-                let mut inp = CAggAcc { n: 0, v0: 0, v1: 0, aux: 0 };
+                let mut inp = Acc { n: 0, v0: 0, v1: 0, aux: 0 };
                 sift_rs_group_acc_of_in(spec.agg.add(j).cast(), acc.add(j), &mut inp);
                 let st = sift_rs_group_merge_acc(g, spec.agg.add(j), bulk_slot.add(j), &raw const inp, err);
                 if !st.is_ok() {
@@ -391,7 +391,7 @@ pub unsafe fn sift_rs_group_fold_rec(
         };
         for j in 0..spec.naggs as usize {
             let a = spec.agg.add(j);
-            let mut inp = CAggAcc { n: 0, v0: 0, v1: 0, aux: 0 };
+            let mut inp = Acc { n: 0, v0: 0, v1: 0, aux: 0 };
             sift_rs_group_acc_of_in(a.cast(), acc.add(j), &mut inp);
             let dst = state.add(*(*g).off.add(j) as usize);
             let ai = &*acc.add(j);
@@ -431,7 +431,7 @@ pub unsafe fn sift_rs_group_key_datums(
 pub unsafe fn sift_rs_group_agg_datum(
     g: *const CSiftAggGroup,
     a: *const CSiftAggCall,
-    acc: *const CAggAcc,
+    acc: *const Acc,
     mask: u32,
     val_out: *mut u64,
     isnull_out: *mut bool,
@@ -441,7 +441,7 @@ pub unsafe fn sift_rs_group_agg_datum(
 pub unsafe fn sift_rs_group_raise_overflow(
     g: *const CSiftAggGroup,
     mask: u32,
-    acc: *const CAggAcc,
+    acc: *const Acc,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let spec = &*(*g).spec;

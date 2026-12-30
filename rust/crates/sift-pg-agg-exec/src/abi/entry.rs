@@ -1,4 +1,3 @@
-use crate::abi::agg::CAggAcc;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel, CSiftSaltedHT};
 use crate::first::exec::{
@@ -44,6 +43,7 @@ use crate::win::stream_step::{sift_rs_window_create, sift_rs_window_step};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_abi::acc::Acc;
 use sift_abi::handles::{ExprState, SiftAggSpec, SiftTwoExtPlan};
 use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe fn group_dist_init(g: *mut CSiftAggGroup) {
@@ -66,7 +66,7 @@ pub unsafe fn sift_agg_first_next(f: *mut CSiftAggFirst, sl: *mut c_void) -> boo
 pub unsafe extern "C" fn sift_agg_group_merge_cells(
     g: *mut CSiftAggGroup,
     kv: *const *mut CSiftVec,
-    acc: *const CAggAcc,
+    acc: *const Acc,
     n: u16,
 ) {
     unsafe {
@@ -79,7 +79,7 @@ pub unsafe extern "C" fn sift_agg_group_update_cells(
     bs: *const CSiftBatchSel,
     kv: *const *mut CSiftVec,
     av: *const *mut CSiftVec,
-    acc: *const CAggAcc,
+    acc: *const Acc,
 ) {
     let fm = if av.is_null() { 0 } else { u64::MAX };
     unsafe {
@@ -91,7 +91,7 @@ pub unsafe extern "C" fn sift_agg_group_update_cells_prov(
     bs: *const CSiftBatchSel,
     kv: *const *mut CSiftVec,
     av: *const *mut CSiftVec,
-    acc: *const CAggAcc,
+    acc: *const Acc,
     fm: u64,
     am: *const u8,
 ) {
@@ -415,14 +415,14 @@ pub unsafe extern "C" fn group_compact_any(g: *const CSiftAggGroup, s: *const CA
     }
     found
 }
-pub unsafe fn group_compact_next(g: *mut CSiftAggGroup, s: *mut CAggSet, v: *mut u64, n: *mut bool) -> *const CAggAcc {
+pub unsafe fn group_compact_next(g: *mut CSiftAggGroup, s: *mut CAggSet, v: *mut u64, n: *mut bool) -> *const Acc {
     let mut acc = ptr::null();
     unsafe {
         pg_global::call(|eb| sift_rs_group_compact_next(g, s, v, n, &raw mut acc, eb));
     }
     acc
 }
-pub unsafe fn group_tlht_next(g: *mut CSiftAggGroup, s: *mut CAggSet, v: *mut u64, n: *mut bool) -> *const CAggAcc {
+pub unsafe fn group_tlht_next(g: *mut CSiftAggGroup, s: *mut CAggSet, v: *mut u64, n: *mut bool) -> *const Acc {
     let mut acc = ptr::null();
     unsafe {
         pg_global::call(|eb| crate::common::status(sift_rs_group_tlht_next(g, s, v, n, &raw mut acc), eb));
@@ -486,7 +486,7 @@ pub unsafe extern "C" fn group_ht_any(
 pub unsafe fn group_agg_datum(
     g: *const CSiftAggGroup,
     a: *const CSiftAggCall,
-    acc: *const CAggAcc,
+    acc: *const Acc,
     m: u32,
     isn: *mut bool,
 ) -> u64 {
@@ -496,7 +496,7 @@ pub unsafe fn group_agg_datum(
     }
     d
 }
-pub unsafe extern "C" fn group_raise_overflow(g: *const CSiftAggGroup, m: u32, acc: *const CAggAcc) -> bool {
+pub unsafe extern "C" fn group_raise_overflow(g: *const CSiftAggGroup, m: u32, acc: *const Acc) -> bool {
     unsafe {
         pg_global::call(|eb| crate::common::status(sift_rs_group_raise_overflow(g, m, acc), eb));
     }

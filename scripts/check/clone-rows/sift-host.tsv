@@ -15,7 +15,6 @@
 1	const	FSUM_BITS
 1	const	FSUM_FLAG_MASK
 1	const	FSUM_FLAG_SHIFT
-1	const	FSUM_HI_SHIFT
 1	const	FSUM_NAN
 1	const	FSUM_NINF
 1	const	FSUM_PINF
@@ -155,7 +154,6 @@
 1	const	SIFT_MSTEP_GONE
 1	const	SIFT_MSTEP_MORE
 1	const	SIFT_PAGE_DATA_OFFSET
-1	const	SIFT_PAGE_DATA_OFFSET
 1	const	SIFT_PAGE_OPAQUE_SIZE
 1	const	SIFT_PART_ID_ANY
 1	const	SIFT_PART_LOCK_STRIPES
@@ -223,7 +221,6 @@
 7	fn	entry_mut
 4	fn	list_items
 6	fn	list_pair
-6	fn	list_pair
 5	fn	log
 5	fn	prereq
 6	fn	read_page
@@ -262,14 +259,8 @@
 5	struct	SiftTidRowLoc
 1	text	MemHost pages lock poisoned
 1	text	MemHost xlog lock poisoned
-1	text	MemHost xlog lock poisoned
-1	text	Use CAbiHost for compression tests.
-1	text	Use CAbiHost for compression tests.
 1	text	Use CAbiHost for compression tests.
 1	text	Use CAbiHost for decompression tests.
-1	text	Use CAbiHost for decompression tests.
-1	text	Use CAbiHost for decompression tests.
-1	text	Use ShadowDisk, MemHost, or a WAL-capable Host implementatio
 1	text	Use ShadowDisk, MemHost, or a WAL-capable Host implementatio
 1	text	XlogSlot % is out of bounds for XlogGuard
 1	text	XlogSlot belongs to a different XlogGuard transaction

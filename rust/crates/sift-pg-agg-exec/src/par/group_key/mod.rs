@@ -1,4 +1,5 @@
-use sift_abi::agg::SIFT_STR_NULL;
+use sift_abi::agg::{SAGG_AVG, SAGG_SUM, SIFT_STR_NULL};
+use sift_abi::pg::FLOAT8OID;
 use sift_pg_base::guard::opt_slice;
 mod record;
 use crate::abi::par::SIFT_PAR_GROUP_BY_KEY;
@@ -11,14 +12,14 @@ use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 pub use record::*;
+use sift_abi::acc::Acc;
+use sift_abi::float::NanRule;
+use sift_agg_vexpr::group::agg_nan_op_index;
 use sift_ht::hash::{hash_lenpfx, hash1};
 use sift_pg_core::sys::runtime::shm_par::CRadixOut;
 use sift_simd::agg::f8_cmp;
-use sift_vec::float_ord::{NanFoldTable, NanOp};
 const ROWS_HALF_SLOT_MAX: u64 = 1u64 << 31;
 use crate::consts::{CMP_NO_ID, SIFT_RADIX_BITS, SIFT_RADIX_LINE};
-use sift_pg_base::abi::consts::{FSUM_COUNT_MASK, FSUM_FLAG_MASK, FSUM_FLAG_SHIFT, FSUM_HI_SHIFT};
-const FSUM_FLAG_NAN: u64 = 1;
 pub use crate::par::derive::CSiftStrRef;
 /// C-ABI mirror of `SiftParGroupSpec` (`src/agg/par/ffi.h`, size 80).
 #[repr(C)]
@@ -88,69 +89,8 @@ fn cmp_str_hash(p: &[u8]) -> u64 {
 use crate::group::cmp::cmp_key_hash as cmp_key_hash_local;
 use crate::group::compact::{cmp_count, cmp_find};
 use crate::group::str_keys::sstr_upsert;
-pub fn fsum_combine_words(d: &mut [u64; 4], s: &[u64; 4], is_avg: bool) {
-    let d_n = d[0];
-    let s_n = s[0];
-    let d_top = (((d_n >> FSUM_HI_SHIFT) & 0xff) as i32) - 1;
-    let s_top = (((s_n >> FSUM_HI_SHIFT) & 0xff) as i32) - 1;
-    let d_fl = (d_n >> FSUM_FLAG_SHIFT) & 15;
-    let s_fl = (s_n >> FSUM_FLAG_SHIFT) & 15;
-    let count = (d_n & FSUM_COUNT_MASK).wrapping_add(s_n & FSUM_COUNT_MASK);
-    let flags = (d_fl | s_fl) << FSUM_FLAG_SHIFT;
-    if (s_fl & FSUM_FLAG_NAN) != 0 {
-        let s_nan_raw = f64::from_bits(s[1]);
-        let s_nan = if (s_n & FSUM_COUNT_MASK) == 1 { s_nan_raw } else { f64::from_bits(s[1] | 0x0008_0000_0000_0000) };
-        let out_nan = if (d_fl & FSUM_FLAG_NAN) != 0 {
-            let d_nan = if (d_n & FSUM_COUNT_MASK) == 1 {
-                f64::from_bits(d[1])
-            } else {
-                f64::from_bits(d[1] | 0x0008_0000_0000_0000)
-            };
-            let op = NanOp::for_agg(is_avg, false);
-            let next_mask = core::array::from_fn(|i| crate::host::nan_next_mask(i));
-            let table = NanFoldTable { next_mask };
-            table.fold(op, d_nan, s_nan)
-        } else {
-            s_nan_raw
-        };
-        d[1] = out_nan.to_bits();
-        d[2] = 0;
-        d[3] = 0;
-        d[0] = (d[0] & !(0xffu64 << FSUM_HI_SHIFT)) | flags;
-    } else if (d_fl & FSUM_FLAG_NAN) == 0 && s_top >= 0 {
-        let mut dc = [d[1] as i64, d[2] as i64, d[3] as i64];
-        let mut sc = [s[1] as i64, s[2] as i64, s[3] as i64];
-        let mut cur_top = d_top;
-        if s_top > cur_top {
-            let shift = s_top - cur_top;
-            if cur_top >= 0 {
-                if shift >= 3 {
-                    dc = [0, 0, 0];
-                } else if shift == 2 {
-                    dc = [0, 0, dc[0]];
-                } else if shift == 1 {
-                    dc = [0, dc[0], dc[1]];
-                }
-            }
-            cur_top = s_top;
-            d[0] = (d[0] & !(0xffu64 << FSUM_HI_SHIFT)) | (((cur_top + 1) as u64) << FSUM_HI_SHIFT);
-        }
-        let diff = cur_top - s_top;
-        if diff >= 3 {
-            sc = [0, 0, 0];
-        } else if diff == 2 {
-            sc = [0, 0, sc[0]];
-        } else if diff == 1 {
-            sc = [0, sc[0], sc[1]];
-        }
-        for k in 0..3 {
-            dc[k] = dc[k].wrapping_add(sc[k]);
-        }
-        d[1] = dc[0] as u64;
-        d[2] = dc[1] as u64;
-        d[3] = dc[2] as u64;
-    }
-    d[0] = (d[0] & !(FSUM_COUNT_MASK | FSUM_FLAG_MASK)) | count | flags;
+pub fn float_sum_nan_rule(is_avg: bool) -> NanRule {
+    crate::host::nan_rule(agg_nan_op_index(if is_avg { SAGG_AVG } else { SAGG_SUM }, FLOAT8OID))
 }
 pub unsafe fn pgk_layout(proto: *mut CSiftCompact, s: &CSiftParGroupSpec, rows_bound: u64) -> bool {
     unsafe {
@@ -285,12 +225,11 @@ pub(super) fn combine_sums(spec: &CSiftParGroupSpec, sums: &mut [u64], input: &[
             break;
         }
         if ((spec.float_sums >> m) & 1) != 0 {
-            let mut dst = [0u64; 4];
-            let mut src = [0u64; 4];
-            dst.copy_from_slice(&sums[m..m + 4]);
-            src.copy_from_slice(&input[m..m + 4]);
-            fsum_combine_words(&mut dst, &src, ((spec.avg_sums >> m) & 1) != 0);
-            sums[m..m + 4].copy_from_slice(&dst);
+            let nan = float_sum_nan_rule((spec.avg_sums >> m) & 1 != 0);
+            let words = |of: &[u64]| Acc::from_words([of[m], of[m + 1], of[m + 2], of[m + 3]]);
+            let mut sum = words(sums);
+            sum.fsum_merge(&words(input), nan);
+            sums[m..m + 4].copy_from_slice(&sum.words());
             m += 4;
         } else if ((spec.wide_sums >> m) & 1) != 0 {
             {

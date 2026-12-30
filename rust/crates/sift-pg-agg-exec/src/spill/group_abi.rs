@@ -25,7 +25,7 @@ pub const OWN_HDR: usize = 24;
 pub use crate::consts::SIFT_TSLOT_INLINE;
 pub const TSLOT_SAME_SHIFT: u32 = 1;
 pub const SIZEOF_SLOT64: u64 = size_of::<CSiftAggSlot64>() as u64;
-pub const SIZEOF_AGG_ACC: usize = size_of::<crate::abi::agg::CAggAcc>();
+pub const SIZEOF_AGG_ACC: usize = size_of::<sift_abi::acc::Acc>();
 pub const SIZEOF_TLHT: u64 = size_of::<crate::abi::vec::CSiftTwoLevelHT>() as u64;
 pub const SIZEOF_CODE_SLOT: u64 = size_of::<crate::group::abi::CAggCodeSlot>() as u64;
 pub const SIZEOF_CODE_EPOCH: u64 = size_of::<u32>() as u64;

@@ -5,7 +5,7 @@ use core::cmp::Ordering;
 use core::ffi::{c_int, c_uint};
 use core::mem::size_of;
 use core::ptr;
-use sift_vec::f8_cmp;
+use sift_abi::float::f8_cmp;
 use sift_vec::par_compute::decode_lead_int_range;
 #[inline]
 fn cmp_proj_const(kind: u32, a: &CSiftProjConst, b: &CSiftProjConst) -> Ordering {

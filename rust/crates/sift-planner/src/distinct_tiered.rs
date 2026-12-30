@@ -2,6 +2,7 @@
 //! (`src/agg/accumulator.h`).
 
 use core::mem::size_of;
+use sift_abi::acc::Acc;
 
 use crate::distinct_du64g::Du64GCore;
 use crate::distinct_u64::{SiftDuStats, du64_pair_hash};
@@ -27,7 +28,6 @@ pub(crate) const SIFT_TIER_HANDLE_SHIFT: u32 = 32;
 pub(crate) const SIFT_TIER2_MAX_BITS: u64 = 8192;
 
 /// Pure-Rust 32-byte accumulator slot mirroring `AggAcc` (`src/agg/ffi.h`).
-pub use sift_abi::ffi::CSiftAggAcc as TieredAcc;
 
 #[derive(Debug)]
 struct TierPool {
@@ -125,8 +125,8 @@ fn bitset_copy_shifted(dst: &mut [u64], src: &[u64], shift: u64) {
     }
 }
 
-/// Finalizes a `TieredAcc` in place into `{n=0, v0=count, v1=0, aux=has_nan}`.
-pub fn tiered_finalize(acc: &mut TieredAcc) {
+/// Finalizes a `Acc` in place into `{n=0, v0=count, v1=0, aux=has_nan}`.
+pub fn tiered_finalize(acc: &mut Acc) {
     let w = acc.n as u64;
     let tag = w & SIFT_TIER_TAG_MASK;
     let has_nan = i64::from((w & SIFT_TIER_NAN_BIT) != 0);
@@ -136,7 +136,7 @@ pub fn tiered_finalize(acc: &mut TieredAcc) {
         SIFT_TIER_BITSET => acc.aux as u64,
         _ => 0,
     };
-    *acc = TieredAcc { n: 0, v0: cnt, v1: 0, aux: has_nan };
+    *acc = Acc { n: 0, v0: cnt, v1: 0, aux: has_nan };
 }
 
 impl TieredSetCore {
@@ -206,7 +206,7 @@ impl TieredSetCore {
         self.pool[cls].free_head = h;
     }
 
-    fn promote_inline_to_slab(&mut self, acc: &mut TieredAcc, val: u64) -> bool {
+    fn promote_inline_to_slab(&mut self, acc: &mut Acc, val: u64) -> bool {
         let nan_bit = (acc.n as u64) & SIFT_TIER_NAN_BIT;
         let h = self.pool_alloc(0, false);
         if h == TIER_NO_HANDLE {
@@ -229,7 +229,7 @@ impl TieredSetCore {
         true
     }
 
-    fn promote_slab_to_bitset(&mut self, acc: &mut TieredAcc, h_slab: u32, mn: i64, mx: i64, val: u64) -> bool {
+    fn promote_slab_to_bitset(&mut self, acc: &mut Acc, h_slab: u32, mn: i64, mx: i64, val: u64) -> bool {
         let nan_bit = (acc.n as u64) & SIFT_TIER_NAN_BIT;
         let span = (mx as u64).wrapping_sub(mn as u64).wrapping_add(1);
         let bcls = bitset_class_for(span);
@@ -265,7 +265,7 @@ impl TieredSetCore {
         &mut self,
         budget: u64,
         gflat: Option<&mut Du64GCore>,
-        acc: &mut TieredAcc,
+        acc: &mut Acc,
         gid: u32,
         h_slab: u32,
         val: u64,
@@ -299,7 +299,7 @@ impl TieredSetCore {
         &mut self,
         budget: u64,
         gflat: Option<&mut Du64GCore>,
-        acc: &mut TieredAcc,
+        acc: &mut Acc,
         gid: u32,
         val: u64,
         stats: Option<&mut SiftDuStats>,
@@ -349,7 +349,7 @@ impl TieredSetCore {
 
     fn grow_bitset(
         &mut self,
-        acc: &mut TieredAcc,
+        acc: &mut Acc,
         bcls: usize,
         h: u32,
         old_base: u64,
@@ -396,7 +396,7 @@ impl TieredSetCore {
         &mut self,
         budget: u64,
         gflat: Option<&mut Du64GCore>,
-        acc: &mut TieredAcc,
+        acc: &mut Acc,
         gid: u32,
         bcls: usize,
         h: u32,
@@ -439,7 +439,7 @@ impl TieredSetCore {
         &mut self,
         budget: u64,
         gflat: Option<&mut Du64GCore>,
-        acc: &mut TieredAcc,
+        acc: &mut Acc,
         gid: u32,
         val: u64,
         stats: Option<&mut SiftDuStats>,
@@ -483,7 +483,7 @@ impl TieredSetCore {
         ts: Option<&mut Self>,
         gflat: Option<&mut Du64GCore>,
         budget: u64,
-        acc: &mut TieredAcc,
+        acc: &mut Acc,
         gid: u32,
         val: u64,
         stats: Option<&mut SiftDuStats>,
@@ -512,18 +512,18 @@ impl TieredSetCore {
         t.add_bitset(budget, gflat, acc, gid, val, stats)
     }
 
-    pub(crate) fn drain_inline_acc(acc: &mut TieredAcc, out: &mut [u64]) -> u32 {
+    pub(crate) fn drain_inline_acc(acc: &mut Acc, out: &mut [u64]) -> u32 {
         let w = acc.n as u64;
         let has_nan = i64::from((w & SIFT_TIER_NAN_BIT) != 0);
         let cnt = ((w >> SIFT_TIER_CNT_SHIFT) & 0xF) as usize;
         let vals = [acc.v0, acc.v1 as u64, acc.aux as u64];
         let take = cnt.min(3).min(out.len());
         out[..take].copy_from_slice(&vals[..take]);
-        *acc = TieredAcc { n: 0, v0: 0, v1: 0, aux: has_nan };
+        *acc = Acc { n: 0, v0: 0, v1: 0, aux: has_nan };
         take as u32
     }
 
-    pub(crate) fn drain_values(&mut self, acc: &mut TieredAcc, out: &mut [u64]) -> u32 {
+    pub(crate) fn drain_values(&mut self, acc: &mut Acc, out: &mut [u64]) -> u32 {
         let w = acc.n as u64;
         let tag = w & SIFT_TIER_TAG_MASK;
         let has_nan = i64::from((w & SIFT_TIER_NAN_BIT) != 0);
@@ -564,15 +564,15 @@ impl TieredSetCore {
             }
             _ => {}
         }
-        *acc = TieredAcc { n: 0, v0: 0, v1: 0, aux: has_nan };
+        *acc = Acc { n: 0, v0: 0, v1: 0, aux: has_nan };
         n as u32
     }
 
-    pub fn drain_collect(ts: Option<&mut Self>, acc: &mut TieredAcc, out: &mut [u64]) -> u32 {
+    pub fn drain_collect(ts: Option<&mut Self>, acc: &mut Acc, out: &mut [u64]) -> u32 {
         if acc.n == 0 || out.is_empty() {
             let has_nan = i64::from(((acc.n as u64) & SIFT_TIER_NAN_BIT) != 0);
             if acc.n != 0 {
-                *acc = TieredAcc { n: 0, v0: 0, v1: 0, aux: has_nan };
+                *acc = Acc { n: 0, v0: 0, v1: 0, aux: has_nan };
             }
             return 0;
         }
@@ -583,7 +583,7 @@ impl TieredSetCore {
             return Self::drain_inline_acc(acc, out);
         }
         if tag == SIFT_TIER_SPILLABLE || tag == SIFT_TIER_EMPTY {
-            *acc = TieredAcc { n: 0, v0: 0, v1: 0, aux: has_nan };
+            *acc = Acc { n: 0, v0: 0, v1: 0, aux: has_nan };
             return 0;
         }
         ts.map_or(0, |t| t.drain_values(acc, out))

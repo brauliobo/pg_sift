@@ -1,4 +1,3 @@
-use crate::abi::consts::{FSUM_COUNT_MASK, FSUM_FLAG_SHIFT, FSUM_HI_SHIFT, FSUM_NINF, FSUM_PINF};
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::two_plan::{
     STREAM_OUTER_AGGS, STREAM_OUTER_KEY_CONST, STREAM_OUTER_KEY_NULL, STREAM_OUTER_KEY_SPINE, StreamOuterPlan,
@@ -17,116 +16,37 @@ use crate::host::{
 use crate::shared::{CSiftTwoGranCov, CSiftVec};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::agg::{SVEC_I32, SVEC_I64};
-use sift_agg_vexpr::group::{Acc, fsum_add, fsum_combine};
+use sift_abi::float::NanRule;
 use sift_f2_agg::unnest::two_stream_exec::{is_outer_fixed_type, is_outer_int_type, spine_ht_insert, spine_ht_probe};
-use sift_pg_base::abi::sift_types::CAggAcc;
-const SPINE_SUM_NAN: u32 = 1;
-const SPINE_SUM_POS_ZERO: u32 = 8;
 const FSUM_F8_SAFE_TOP: i32 = 79;
-const SPINE_SUM_BITS: i32 = 26;
-const SIFT_NAN_ACC8_MASK: u8 = 0; // SIFT_NAN_ACC8: quiet NaN fold mask
 #[inline]
-pub(crate) fn fsum_count_acc(a: &CAggAcc) -> i64 {
-    ((a.n as u64) & FSUM_COUNT_MASK) as i64
-}
-#[inline]
-fn fsum_top_acc(a: &CAggAcc) -> i32 {
-    (((a.n as u64) >> FSUM_HI_SHIFT) & 0xff) as i32 - 1
-}
-#[inline]
-fn fsum_flags_acc(a: &CAggAcc) -> u32 {
-    ((a.n as u64) >> FSUM_FLAG_SHIFT) as u32
-}
-#[inline]
-pub(crate) fn fsum_add_acc(a: &mut CAggAcc, x: f64, nan_op: u32) {
-    let mut v = Acc { n: a.n, v0: a.v0, v1: a.v1, aux: a.aux };
-    let mask = if nan_op == 0 { SIFT_NAN_ACC8_MASK } else { 1 };
-    fsum_add(&mut v, x, mask);
-    a.n = v.n;
-    a.v0 = v.v0;
-    a.v1 = v.v1;
-    a.aux = v.aux;
-}
-#[inline]
-fn acc_to_core(a: &CAggAcc) -> Acc {
-    Acc { n: a.n, v0: a.v0, v1: a.v1, aux: a.aux }
-}
-#[inline]
-pub(crate) fn fsum_combine_acc(d: &mut CAggAcc, s: &CAggAcc) {
-    let mut dv = acc_to_core(d);
-    let sv = acc_to_core(s);
-    fsum_combine(&mut dv, &sv, SIFT_NAN_ACC8_MASK);
-    (d.n, d.v0, d.v1, d.aux) = (dv.n, dv.v0, dv.v1, dv.aux);
-}
-#[inline]
-pub(crate) fn two_stream_accumulate_acc(acc: &mut CAggAcc, avg: bool, score: f64, max_rows: i64) -> bool {
+pub(crate) fn two_stream_accumulate_acc(acc: &mut Acc, avg: bool, score: f64, max_rows: i64) -> bool {
     acc.n += 1;
     if avg {
-        fsum_add_acc(acc, score, 0);
-        return fsum_top_acc(acc) < FSUM_F8_SAFE_TOP && fsum_count_acc(acc) < max_rows;
+        acc.add_f64(score, NanRule::default());
+        return acc.fsum_top() < FSUM_F8_SAFE_TOP && acc.fsum_rows() < max_rows;
     }
     true
 }
 #[inline]
-pub(crate) fn two_stream_combine_acc(dst: &mut CAggAcc, src: &CAggAcc, avg: bool, max_rows: i64) -> bool {
+pub(crate) fn two_stream_combine_acc(dst: &mut Acc, src: &Acc, avg: bool, max_rows: i64) -> bool {
     if avg {
-        if fsum_count_acc(src) == 0 {
+        if src.fsum_rows() == 0 {
             return true;
         }
-        fsum_combine_acc(dst, src);
-        return fsum_top_acc(dst) < FSUM_F8_SAFE_TOP && fsum_count_acc(dst) < max_rows;
+        dst.fsum_merge(src, NanRule::default());
+        return dst.fsum_top() < FSUM_F8_SAFE_TOP && dst.fsum_rows() < max_rows;
     }
     dst.n += src.n;
     true
 }
-#[inline]
-pub(crate) fn fsum_value_unchecked_acc(a: &CAggAcc) -> f64 {
-    let flags = fsum_flags_acc(a);
-    if (flags & SPINE_SUM_NAN) != 0 {
-        let nan = f64::from_bits(a.v0);
-        return if fsum_count_acc(a) == 1 { nan } else { f64::from_bits(a.v0 | 0x0008_0000_0000_0000) };
-    }
-    if (flags & (FSUM_PINF | FSUM_NINF)) == (FSUM_PINF | FSUM_NINF) {
-        return f64::INFINITY - f64::INFINITY;
-    }
-    if (flags & (FSUM_PINF | FSUM_NINF)) != 0 {
-        return if (flags & FSUM_PINF) != 0 { f64::INFINITY } else { f64::NEG_INFINITY };
-    }
-    let top = fsum_top_acc(a);
-    if top < 0 {
-        return if (flags & SPINE_SUM_POS_ZERO) != 0 { 0.0 } else { -0.0 };
-    }
-    let t =
-        (i128::from(a.v0 as i64) << (2 * SPINE_SUM_BITS)) + (i128::from(a.v1) << SPINE_SUM_BITS) + i128::from(a.aux);
-    let exp = SPINE_SUM_BITS * (top - 2) - 1074;
-    scale_pow2(t as f64, exp)
-}
-#[inline]
-fn scale_pow2(mut x: f64, mut exp: i32) -> f64 {
-    if x == 0.0 || !x.is_finite() {
-        return x;
-    }
-    while exp > 1023 {
-        x *= f64::from_bits(0x7fe0_0000_0000_0000); // 2^1023
-        exp -= 1023;
-    }
-    while exp < -1022 {
-        x *= f64::from_bits(0x0010_0000_0000_0000); // 2^-1022
-        exp += 1022;
-    }
-    x * f64::from_bits(((exp + 1023) as u64) << 52)
-}
-#[inline]
-pub(crate) unsafe fn fsum_value_acc(a: &CAggAcc, val_out: &mut f64) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let sum = fsum_value_unchecked_acc(a);
-        if sum.is_infinite() && (fsum_flags_acc(a) & (FSUM_PINF | FSUM_NINF)) == 0 {
-            return u_pg_float_overflow();
-        }
-        *val_out = sum;
-        Ok(())
-    }
+pub(crate) fn fsum_value(acc: &Acc) -> Result<f64, sift_host::SiftError> {
+    acc.fsum_value().or_else(|_| {
+        unsafe { u_pg_float_overflow() }?;
+        Ok(f64::INFINITY)
+    })
 }
 #[inline]
 pub(crate) fn outer_datum_word(t: u32, d: usize) -> i64 {

@@ -433,7 +433,7 @@ pub struct CMapPreagg {
     pub dist_seen: *mut bool,
     pub dvals_cap: u32,
     pub keep: [u64; sift_vec::types::VEC_WORDS + 1],
-    pub acc: *mut sift_pg_base::abi::sift_types::CAggAcc,
+    pub acc: *mut sift_abi::acc::Acc,
     pub pcx: *mut c_void,
     pub bcx: *mut sift_abi::HostMemCtx,
     pub payload_cx: *mut sift_abi::HostMemCtx,

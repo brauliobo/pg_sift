@@ -1,4 +1,3 @@
-use crate::abi::agg::CAggAcc;
 use crate::abi::spec::{CSiftAggCall, agg_col_same};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
 use crate::c::{sift_host_free, sift_host_limit_get};
@@ -10,6 +9,7 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub const DIST_TIER_IDLE: u32 = 0;
 pub const DIST_TIER_ACTIVE: u32 = 1;
@@ -145,7 +145,7 @@ pub unsafe fn nan_row(g: *mut CSiftAggGroup, set: *mut CAggSet, k: usize, j: usi
     unsafe {
         let ht: *const CSiftSaltedHT = &raw const (*set).ht;
         let g = &*g;
-        let acc = sift_ht_ext_ptr(ht, g.slots[k]).add(*g.off.add(j) as usize).cast::<CAggAcc>();
+        let acc = sift_ht_ext_ptr(ht, g.slots[k]).add(*g.off.add(j) as usize).cast::<Acc>();
         (*acc).aux += 1;
     }
 }
@@ -289,7 +289,7 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
                 continue;
             }
             let s = (*g).slots[k];
-            let acc = sift_ht_ext_ptr(ht, s).add(agg_off).cast::<CAggAcc>();
+            let acc = sift_ht_ext_ptr(ht, s).add(agg_off).cast::<Acc>();
             if !vec_is_valid(v, usize::from(r)) {
                 if !v.nan.is_null() && ((*v.nan.add(usize::from(r) >> 6) >> (r & 63)) & 1) != 0 {
                     sift_r3_dt_tiered_add_nan(&mut *acc);
@@ -451,7 +451,7 @@ pub(crate) unsafe fn group_dist_tiered_finish(
                     let cap = ht_ref.capacity as usize;
                     for (c, s) in opt_slice(ht_ref.ctrl, cap).iter().zip(opt_slice(ht_ref.slots, cap)) {
                         if (*c & 0x80) != 0 {
-                            let acc = sift_ht_ext_ptr(ht, s).add(agg_off).cast::<CAggAcc>();
+                            let acc = sift_ht_ext_ptr(ht, s).add(agg_off).cast::<Acc>();
                             crate::host::sift_tiered_finalize(acc.cast());
                         }
                     }

@@ -1,15 +1,1 @@
-1	const	RETRIES
-1	text	sift: an index name is 1 to 63 letters, digits or underscore
-1	text	sift: could not create %: %
-1	text	sift: could not create %: %
-1	text	sift: could not create %: %
-1	text	sift: could not rename %: %
-1	text	sift: could not sync %: %
-1	text	sift: could not sync %: %
-1	text	sift: could not sync %: %
-1	text	sift: document % has no row key in the event log
-1	text	sift: document % is not in the live segment
-1	text	sift: document % is not in the live segment
-1	text	sift: manifest % is corrupted
-1	text	sift: manifest % is corrupted
-1	text	sift: reading the table failed: %
+

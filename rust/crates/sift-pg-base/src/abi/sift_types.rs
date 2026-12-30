@@ -1,6 +1,7 @@
 use super::consts::SIFT_MAINT_MAX_WORKERS;
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::AtomicU64;
+use sift_abi::acc::Acc;
 pub use sift_host::sift_abi_types::{CSiftCatalog, CSiftColVerSum, CSiftMaintOptions, CTimeStride, SiftChunkRef};
 /// C-ABI mirror of `SiftGranuleDict` (`src/core/scan_types.h`, 40 bytes).
 #[repr(C)]
@@ -159,15 +160,6 @@ pub struct CSiftTblScanState {
     pub vers: *mut c_void,
     pub snapshot: *mut sift_abi::HostSnap,
 }
-/// C-ABI mirror of `SiftAggAcc` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CAggAcc {
-    pub n: i64,
-    pub v0: u64,
-    pub v1: i64,
-    pub aux: i64,
-}
 /// C-ABI mirror of PostgreSQL `dlist_node` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -250,7 +242,7 @@ crate::from_zeros!(
     CSiftPartDesc,
     CSiftPartSpec,
     CSiftColDeltaPatch,
-    CAggAcc,
+    Acc,
     CSiftStrCell,
     CSiftCell,
     CSiftF2Spans,

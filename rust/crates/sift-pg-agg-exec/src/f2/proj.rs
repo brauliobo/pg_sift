@@ -6,7 +6,7 @@
 //! - `src/col/f2/agg/proj/seek.c`
 //! - `src/col/f2/agg/lead.c`
 //!
-//! Backed by `sift_f2_agg::proj` and `sift_vec::float_ord::f8_cmp`.
+//! Backed by `sift_f2_agg::proj`.
 
 use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int};

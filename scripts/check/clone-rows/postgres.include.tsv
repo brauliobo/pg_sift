@@ -1,18 +1,13 @@
 1	const	SAGG_C_NONE
 1	const	SIFT_COLTAG_WIDE_BLOB
-1	const	SIFT_COLTAG_WIDE_BLOB
 1	const	SIFT_F1_MAX_TEXT_TESTS
 1	const	SIFT_MAINT_ERR_DETAIL_LEN
-1	const	SIFT_PJDIR_V2_VERSION
 1	const	SIFT_PREAGG_V2_VERSION
 1	const	SIFT_VK_GRANULE_ROWS
 8	enum	SiftPacerTier
 1	sql	ALTER INDEX % SET (key_order = 'off'), then REINDEX INDEX %
 1	sql	ALTER INDEX % SET (track_changes = 'off'), then REINDEX INDE
 1	sql	ALTER INDEX % SET (track_changes = 'off'), then SET (track_c
-1	sql	SET sift.col_build_source = heap reads the heap, as releases
-1	sql	SET sift.col_build_source = heap reads the heap, as releases
-1	sql	SET sift.col_build_source = heap reads the heap, as releases
 1	sql	SET sift.col_build_source = heap reads the heap, as releases
 23	struct	CteWalk
 9	struct	Hear
@@ -48,11 +43,12 @@
 12	struct	SiftDirChain
 16	struct	SiftDvDeltaKey
 9	struct	SiftDvGran
-43	struct	SiftEmit
+44	struct	SiftEmit
 14	struct	SiftF2MemberRead
 57	struct	SiftF2PartPin
 40	struct	SiftF2PullPrune
 21	struct	SiftF2Rel
+20	struct	SiftF2Scope
 35	struct	SiftF2ScopeCfg
 9	struct	SiftF2ScopeExcl
 26	struct	SiftF2ScopeLayout
@@ -130,7 +126,6 @@
 14	struct	UnitCursor
 1	text	% index \"%\" is quarantined; maintenance stopped
 1	text	% index \"%\": maintenance failed: %
-1	text	Did not truncate: the free blocks stay.
 1	text	Did not truncate: the free blocks stay.
 1	text	Inspect SELECT * FROM sift.health(%); or retry with SELECT s
 1	text	It is retried later, after a growing delay.

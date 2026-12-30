@@ -11,9 +11,10 @@ use crate::plan::node::{
 use crate::plan::spill::ht::buffile_tell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_agg_abi::acc::{CAggAcc, CSiftHugeBytes};
+use sift_pg_agg_abi::acc::CSiftHugeBytes;
 use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::crt::osa_order::{
@@ -42,7 +43,7 @@ struct ModeCbCtx<'a> {
     m: *mut RsAggMode,
     agen: *mut sift_abi::PgNode,
     ga: *mut sift_abi::PgNode,
-    accs: &'a [*mut CAggAcc],
+    accs: &'a [*mut Acc],
 }
 #[inline]
 fn mode_canonical(m: &RsAggMode, v: usize) -> usize {
@@ -183,7 +184,7 @@ pub fn mode_take_count_res(ga: *mut sift_abi::PgNode, sid: u32, value: usize, co
 pub unsafe fn agg_mode_finish(
     agen: *mut sift_abi::handles::AggGen,
     ga: *mut sift_abi::handles::AggGenAgg,
-    accs: *mut *mut CAggAcc,
+    accs: *mut *mut Acc,
     nsid: u32,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -264,7 +265,7 @@ pub unsafe extern "C" fn agg_osa_hold(agen: *mut sift_abi::handles::AggGen, ga: 
 pub unsafe fn agg_osa_put(
     ga: *mut sift_abi::handles::AggGenAgg,
     sid: u32,
-    out: *mut CAggAcc,
+    out: *mut Acc,
     buf: *mut CSiftHugeBytes,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -316,7 +317,7 @@ pub unsafe fn agg_osa_put(
 pub unsafe fn agg_osa_take(
     agen: *mut sift_abi::handles::AggGen,
     ga: *mut sift_abi::handles::AggGenAgg,
-    dst: *mut CAggAcc,
+    dst: *mut Acc,
     mut tail: *const c_char,
 ) -> Result<*const c_char, SiftError> {
     unsafe {

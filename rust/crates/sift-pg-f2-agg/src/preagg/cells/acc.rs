@@ -5,11 +5,11 @@ use crate::preagg::filter::{
     cells_to, sift_agg_preagg_dist_to, sift_agg_preagg_fcols_put, sift_agg_preagg_fcols_reset,
 };
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
-use crate::source::totals::CAggAcc;
 use core::ffi::c_int;
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::HostPreaggBlock;
+use sift_abi::acc::Acc;
 use sift_abi::handles::{SiftAggPreagg, SiftPreaggGran};
 use sift_f2_agg::preagg::{
     FloatMeasInput, IntMeasInput, MeasAccResult, dim_key_meas_acc, float_sum_overflowed, try_float_meas_acc,
@@ -41,7 +41,7 @@ fn float_sum_lost(agg_kind: u32, is_float: bool, pm: &CSiftPreaggMeasure) -> boo
     float_sum_overflowed(agg_kind, true, float_meas_input(pm))
 }
 #[inline]
-unsafe fn write_meas_result(res: MeasAccResult, out: *mut CAggAcc) -> bool {
+unsafe fn write_meas_result(res: MeasAccResult, out: *mut Acc) -> bool {
     unsafe {
         match res {
             MeasAccResult::Direct { n, v0, v1 } => {
@@ -59,7 +59,7 @@ unsafe fn write_meas_result(res: MeasAccResult, out: *mut CAggAcc) -> bool {
         }
     }
 }
-unsafe fn try_meas_acc_inner(kind: u32, is_float: bool, pm: &CSiftPreaggMeasure, out: *mut CAggAcc) -> bool {
+unsafe fn try_meas_acc_inner(kind: u32, is_float: bool, pm: &CSiftPreaggMeasure, out: *mut Acc) -> bool {
     unsafe {
         let res = if !is_float {
             let im = pm.u.i;
@@ -90,7 +90,7 @@ unsafe fn try_meas_acc_inner(kind: u32, is_float: bool, pm: &CSiftPreaggMeasure,
 pub unsafe extern "C" fn sift_agg_preagg_try_meas_acc(
     a: *const sift_abi::handles::SiftAggCall,
     pm: *const CSiftPreaggMeasure,
-    out: *mut CAggAcc,
+    out: *mut Acc,
 ) -> bool {
     let (mut kind, mut is_float) = (0u32, false);
     unsafe {
@@ -107,17 +107,17 @@ pub(super) unsafe fn cell_acc(
     cell_idx: u32,
     grp: *const CSiftPreaggGroupHdr,
     naggs: c_int,
-    out: *mut CAggAcc,
+    out: *mut Acc,
 ) -> Result<bool, SiftError> {
     unsafe {
         let gr = &*grp;
-        let out_mu: *mut MaybeUninit<CAggAcc> = out.cast();
+        let out_mu: *mut MaybeUninit<Acc> = out.cast();
         let out_sl = opt_slice_mut(out_mu, naggs.max(0) as usize);
         for (ju, slot) in out_sl.iter_mut().enumerate() {
             let j = ju as c_int;
             let mut ai = CCellsAggInfo::default();
             sift_f2e_pg_cells_agg_info(pa.cast(), pb, j, &mut ai);
-            let dst = slot.write(CAggAcc::default());
+            let dst = slot.write(Acc::default());
             let is_float = ai.arg_class == SAGG_C_F64;
             match ai.src {
                 ASRC_ROWS => dst.n = gr.row_count as i64,
@@ -327,7 +327,7 @@ pub(super) unsafe fn cells_flush(
     pa: *mut SiftAggPreagg,
     pb: *const HostPreaggBlock,
     v: &CPreaggCellsView,
-    acc: *const CAggAcc,
+    acc: *const Acc,
 ) -> Result<(), SiftError> {
     unsafe {
         let keys = kb_finish(pa, pb, v)?;
@@ -344,7 +344,7 @@ pub unsafe extern "C" fn sift_agg_preagg_merge_cells(
     gran: *const SiftPreaggGran,
     cells: *const c_int,
     ncells: c_int,
-    acc: *const CAggAcc,
+    acc: *const Acc,
 ) {
     unsafe { run_pg_res((), || merge_cells(pa, pb, gran, cells, ncells, acc)) }
 }
@@ -354,7 +354,7 @@ pub(super) unsafe fn merge_cells(
     gran: *const SiftPreaggGran,
     cells: *const c_int,
     ncells: c_int,
-    acc: *const CAggAcc,
+    acc: *const Acc,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut v = CPreaggCellsView::default();

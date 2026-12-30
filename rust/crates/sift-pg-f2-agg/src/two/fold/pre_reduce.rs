@@ -4,7 +4,6 @@ use super::try_gran::RsTwoFoldHost;
 use crate::common::err_failed;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use crate::preagg::scope::CSiftPreaggGroupHdr;
-use crate::source::totals::CAggAcc;
 use crate::two::core::abi::{
     CTwoPartBind, CTwoPreaggCtx, TWO_AGGA_SUM_F64_ROW, TWO_DIST_SRC_DIM, TWO_KEY_ATTR, TWO_KEY_CONST, TWO_KEY_DERIVE,
     TWO_KEY_DIM, TWO_KEY_ELEM, TWO_KEY_JEXPR, TWO_KEY_MONTH, TWO_KEY_RDIM_PAY, TWO_KEY_SHIFTED_MONTH, TWO_KEY_SPINE,
@@ -15,6 +14,7 @@ use crate::two::core::pg::sift_f2pg_two_agg_par_meta;
 use crate::two::shared::cache::two_preagg_month_matches;
 use core::ptr;
 use sift_abi::SiftStatus;
+use sift_abi::acc::Acc;
 use sift_f2_agg::two_preagg::fold_engine::TwoFoldHost;
 use sift_pg_agg_plan::plan::star::probe::sift_star_probe_i64;
 
@@ -377,7 +377,7 @@ pub(crate) struct LocalAggTable {
     rep_period: Vec<u32>,
     rep_first: Vec<[u32; TWO_STAR_MAX_DIMS]>,
     rep_fused_valid: Vec<u32>,
-    accs: Vec<CAggAcc>,
+    accs: Vec<Acc>,
 }
 
 impl LocalAggTable {
@@ -464,11 +464,11 @@ impl LocalAggTable {
     }
 
     #[inline]
-    fn bucket_accs_mut(&mut self, bu: usize, is_new: bool) -> &mut [CAggAcc] {
+    fn bucket_accs_mut(&mut self, bu: usize, is_new: bool) -> &mut [Acc] {
         let na = self.naggs;
         if is_new {
             let new_len = self.accs.len() + na;
-            self.accs.resize(new_len, CAggAcc::default());
+            self.accs.resize(new_len, Acc::default());
         }
         &mut self.accs[bu * na..(bu + 1) * na]
     }
@@ -481,7 +481,7 @@ impl LocalAggTable {
         period: u32,
         first: &[u32; TWO_STAR_MAX_DIMS],
         fused_valid: u32,
-        src_acc: &[CAggAcc],
+        src_acc: &[Acc],
         active_aggs: &[u8],
         agg_op: &[u8],
         agg_nan: &[u8],
@@ -527,7 +527,7 @@ unsafe fn run_pre_reduce_with_table(
         let has_expand = host.ctx.sp.lookup_expand != 0;
         let mut lcache = PreReduceLookupCache::new();
         let mut key_buf = [0u64; MAX_KEY_WORDS];
-        let mut acc_buf = [CAggAcc::default(); TWO_MAX_AGGS];
+        let mut acc_buf = [Acc::default(); TWO_MAX_AGGS];
         let mut first = [0u32; TWO_STAR_MAX_DIMS];
         let overrides = sift_pg_base::guard::opt_slice(f.null_sub_overrides, f.null_sub_noverrides as usize);
         let mut has_last_rm = false;
@@ -650,7 +650,7 @@ unsafe fn run_pre_reduce_with_table(
                     return true;
                 }
             } else {
-                let acc_slice: &[CAggAcc] = if f.acc.is_null() {
+                let acc_slice: &[Acc] = if f.acc.is_null() {
                     let zm = if f.null_sub_zero_mask.is_null() { 0 } else { *f.null_sub_zero_mask.add(c as usize) };
                     if !two_preagg_cell_accs_with_descs(
                         host.ctx,
@@ -811,7 +811,7 @@ unsafe fn emit_reduced_row(
     host: &mut RsTwoFoldHost<'_>,
     grp: &CSiftPreaggGroupHdr,
     c: u32,
-    b_acc: *const CAggAcc,
+    b_acc: *const Acc,
     naggs: usize,
     has_spine: bool,
     sp_idx: u32,

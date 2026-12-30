@@ -9,7 +9,7 @@ use crate::engine::cube_abi::{
 use crate::engine::cube_sinks::{
     GroupRef, SegCountState, sift_rs_f1_zone_tests_keep_except, sift_rs_f1_zone_tests_net,
 };
-use crate::engine::preagg_orch::{AggAccC, SiftF1PredC, SiftStrViewC};
+use crate::engine::preagg_orch::{SiftF1PredC, SiftStrViewC};
 use crate::engine::unnest_orch::{sift_rs_eng_un_cube_bind, sift_rs_eng_un_cube_run_tuples};
 use crate::execution_kernels::agg_abi::CSiftAggPipe;
 use crate::leaf::helpers::create_context;
@@ -17,6 +17,7 @@ use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_abi::acc::Acc;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::spec::SIFT_AGG_XELEM_COLS;
@@ -70,7 +71,7 @@ pub struct UnCubeState {
     meas: Vec<c_int>,
     row_preds: Vec<SiftF1PredC>,
     cx: *mut HostMemCtx,
-    acc: Vec<AggAccC>,
+    acc: Vec<Acc>,
     ev_data: Vec<Vec<SiftStrViewC>>,
     ev_valid: Vec<Vec<u64>>,
     ev: [SiftVecC; SIFT_AGG_XELEM_COLS],
@@ -258,7 +259,7 @@ pub(crate) fn un_cube_create_impl(parent_cx: *mut HostMemCtx, b: &UnCubeBindInC)
             meas: vec![0; naggs.max(1)],
             row_preds: copy_slice(b.row_preds, nrow_preds),
             cx,
-            acc: vec![AggAccC::default(); SIFT_VEC_LEN * naggs.max(1)],
+            acc: vec![Acc::default(); SIFT_VEC_LEN * naggs.max(1)],
             ev_data,
             ev_valid,
             ev,

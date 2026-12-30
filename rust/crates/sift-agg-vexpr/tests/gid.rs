@@ -46,7 +46,7 @@ fn float_groups_commit_only_after_all_selected_values_qualify() {
         );
         assert_eq!(result, expected);
         let wanted = match expected {
-            Ok(true) => vec![(0, 1.0, 41, 1, 2), (1, 2.0, 41, 0, 2)],
+            Ok(true) => vec![(0, 1.0, 41, true, 2), (1, 2.0, 41, false, 2)],
             _ => vec![],
         };
         assert_eq!(deposits, wanted);

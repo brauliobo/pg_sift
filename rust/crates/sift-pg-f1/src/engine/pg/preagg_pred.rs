@@ -8,7 +8,7 @@ use crate::abi::ws::SiftF1ScanC;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 pub(crate) use crate::engine::pg::cal_key::SiftF1ZoneTestsC;
 use crate::engine::pg::cal_key::{SiftF1CalTestC, SiftSrcFoldArgsC, leaf_int, leaf_plain};
-use crate::engine::preagg_orch::{AggAccC, SiftF1PredC};
+use crate::engine::preagg_orch::SiftF1PredC;
 use crate::engine::{
     F1P_AND, F1P_ANY, F1P_CAL, F1P_NOTNULL, F1P_NULL, F1P_OR, JSON_LEAF_ATTR_BASE, SAGG_COUNT_STAR, SCV_CODE, SF1O_EQ,
     SF1O_NE, SF1P_CMP, sift_agg_vatt_is_held, sift_agg_vatt_is_member, sift_agg_vatt_is_type, sift_agg_vatt_leaf,
@@ -22,11 +22,11 @@ use crate::store_run::{sift_f1_att_leaf, sift_f1_reader_of};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::ffi::CSiftI128;
 use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 use sift_pg_agg_exec::cube_approx::{sift_agg_linear_fits, sift_agg_linear_sum};
-use sift_pg_agg_exec::group::rec::fsum_of_double;
 use sift_pg_agg_exec::misc::sift_agg_exact_float;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg_leaf;
@@ -303,17 +303,10 @@ pub(crate) unsafe fn pred_of_impl(
         compound_pred(ni.3.cast(), p, F1P_OR, |arg, k| pred_and_of(host, lay, arg.cast(), k))
     }
 }
-pub(crate) unsafe fn sift_f1_line_acc(
-    lin: *const c_void,
-    n: i64,
-    sum: i128,
-    lo: i64,
-    hi: i64,
-    out: *mut AggAccC,
-) -> bool {
+pub(crate) unsafe fn sift_f1_line_acc(lin: *const c_void, n: i64, sum: i128, lo: i64, hi: i64, out: *mut Acc) -> bool {
     unsafe {
         let o = &mut *out;
-        *o = AggAccC::default();
+        *o = Acc::default();
         o.n = n;
         if n == 0 {
             return true;
@@ -331,13 +324,13 @@ pub(crate) unsafe fn sift_f1_line_acc(
         true
     }
 }
-pub(crate) fn sift_f1_sum_acc(is_float: bool, n: i64, isum: i128, fsum: f64, o: &mut AggAccC) {
+pub(crate) fn sift_f1_sum_acc(is_float: bool, n: i64, isum: i128, fsum: f64, o: &mut Acc) {
     o.n = n;
     if n == 0 {
         return;
     }
     if is_float && !sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed) {
-        *o = fsum_of_double(fsum, n);
+        *o = sift_abi::acc::Acc::of_f64_sum(fsum, n);
     } else if is_float {
         o.v0 = fsum.to_bits();
         o.v1 = 0;

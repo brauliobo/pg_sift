@@ -7,12 +7,12 @@ pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_vis_part, sift_f2e_pg_vis_part_settled, sift_f2e_pg_vis_range_all_visible, sift_f2e_pg_vis_set_sparse,
     sift_f2e_pg_vis_trusted, sift_f2e_pg_vis_vet_heap,
 };
-use crate::source::totals::CAggAcc;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
 use sift_abi::HostRel;
+use sift_abi::acc::Acc;
 use sift_abi::agg::{SAGG_COUNT_STAR, SIFT_VEC_LEN};
 pub use sift_abi::ffi::CRelFileLocator;
 use sift_abi::handles::AggVisMap;
@@ -319,7 +319,7 @@ unsafe fn fold_totals(cs: &AggColStat, nrows: u64, tot: *const ColTotals) {
                 ColTotalsAcc { nn: t.nn, sum_lo: t.sum_lo, sum_hi: t.sum_hi, min: t.min, max: t.max }
             });
             let (n, v0, v1) = ColTotalsAcc::to_acc_fields(t_opt, kinds[j], nrows);
-            let acc = CAggAcc { n, v0, v1, aux: 0 };
+            let acc = Acc { n, v0, v1, aux: 0 };
             sift_f2e_pg_colstat_combine_acc(cs.spec.cast(), cs.group, j as c_int, &acc);
         }
     }

@@ -5,7 +5,7 @@
 //! 100% `#![forbid(unsafe_code)]`.
 
 use crate::agg_root::{PG_FLOAT4OID, PG_FLOAT8OID, PG_NUMERICOID, PG_TEXTOID, PG_VARCHAROID};
-use sift_vec::{f8_is_signaling, f8_quiet};
+use sift_abi::acc::AccOp;
 
 pub use sift_abi::agg::{
     SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_COUNT,
@@ -15,53 +15,12 @@ pub use sift_abi::agg::{
 
 pub(crate) const PG_BPCHAROID: u32 = 1042;
 
-pub const AGGW_NAN: i64 = i64::MIN;
-
-const FSUM_BITS: u32 = 26;
-const FSUM_MASK: u64 = (1u64 << FSUM_BITS) - 1;
-const FSUM_COUNT_MASK: u64 = (1u64 << 48) - 1;
-const FSUM_HI_SHIFT: u32 = 48;
-const FSUM_FLAG_SHIFT: u32 = 56;
-const FSUM_NAN: u64 = 1;
-const FSUM_PINF: u64 = 2;
-const FSUM_NINF: u64 = 4;
-const FSUM_POS_ZERO: u64 = 8;
-const FSUM_FLAG_MASK: u64 = 15u64 << FSUM_FLAG_SHIFT;
-
 const ORD_SIGN64: u64 = 1u64 << 63;
 
 pub(crate) const SET_INIT_SLOTS: u32 = 64;
 pub const SET_PRESIZE_MAX: u64 = 131_072;
 pub const SET_FILTERED_PRESIZE_MAX: u64 = 16_384;
 pub(crate) const VEC_LEN: u64 = 2048;
-
-/// Safe mirror of `AggAcc` (`src/agg/ffi.h`).
-pub use sift_abi::ffi::CSiftAggAcc as Acc;
-
-/// Fold / combine error condition raised back to PostgreSQL.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum FoldErr {
-    FloatOverflow,
-    WideOverflow,
-}
-
-/// Safe mirror of `AggAccOp` (`src/agg/accumulator.h`).
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum AccOp {
-    None,
-    Count,
-    CountPiece,
-    SumInt,
-    SumWide,
-    SumF64,
-    SumF64Row,
-    MinInt,
-    MaxInt,
-    MinF64,
-    MaxF64,
-    ArgMax,
-    ArgMin,
-}
 
 #[inline]
 pub(crate) const fn kind_base(kind: u32) -> u32 {
@@ -174,270 +133,19 @@ pub const fn classify_acc_op(kind: u32, arg_typid: u32, arg_derive: i32, exact_f
     }
 }
 
-/// PostgreSQL float8 order comparator (`sift_f8_cmp`): NaN > +Inf, -0.0 == 0.0.
-pub use sift_abi::float::f8_cmp;
-
-/// Whether `x` replaces `cur` as min/max (`sift_f8_takes`).
-#[inline]
-pub fn f8_takes(x: f64, cur: f64, is_min: bool) -> bool {
-    let c = f8_cmp(x, cur);
-    if is_min { c <= 0 } else { c >= 0 }
-}
-
-/// Folds two NaNs according to `nan_next_mask` (`sift_nan_fold`).
-#[inline]
-pub(crate) fn nan_fold(nan_next_mask: u8, prev: f64, next: f64) -> f64 {
-    let bit = 2 * u8::from(f8_is_signaling(prev)) + u8::from(f8_is_signaling(next));
-    let keep_prev = prev.is_nan() && (!next.is_nan() || ((nan_next_mask >> bit) & 1) == 0);
-    f8_quiet(if keep_prev { prev } else { next })
-}
-
-/// Exact PostgreSQL float8 addition with overflow detection (`sift_f8_add`).
-#[inline]
-pub fn f8_add_checked(nan_next_mask: u8, a: f64, b: f64) -> Result<f64, FoldErr> {
-    if a.is_nan() || b.is_nan() {
-        return Ok(nan_fold(nan_next_mask, a, b));
-    }
-    let res = a + b;
-    if res.is_infinite() && !a.is_infinite() && !b.is_infinite() {
-        return Err(FoldErr::FloatOverflow);
-    }
-    Ok(res)
-}
-
-#[inline]
-pub fn acc_f64(a: &Acc) -> f64 {
-    f64::from_bits(a.v0)
-}
-
-#[inline]
-pub fn acc_f64_row(a: &Acc) -> f64 {
-    if a.n == 0 { -0.0 } else { acc_f64(a) }
-}
-
-#[inline]
-pub fn acc_set_f64(a: &mut Acc, d: f64) {
-    a.v0 = d.to_bits();
-}
-
-#[inline]
-pub fn acc_add_i128(a: &mut Acc, x: i128) {
-    let cur = (((a.v1 as u64 as u128) << 64) | u128::from(a.v0)) as i128;
-    let next = cur.wrapping_add(x);
-    a.v0 = next as u64;
-    a.v1 = (next >> 64) as i64;
-}
-
-/// Adds signed 192-bit integer `(l2, l1, l0)` into `a` (`acc_wide_add`).
-#[inline]
-pub(crate) fn acc_wide_add(a: &mut Acc, l0: u64, l1: u64, l2: i64) -> Result<(), FoldErr> {
-    if a.aux == AGGW_NAN {
-        return Ok(());
-    }
-    let lo = (u128::from(a.v1 as u64) << 64) | u128::from(a.v0);
-    let rhs = (u128::from(l1) << 64) | u128::from(l0);
-    let (sum, carry) = lo.overflowing_add(rhs);
-    let (t1, ov1) = a.aux.overflowing_add(l2);
-    let (top, ov2) = t1.overflowing_add(i64::from(carry));
-    if ov1 || ov2 || top == AGGW_NAN {
-        return Err(FoldErr::WideOverflow);
-    }
-    a.v0 = sum as u64;
-    a.v1 = (sum >> 64) as i64;
-    a.aux = top;
-    Ok(())
-}
-
-#[inline]
-pub fn acc_wide_add_i64(a: &mut Acc, x: i64) -> Result<(), FoldErr> {
-    let sgn = x >> 63;
-    acc_wide_add(a, x as u64, sgn as u64, sgn)
-}
-
-#[inline]
-pub fn acc_wide_add_i128(a: &mut Acc, lo: u64, hi: i64) -> Result<(), FoldErr> {
-    acc_wide_add(a, lo, hi as u64, hi >> 63)
-}
-
-#[inline]
-pub fn acc_wide_add_i256(a: &mut Acc, limbs: &[u64; 4]) -> Result<(), FoldErr> {
-    acc_wide_add(a, limbs[0], limbs[1], limbs[2] as i64)
-}
-
-#[inline]
-pub fn acc_wide_combine(d: &mut Acc, s: &Acc) -> Result<(), FoldErr> {
-    d.n += s.n;
-    if s.aux == AGGW_NAN {
-        d.aux = AGGW_NAN;
-        Ok(())
-    } else {
-        acc_wide_add(d, s.v0, s.v1 as u64, s.aux)
-    }
-}
-
 #[inline]
 pub fn fsum_fast_bin_ok(bits: u64, bin: &mut i32) -> bool {
     let exp = ((bits >> 52) & 0x7ff) as i32;
     if exp == 0 || exp == 0x7ff {
         return false;
     }
-    let top = (exp - 1 + 52) / (FSUM_BITS as i32);
-    let shift = (top * (FSUM_BITS as i32) - (exp - 1)) as u32;
+    let top = (exp - 1 + 52) / 26;
+    let shift = (top * 26 - (exp - 1)) as u32;
     if (*bin >= 0 && top != *bin) || (bits & ((1u64 << shift) - 1)) != 0 {
         return false;
     }
     *bin = top;
     true
-}
-
-#[inline]
-const fn fsum_count(a: &Acc) -> i64 {
-    ((a.n as u64) & FSUM_COUNT_MASK) as i64
-}
-
-#[inline]
-const fn fsum_top(a: &Acc) -> i32 {
-    ((((a.n as u64) >> FSUM_HI_SHIFT) & 0xff) as i32) - 1
-}
-
-#[inline]
-const fn fsum_flags(a: &Acc) -> u64 {
-    (a.n as u64) >> FSUM_FLAG_SHIFT
-}
-
-#[inline]
-fn fsum_set_top(a: &mut Acc, top: i32) {
-    let cur = a.n as u64;
-    let cleared = cur & !(0xffu64 << FSUM_HI_SHIFT);
-    a.n = (cleared | (((top + 1) as u64) << FSUM_HI_SHIFT)) as i64;
-}
-
-#[inline]
-fn fsum_shift(c: &mut [i64; 3], delta: i32) {
-    for k in (0..3).rev() {
-        let ki = k as i32;
-        c[k] = if ki >= delta { c[(ki - delta) as usize] } else { 0 };
-    }
-}
-
-#[inline]
-fn fsum_raise(a: &mut Acc, top: i32) {
-    let cur = fsum_top(a);
-    if cur >= 0 {
-        let mut c = [a.v0 as i64, a.v1, a.aux];
-        fsum_shift(&mut c, top - cur);
-        a.v0 = c[0] as u64;
-        a.v1 = c[1];
-        a.aux = c[2];
-    }
-    fsum_set_top(a, top);
-}
-
-#[inline]
-fn fsum_deposit(a: &mut Acc, x: f64) {
-    let u = x.to_bits();
-    let e = ((u >> 52) & 0x7ff) as i32;
-    let m = (u & ((1u64 << 52) - 1)) | if e != 0 { 1u64 << 52 } else { 0 };
-    let pos = if e != 0 { e - 1 } else { 0 };
-    let top = (pos + 52) / (FSUM_BITS as i32);
-    if top > fsum_top(a) {
-        fsum_raise(a, top);
-    }
-    let s = pos - (FSUM_BITS as i32) * (fsum_top(a) - 2);
-    let t: u128 = if s >= 0 {
-        u128::from(m) << (s as u32)
-    } else if -s < 64 {
-        u128::from(m >> ((-s) as u32))
-    } else {
-        0
-    };
-    let d0 = (t >> (2 * FSUM_BITS)) as i64;
-    let d1 = ((t >> FSUM_BITS) as u64 & FSUM_MASK) as i64;
-    let d2 = (t as u64 & FSUM_MASK) as i64;
-    let mut c = [a.v0 as i64, a.v1, a.aux];
-    if (u >> 63) != 0 {
-        c[0] -= d0;
-        c[1] -= d1;
-        c[2] -= d2;
-    } else {
-        c[0] += d0;
-        c[1] += d1;
-        c[2] += d2;
-    }
-    a.v0 = c[0] as u64;
-    a.v1 = c[1];
-    a.aux = c[2];
-}
-
-#[inline]
-const fn fsum_has_nan(a: &Acc) -> bool {
-    (fsum_flags(a) & FSUM_NAN) != 0
-}
-
-#[inline]
-fn fsum_set_nan(a: &mut Acc, nan: f64) {
-    a.v0 = nan.to_bits();
-    a.v1 = 0;
-    a.aux = 0;
-    fsum_set_top(a, -1);
-    a.n = ((a.n as u64) | (FSUM_NAN << FSUM_FLAG_SHIFT)) as i64;
-}
-
-#[inline]
-fn fsum_nan_sum(a: &Acc) -> f64 {
-    let nan = f64::from_bits(a.v0);
-    if fsum_count(a) == 1 { nan } else { f8_quiet(nan) }
-}
-
-#[inline]
-fn fsum_put(a: &mut Acc, x: f64) {
-    if x.is_nan() {
-        fsum_set_nan(a, x);
-    } else if x.is_infinite() {
-        let fl = if x > 0.0 { FSUM_PINF } else { FSUM_NINF };
-        a.n = ((a.n as u64) | (fl << FSUM_FLAG_SHIFT)) as i64;
-    } else if x != 0.0 {
-        fsum_deposit(a, x);
-    } else if !x.is_sign_negative() {
-        a.n = ((a.n as u64) | (FSUM_POS_ZERO << FSUM_FLAG_SHIFT)) as i64;
-    }
-}
-
-/// Folds one float8 into binned accumulator `a` (`fsum_add`).
-#[inline]
-pub fn fsum_add(a: &mut Acc, x: f64, nan_next_mask: u8) {
-    if !fsum_has_nan(a) {
-        fsum_put(a, x);
-    } else if x.is_nan() {
-        fsum_set_nan(a, nan_fold(nan_next_mask, fsum_nan_sum(a), x));
-    }
-}
-
-/// Combines two binned float8 accumulators (`fsum_combine`).
-pub fn fsum_combine(d: &mut Acc, s: &Acc, nan_next_mask: u8) {
-    let stop = fsum_top(s);
-    let n = fsum_count(d) + fsum_count(s);
-    let flags = (fsum_flags(d) | fsum_flags(s)) << FSUM_FLAG_SHIFT;
-
-    if fsum_has_nan(s) {
-        let nan = if fsum_has_nan(d) {
-            nan_fold(nan_next_mask, fsum_nan_sum(d), fsum_nan_sum(s))
-        } else {
-            f64::from_bits(s.v0)
-        };
-        fsum_set_nan(d, nan);
-    } else if !fsum_has_nan(d) && stop >= 0 {
-        if stop > fsum_top(d) {
-            fsum_raise(d, stop);
-        }
-        let mut sc = [s.v0 as i64, s.v1, s.aux];
-        fsum_shift(&mut sc, fsum_top(d) - stop);
-        d.v0 = ((d.v0 as i64) + sc[0]) as u64;
-        d.v1 += sc[1];
-        d.aux += sc[2];
-    }
-    let cleared = (d.n as u64) & !(FSUM_COUNT_MASK | FSUM_FLAG_MASK);
-    d.n = (cleared | (n as u64) | flags) as i64;
 }
 
 /// Order-preserving unsigned key for `int64` (`sift_ord_u64_of_i64`).
@@ -457,98 +165,6 @@ pub fn ord_u64_of_f64(v: f64) -> u64 {
         v.to_bits()
     };
     if (bits & ORD_SIGN64) != 0 { !bits } else { bits | ORD_SIGN64 }
-}
-
-/// Offers one row to an `arg_max`/`arg_min` accumulator (`sift_argacc_offer`).
-#[inline]
-pub fn argacc_offer(acc: &mut Acc, is_max: bool, cmp_key: u64, val: i64, val_null: bool) {
-    let better = if is_max { cmp_key > acc.v0 } else { cmp_key < acc.v0 };
-    if acc.n == 0 || better {
-        acc.v0 = cmp_key;
-        acc.v1 = val;
-        acc.aux = i64::from(val_null);
-    }
-    acc.n += 1;
-}
-
-/// Combines two `arg_max`/`arg_min` accumulators (`sift_argacc_merge`).
-#[inline]
-pub fn argacc_merge(d: &mut Acc, s: &Acc, is_max: bool) {
-    if s.n == 0 {
-        return;
-    }
-    let better = if is_max { s.v0 > d.v0 } else { s.v0 < d.v0 };
-    if d.n == 0 || better {
-        d.v0 = s.v0;
-        d.v1 = s.v1;
-        d.aux = s.aux;
-    }
-    d.n += s.n;
-}
-
-/// Folds `rows` NaN rows into `acc` (`fold_nan`).
-#[inline]
-pub fn fold_nan(acc: &mut Acc, sum_wide: bool, rows: u64) {
-    if rows == 0 {
-        return;
-    }
-    if sum_wide {
-        acc.aux = AGGW_NAN;
-    } else {
-        acc.aux += rows as i64;
-    }
-}
-
-/// Combines partial accumulator `s` into `d` (`sift_agg_acc_combine`).
-pub fn acc_combine(op: AccOp, nan_next_mask: u8, d: &mut Acc, s: &Acc) -> Result<(), FoldErr> {
-    match op {
-        AccOp::Count => {
-            d.n += s.n;
-            d.aux += s.aux;
-        }
-        AccOp::CountPiece => {
-            d.v0 = d.v0.wrapping_add(s.v0);
-            d.aux |= s.aux;
-        }
-        AccOp::SumF64 => fsum_combine(d, s, nan_next_mask),
-        AccOp::SumF64Row => {
-            let sum = f8_add_checked(nan_next_mask, acc_f64_row(d), acc_f64_row(s))?;
-            acc_set_f64(d, sum);
-            d.n += s.n;
-            d.aux += s.aux;
-        }
-        AccOp::SumInt => {
-            let rhs = (((s.v1 as u64 as u128) << 64) | u128::from(s.v0)) as i128;
-            acc_add_i128(d, rhs);
-            d.n += s.n;
-            d.aux += s.aux;
-        }
-        AccOp::SumWide => acc_wide_combine(d, s)?,
-        AccOp::MinInt | AccOp::MaxInt => {
-            d.aux += s.aux;
-            if s.n != 0 {
-                let takes =
-                    if op == AccOp::MinInt { (s.v0 as i64) < (d.v0 as i64) } else { (s.v0 as i64) > (d.v0 as i64) };
-                if d.n == 0 || takes {
-                    d.v0 = s.v0;
-                }
-                d.n += s.n;
-            }
-        }
-        AccOp::MinF64 | AccOp::MaxF64 => {
-            d.aux += s.aux;
-            if s.n != 0 {
-                if d.n == 0 || f8_takes(acc_f64(s), acc_f64(d), op == AccOp::MinF64) {
-                    d.v0 = s.v0;
-                }
-                d.n += s.n;
-            }
-        }
-        AccOp::ArgMax => argacc_merge(d, s, true),
-        AccOp::ArgMin => argacc_merge(d, s, false),
-        AccOp::None => {}
-    }
-    Ok(())
 }
 
 /// Returns `true` if a spec has no keys/sets/bins/filters and only unfiltered `COUNT(*)`.

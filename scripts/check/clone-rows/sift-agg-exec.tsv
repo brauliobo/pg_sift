@@ -24,11 +24,6 @@
 1	const	FLOAT4_OID
 1	const	FLOAT8_OID
 1	const	FRAME_RANGE
-1	const	FSUM_BITS
-1	const	FSUM_FLAG_SHIFT
-1	const	FSUM_NINF
-1	const	FSUM_PINF
-1	const	FSUM_POS_ZERO
 1	const	INT2_OID
 1	const	INT4_OID
 1	const	INT8_OID
@@ -50,7 +45,6 @@
 1	const	SIFT_AGG_JVIRT_VATT
 1	const	SIFT_AGG_ORD_LEAF
 1	const	SIFT_AGG_SCALE_DATUM
-1	const	SIFT_AGG_XFLAG_VATT
 1	const	SIFT_AGG_XFLAG_VATT
 1	const	SIFT_AMEM_GROUP
 1	const	SIFT_ARR_TEXT
@@ -146,7 +140,6 @@
 5	struct	CSiftAggSkipStats
 7	struct	CSiftDateBin
 18	struct	CSiftDuStats
-7	struct	CSiftMorsel
 6	struct	CSiftParCfg
 7	struct	CSiftProjLink
 5	struct	CSiftProjPartServe

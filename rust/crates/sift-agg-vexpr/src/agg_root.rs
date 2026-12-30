@@ -3,7 +3,8 @@
 //!
 //! 100% `#![forbid(unsafe_code)]`.
 
-use sift_vec::{VEC_WORDS, f8_is_signaling, f8_quiet};
+use sift_abi::float::NanRule;
+use sift_vec::VEC_WORDS;
 
 // ============================================================================
 // 1. Builtin raising-function classifier & generation-tagged proc cache
@@ -700,7 +701,7 @@ pub const fn group_pack_oid_width(typid: u32) -> (u8, bool) {
 
 /// Folds `xs` selected by bitmap `mk` into `sum` using exact row-major `sift_f8_add` semantics.
 /// Returns `None` if adding two finite values overflows to infinity.
-pub fn group_sum_f64_exact_batch(mut sum: f64, xs: &[f64], mk: &[u64], n_raw: u16, nan_next_mask: u8) -> Option<f64> {
+pub fn group_sum_f64_exact_batch(mut sum: f64, xs: &[f64], mk: &[u64], n_raw: u16, nan: NanRule) -> Option<f64> {
     let nr = (n_raw as usize).min(xs.len());
     let nw = nr.div_ceil(64).min(mk.len());
     for (w, &mw) in mk.iter().enumerate().take(nw) {
@@ -709,18 +710,7 @@ pub fn group_sum_f64_exact_batch(mut sum: f64, xs: &[f64], mk: &[u64], n_raw: u1
             let r = w * 64 + bits.trailing_zeros() as usize;
             bits &= bits - 1;
             if r < nr {
-                let next = xs[r];
-                if sum.is_nan() || next.is_nan() {
-                    let bit = 2 * u8::from(f8_is_signaling(sum)) + u8::from(f8_is_signaling(next));
-                    let keep_prev = sum.is_nan() && (!next.is_nan() || ((nan_next_mask >> bit) & 1) == 0);
-                    sum = f8_quiet(if keep_prev { sum } else { next });
-                } else {
-                    let res = sum + next;
-                    if res.is_infinite() && !sum.is_infinite() && !next.is_infinite() {
-                        return None;
-                    }
-                    sum = res;
-                }
+                sum = nan.add(sum, xs[r])?;
             }
         }
     }

@@ -1,4 +1,4 @@
-use crate::abi::agg::{CAggAcc, CSiftAggGroup};
+use crate::abi::agg::CSiftAggGroup;
 use crate::abi::misc::sift_agg_exact_float;
 use crate::abi::spec::CSiftAggCall;
 use crate::abi::vec::{CSiftTwoLevelHT, PG_MAX_ALLOC_SIZE};
@@ -8,7 +8,7 @@ use crate::group::dist_tiered::sift_ht_ext_ptr;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_agg_exec::par::threads_pack::fsum_of_double as safe_fsum_of_double;
+use sift_abi::acc::Acc;
 /// C-ABI mirror of `SiftAggStrIn` (`src/agg/ext.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -41,24 +41,20 @@ pub struct RsAggBulk {
     pub naggs: usize,
     pub key: Vec<i64>,
     pub nulls: Vec<u64>,
-    pub acc: Vec<CAggAcc>,
+    pub acc: Vec<Acc>,
 }
 #[inline]
-pub fn fsum_of_double(sum: f64, count: i64) -> CAggAcc {
-    let (n, v0, v1, aux) = safe_fsum_of_double(sum, count);
-    CAggAcc { n, v0, v1, aux }
-}
-pub unsafe fn sift_rs_group_acc_of_in(a_raw: *const CSiftAggCall, in_raw: *const CSiftAggAccIn, out: *mut CAggAcc) {
+pub unsafe fn sift_rs_group_acc_of_in(a_raw: *const CSiftAggCall, in_raw: *const CSiftAggAccIn, out: *mut Acc) {
     unsafe {
         let (a, inp) = (&*a_raw, &*in_raw);
-        let mut acc = CAggAcc { n: inp.n, v0: inp.v0, v1: inp.v1, aux: if inp.fsum { inp.aux } else { 0 } };
+        let mut acc = Acc { n: inp.n, v0: inp.v0, v1: inp.v1, aux: if inp.fsum { inp.aux } else { 0 } };
         let (kind, typid) = (a.kind, a.arg.typid);
         let exact_f = sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed);
         let is_fsum_op = !exact_f
             && agg_class_of_oid(typid) == SAGG_C_F64
             && matches!(kind, SAGG_SUM | SAGG_AVG | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT);
         if !inp.fsum && is_fsum_op {
-            acc = fsum_of_double(f64::from_bits(inp.v0), inp.n);
+            acc = Acc::of_f64_sum(f64::from_bits(inp.v0), inp.n);
         }
         *out = acc;
     }
@@ -96,7 +92,7 @@ pub(crate) unsafe fn group_rec_state(
 }
 #[inline]
 fn bulk_bytes_calc(nkeys: usize, naggs: usize, n: u64) -> u64 {
-    n.saturating_mul((nkeys * size_of::<i64>() + size_of::<u64>() + naggs * size_of::<CAggAcc>()) as u64)
+    n.saturating_mul((nkeys * size_of::<i64>() + size_of::<u64>() + naggs * size_of::<Acc>()) as u64)
 }
 pub unsafe fn sift_agg_group_bulk_begin(g_raw: *mut CSiftAggGroup, records: u64) -> bool {
     let (g, spec, set0_nk) = unsafe {
@@ -136,7 +132,7 @@ pub unsafe fn sift_agg_group_bulk_begin(g_raw: *mut CSiftAggGroup, records: u64)
         naggs: naggs as usize,
         key: vec![0i64; cap * (nkeys as usize)],
         nulls: vec![0u64; cap],
-        acc: vec![CAggAcc::default(); cap * (naggs as usize)],
+        acc: vec![Acc::default(); cap * (naggs as usize)],
     });
     g.bulk = Box::into_raw(b).cast();
     true
@@ -168,11 +164,7 @@ pub unsafe fn group_bulk_free(g_raw: *mut CSiftAggGroup) {
         }
     }
 }
-pub unsafe fn sift_rs_group_bulk_alloc_slot(
-    g_raw: *mut CSiftAggGroup,
-    key: *const i64,
-    key_nulls: u64,
-) -> *mut CAggAcc {
+pub unsafe fn sift_rs_group_bulk_alloc_slot(g_raw: *mut CSiftAggGroup, key: *const i64, key_nulls: u64) -> *mut Acc {
     unsafe {
         let b_ptr = (*g_raw).bulk.cast::<RsAggBulk>();
         if b_ptr.is_null() {
@@ -189,7 +181,7 @@ pub unsafe fn sift_rs_group_bulk_alloc_slot(
         b.nulls[idx] = key_nulls;
         let abase = idx * b.naggs;
         for slot in &mut b.acc[abase..abase + b.naggs] {
-            *slot = CAggAcc::default();
+            *slot = Acc::default();
         }
         b.n += 1;
         b.acc.as_mut_ptr().add(abase)
@@ -212,7 +204,7 @@ pub unsafe fn sift_rs_group_bulk_view(
     g_raw: *const CSiftAggGroup,
     key_out: *mut *const i64,
     nulls_out: *mut *const u64,
-    acc_out: &mut *const CAggAcc,
+    acc_out: &mut *const Acc,
 ) -> u64 {
     unsafe {
         let b_ptr = (*g_raw).bulk.cast::<RsAggBulk>();
@@ -236,7 +228,7 @@ pub unsafe fn sift_rs_group_bulk_pop(
     g_raw: *mut CSiftAggGroup,
     key_out: *mut *const i64,
     nulls_out: *mut u64,
-    acc_out: *mut *const CAggAcc,
+    acc_out: *mut *const Acc,
 ) -> bool {
     unsafe {
         let b_ptr = (*g_raw).bulk.cast::<RsAggBulk>();

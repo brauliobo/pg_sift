@@ -1,8 +1,8 @@
-use crate::abi::agg::{CAggAcc, CAggSet, CSiftAggGroup};
+use crate::abi::agg::{CAggSet, CSiftAggGroup};
 use crate::abi::misc::sift_agg_exact_float;
 use crate::abi::svec_typed::{SvecPtr, SvecSlice};
 use crate::abi::vec::{CSiftAggSlot64, CSiftI128, CSiftTwoLevelHT, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64};
-use crate::common::{agg_col_class, agg_is_ext, agg_is_gen, agg_kind_distinct, f8_takes};
+use crate::common::{agg_col_class, agg_is_ext, agg_is_gen, agg_kind_distinct};
 use crate::consts::{
     SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG, SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT, SAGG_COUNT_DISTINCT,
     SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM,
@@ -10,17 +10,13 @@ use crate::consts::{
 use crate::filter::pivot::sift_fmasks_bits;
 use crate::group::dist_tiered::sift_ht_ext_ptr;
 use crate::shared::exec_abi_vec::CSiftVec;
-use core::ffi::c_int;
+use sift_abi::acc::Acc;
 use sift_host::SiftError;
 
 use core::ptr;
 use sift_abi::pg::NUMERICOID;
 use sift_agg_vexpr::gid::{SMALL_N, map_slots, try_fast_f64_sum};
-use sift_pg_base::abi::consts::{FSUM_BITS, FSUM_FLAG_SHIFT, FSUM_HI_SHIFT, FSUM_NAN, FSUM_POS_ZERO};
 use sift_vec::{SEL_SLACK, VEC_LEN, VEC_WORDS};
-unsafe extern "C" {
-    fn ldexp(x: f64, exp: c_int) -> f64;
-}
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CCompactFoldFallback {
@@ -36,34 +32,6 @@ pub struct CSliceFoldFallback {
     pub kind: u8, // 0 = fold_row all, 1 = agg_gen_fold all, 2 = fold_row filtered(sel_v), 3 = f64_sum fallback
     pub fc: i32,
     pub vbits: *const u64,
-}
-#[inline]
-fn fsum_top(a: &CAggAcc) -> i32 {
-    ((((a.n as u64) >> FSUM_HI_SHIFT) & 0xff) as i32) - 1
-}
-#[inline]
-pub fn fsum_has_nan(a: &CAggAcc) -> bool {
-    (((a.n as u64) >> FSUM_FLAG_SHIFT) & u64::from(FSUM_NAN)) != 0
-}
-#[inline]
-fn fsum_set_top(a: &mut CAggAcc, top: i32) {
-    let n = (a.n as u64) & !(0xffu64 << FSUM_HI_SHIFT);
-    a.n = (n | (((top + 1) as u64) << FSUM_HI_SHIFT)) as i64;
-}
-#[inline]
-fn fsum_raise(a: &mut CAggAcc, top: i32) {
-    let cur = fsum_top(a);
-    if cur >= 0 {
-        let delta = top - cur;
-        let mut c = [a.v0 as i64, a.v1, a.aux];
-        for k in (0..3).rev() {
-            c[k] = if (k as i32) >= delta { c[(k as i32 - delta) as usize] } else { 0 };
-        }
-        a.v0 = c[0] as u64;
-        a.v1 = c[1];
-        a.aux = c[2];
-    }
-    fsum_set_top(a, top);
 }
 #[inline]
 pub(super) unsafe fn selected_float(v: &CSiftVec, row: usize) -> Result<f64, SiftError> {
@@ -113,41 +81,6 @@ pub(super) unsafe fn gid_compute_minmax(
         }
     }
     Ok(())
-}
-#[inline]
-pub fn i128_add(acc: &mut CSiftI128, add: CSiftI128) {
-    let a = ((acc.hi as u64 as u128) << 64) | u128::from(acc.lo);
-    let b = ((add.hi as u64 as u128) << 64) | u128::from(add.lo);
-    let r = a.wrapping_add(b);
-    acc.lo = r as u64;
-    acc.hi = (r >> 64) as i64;
-}
-#[inline]
-pub fn gid_fsum_deposit(acc: &mut CAggAcc, sum: f64, bin: i32, pzero: u8, cnt: i64) {
-    if pzero != 0 {
-        acc.n |= (u64::from(FSUM_POS_ZERO) << FSUM_FLAG_SHIFT) as i64;
-    }
-    if bin >= 0 && sum != 0.0 {
-        if bin > fsum_top(acc) {
-            fsum_raise(acc, bin);
-        }
-        let top = fsum_top(acc);
-        if top - bin < 3 {
-            let mut cols = [acc.v0 as i64, acc.v1, acc.aux];
-            let exp = 1074 - bin * FSUM_BITS;
-            let scaled = if (-1022..=1023).contains(&exp) {
-                (sum * f64::from_bits(((1023 + exp) as u64) << 52)) as i64
-            } else {
-                let v = unsafe { ldexp(sum, exp) };
-                v as i64
-            };
-            cols[(top - bin) as usize] = cols[(top - bin) as usize].wrapping_add(scaled);
-            acc.v0 = cols[0] as u64;
-            acc.v1 = cols[1];
-            acc.aux = cols[2];
-        }
-    }
-    acc.n = acc.n.wrapping_add(cnt);
 }
 #[inline]
 pub unsafe fn gid_compact_sel(sel: *const u16, n: u16, m0: *const u64, m1: *const u64, out: &mut [u16]) -> u16 {
@@ -230,7 +163,7 @@ unsafe fn gid_fold_fallback_or_count_star(
     unsafe {
         if kind == SAGG_COUNT_STAR && fclause == 0 {
             for &slot in gslots {
-                let acc = &mut *set_slot_ext(set, slot).add(off).cast::<CAggAcc>();
+                let acc = &mut *set_slot_ext(set, slot).add(off).cast::<Acc>();
                 acc.n += 1;
             }
             return;
@@ -389,7 +322,7 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
                         if kind == SAGG_COUNT_STAR || kind == SAGG_COUNT {
                             for &r in &sel_v[..usize::from(nv_cur)] {
                                 let slot = uniq[gid_by_row_buf[usize::from(r)] as usize];
-                                let acc = &mut *set_slot_ext(set, slot).add(off).cast::<CAggAcc>();
+                                let acc = &mut *set_slot_ext(set, slot).add(off).cast::<Acc>();
                                 acc.n += 1;
                             }
                         } else if n_fb < fb_out.len() {
@@ -407,20 +340,20 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
                 };
                 if kind == SAGG_COUNT_STAR || kind == SAGG_COUNT {
                     for (bg, &c_bg) in cnt_use.iter().enumerate() {
-                        let acc = &mut *set_slot_ext(set, uniq[bg]).add(off).cast::<CAggAcc>();
+                        let acc = &mut *set_slot_ext(set, uniq[bg]).add(off).cast::<Acc>();
                         acc.n += c_bg;
                     }
                 } else if kind == SAGG_SUM || kind == SAGG_AVG {
                     let v = &*v_ptr;
                     if v.r#type == SVEC_F64 {
-                        let acc = |bg: usize| set_slot_ext(set, uniq[bg]).add(off).cast::<CAggAcc>();
+                        let acc = |bg: usize| set_slot_ext(set, uniq[bg]).add(off).cast::<Acc>();
                         let try_ok = try_fast_f64_sum(
                             &gid_by_row_buf,
                             crate::guard::opt_slice(sel_use, usize::from(nv)),
                             cnt_use,
                             |r| selected_float(v, r),
-                            |bg| fsum_has_nan(&*acc(bg)),
-                            |bg, sum, bin, zero, n| gid_fsum_deposit(&mut *acc(bg), sum, bin, zero, n),
+                            |bg| (*acc(bg)).fsum_has_nan(),
+                            |bg, sum, bin, zero, n| (*acc(bg)).fsum_add_bin(sum, bin, zero, n),
                         )?;
                         if !try_ok && n_fb < fb_out.len() {
                             fb_out[n_fb] = CSliceFoldFallback { agg_idx: j as i32, kind: 3, fc, vbits };
@@ -432,11 +365,8 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
                     gid_sum_i128(&mut sum128[..ng], v, gid_by_row, sel_use, nv)?;
                     for (bg, &c_bg) in cnt_use.iter().enumerate() {
                         if c_bg > 0 {
-                            let acc = &mut *set_slot_ext(set, uniq[bg]).add(off).cast::<CAggAcc>();
-                            let mut s = CSiftI128 { lo: acc.v0, hi: acc.v1 };
-                            i128_add(&mut s, sum128[bg]);
-                            acc.v0 = s.lo;
-                            acc.v1 = s.hi;
+                            let acc = &mut *set_slot_ext(set, uniq[bg]).add(off).cast::<Acc>();
+                            acc.add_int(sum128[bg].into());
                             acc.n += c_bg;
                         }
                     }
@@ -460,20 +390,13 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
                     }
                     for (bg, &c_bg) in cnt_use.iter().enumerate() {
                         if c_bg > 0 {
-                            let acc = &mut *set_slot_ext(set, uniq[bg]).add(off).cast::<CAggAcc>();
+                            let acc = &mut *set_slot_ext(set, uniq[bg]).add(off).cast::<Acc>();
                             if is_f64 {
                                 let buf = if is_min { &fmn_buf } else { &fmx_buf };
-                                let cand = buf[bg];
-                                if acc.n == 0 || f8_takes(cand, f64::from_bits(acc.v0), is_min) {
-                                    acc.v0 = cand.to_bits();
-                                }
+                                acc.offer_f64(is_min, buf[bg]);
                             } else {
                                 let buf = if is_min { &imn_buf } else { &imx_buf };
-                                let cand = buf[bg];
-                                let cur = acc.v0 as i64;
-                                if acc.n == 0 || if is_min { cand < cur } else { cand > cur } {
-                                    acc.v0 = cand as u64;
-                                }
+                                acc.offer_int(is_min, buf[bg]);
                             }
                             acc.n += c_bg;
                         }

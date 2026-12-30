@@ -1,4 +1,3 @@
-use crate::abi::agg::CAggAcc;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::c::{sift_host_alloc, sift_host_free};
 use crate::consts::*;
@@ -12,6 +11,7 @@ pub use crate::shared::externs::{
 use crate::shared::plan::bridge_ast::{AstBridgeOp, PgAstBridge};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_abi::agg::{
     SAGG_BOOL_AND, SAGG_C_DATUM, SAGG_C_NONE, SAGG_COUNT_ROWS, SAGG_GEN_PG, SAGG_OSA, SAGG_STDDEV_POP, SAGG_STRING_AGG,
 };
@@ -211,7 +211,7 @@ pub const fn agg_is_ext(kind: u32, typid: u32) -> bool {
         || agg_is_text_mm(kind, typid)
 }
 #[inline]
-pub(crate) const fn acc_count(a: &CSiftAggCall, acc: &CAggAcc) -> i64 {
+pub(crate) const fn acc_count(a: &CSiftAggCall, acc: &Acc) -> i64 {
     if a.kind == SAGG_COUNT_DISTINCT { acc.v0 as i64 + (acc.aux != 0) as i64 } else { acc.n + acc.aux }
 }
 #[inline]
@@ -223,13 +223,6 @@ pub const fn int_width_of_oid(typid: u32) -> u8 {
         INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => 8,
         _ => 0,
     }
-}
-#[inline]
-pub fn f8_takes(x: f64, cur: f64, is_min: bool) -> bool {
-    let an = x.is_nan();
-    let bn = cur.is_nan();
-    let c = if an || bn { i32::from(an) - i32::from(bn) } else { i32::from(x > cur) - i32::from(x < cur) };
-    if is_min { c <= 0 } else { c >= 0 }
 }
 #[inline]
 pub unsafe fn vec_int_at(v: &CSiftVec, r: usize) -> i64 {

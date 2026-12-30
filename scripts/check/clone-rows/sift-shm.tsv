@@ -11,5 +11,4 @@
 5	fn	drain_lane_atomic
 14	fn	push_head
 6	struct	Morsel
-9	struct	MorselLanePlan
 5	struct	RelFileLocator

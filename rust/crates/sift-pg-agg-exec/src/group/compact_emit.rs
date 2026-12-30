@@ -1,4 +1,4 @@
-use crate::abi::agg::{CAggAcc, CAggSet, CSiftAggGroup};
+use crate::abi::agg::{CAggSet, CSiftAggGroup};
 use crate::abi::vec::CSiftAggSlot64;
 use crate::c::sift_host_free;
 use crate::consts::{SAGG_AVG, SAGG_SUM};
@@ -7,6 +7,7 @@ use crate::group::compact::{cmp_count, state_words};
 use crate::group::fast::{CSiftInlineKey16, sift_pack_get};
 use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_abi::acc::Acc;
 use sift_agg_group::keytab::{compact_inline_upsert_key, compact_next_occupied_slot, compact_strk_slot_key};
 pub unsafe fn group_compact_count(set_raw: *const CAggSet, slot: *const u64) -> u64 {
     unsafe {
@@ -33,12 +34,7 @@ pub unsafe fn sift_rs_compact_next_slot(c: &CSiftCompact, at: *mut u64) -> *cons
         ptr::null()
     }
 }
-pub unsafe fn group_compact_acc(
-    g_raw: *const CSiftAggGroup,
-    set_raw: *const CAggSet,
-    slot: *const u64,
-    acc: *mut CAggAcc,
-) {
+pub unsafe fn group_compact_acc(g_raw: *const CSiftAggGroup, set_raw: *const CAggSet, slot: *const u64, acc: *mut Acc) {
     unsafe {
         let (c, spec) = {
             let g = &*g_raw.cast::<CSiftAggGroup>();
@@ -49,13 +45,13 @@ pub unsafe fn group_compact_acc(
         let count = cmp_count(c, slot) as i64;
         for j in 0..naggs {
             let dst = &mut *acc.add(j);
-            *dst = CAggAcc { n: count, v0: 0, v1: 0, aux: 0 };
+            *dst = Acc { n: count, v0: 0, v1: 0, aux: 0 };
             let wo = (*c.word.add(j)) as i32;
             if wo >= 0 {
                 let a = &*aggs.add(j);
                 let words = state_words(a) as usize;
                 let kind = a.kind;
-                *dst = CAggAcc::default();
+                *dst = Acc::default();
                 sift_pg_base::guard::copy_opt(
                     slot.add(wo as usize).cast::<u8>(),
                     ptr::from_mut(dst).cast::<u8>(),
