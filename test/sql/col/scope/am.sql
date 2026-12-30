@@ -1,5 +1,6 @@
 \pset format unaligned
 SET client_min_messages = warning;
+SET sift.test_create_format1 = off;
 SELECT NOT EXISTS (SELECT FROM pg_extension WHERE extname = 'pg_sift') AS installed_here \gset
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 SET sift.async_maintenance = off;

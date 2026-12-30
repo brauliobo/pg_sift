@@ -1,5 +1,6 @@
 -- Identical ordered counts through covering doc-values and the keyword dictionary.
 SET client_min_messages = warning;
+SET sift.test_create_format1 = off;
 CREATE EXTENSION pg_sift_test;
 SET sift.async_maintenance = off;
 SET sift.format_version = '2.1';

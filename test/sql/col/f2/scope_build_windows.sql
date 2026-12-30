@@ -3,6 +3,7 @@
 \pset format unaligned
 \pset tuples_only on
 SET client_min_messages = warning;
+SET sift.test_create_format1 = off;
 CREATE EXTENSION pg_sift_test CASCADE;
 \ir test/common/sql/col/f2/derived.sql
 SET sift.test_limits = 'f2_granule_rows=64,scope_build_mem_min=1048576,scope_pool_inline=12288';

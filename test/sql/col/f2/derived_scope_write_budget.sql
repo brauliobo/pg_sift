@@ -3,6 +3,7 @@
 \pset format unaligned
 \pset tuples_only on
 SET client_min_messages = warning;
+SET sift.test_create_format1 = off;
 CREATE EXTENSION pg_sift_test CASCADE;
 CREATE EXTENSION pg_walinspect;
 CREATE EXTENSION dblink;
