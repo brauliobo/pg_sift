@@ -30,7 +30,8 @@ pub struct Batch<'a> {
     pub selection: &'a Selection,
     /// Names each row for a later fetch; `None` when the plan reads nothing outside the batch.
     pub row_ids: Option<&'a [u64]>,
-    pub origin: SliceOrigin,
+    /// `None` for a slice merged from several parts.
+    pub origin: Option<SliceOrigin>,
 }
 
 impl core::fmt::Debug for Batch<'_> {

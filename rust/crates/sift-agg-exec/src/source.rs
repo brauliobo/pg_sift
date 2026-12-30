@@ -18,8 +18,9 @@ pub trait BatchSource {
     /// Narrows the selection of the current slice to the rows whose bit is set.
     fn select(&mut self, keep: &[u64]);
 
-    /// The smallest and largest value of a column in the current unit. `None` when unknown, and always while
-    /// pending updates touch the column in that unit, since the stored bounds may then be wrong.
+    /// The smallest and largest value of a column in the unit of the current slice. `None` when unknown, for a
+    /// slice without an origin, and while pending updates touch the column in that unit, since the stored bounds
+    /// may then be wrong.
     fn bounds(&self, column: usize) -> Option<(i64, i64)>;
 
     /// Leaves out the rest of the current partition.

@@ -5,7 +5,7 @@
 /// The number of an expression in the list the plan node keeps for it.
 pub type ExprId = usize;
 
-/// How the text of a JSON value becomes the value of the column.
+/// What is read of a JSON value.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum JsonRead {
     /// `doc ->> 'key'`
@@ -18,6 +18,8 @@ pub enum JsonRead {
     ValueAsFloat,
     /// `jsonb_typeof(doc -> 'key')`
     TypeName,
+    /// `doc ? 'key'`: a `bool`, true also for a JSON null and NULL only where the document is.
+    HasKey,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -46,6 +48,8 @@ pub enum Origin {
         attribute: i16,
         column: usize,
     },
+    /// The relevance of the row to the text query of the scan, widened to `float8`; never NULL.
+    Score,
 }
 
 /// Which form a `numeric` column is read in.
