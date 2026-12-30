@@ -782,6 +782,7 @@ version = "6.0.0"
 dependencies = [
  "sift-abi",
  "sift-agg-group",
+ "sift-alloc",
  "sift-bm25",
  "sift-col-am",
  "sift-col-api",

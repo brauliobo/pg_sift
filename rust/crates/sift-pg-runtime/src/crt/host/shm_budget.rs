@@ -1,14 +1,17 @@
+use crate::abi::consts::SIFT_ADMIT_DENY;
 use crate::abi::sift_types::CAdmitLedger;
 use crate::crt::host::leaf::{q, queries};
 use crate::crt::host::pg_syms;
 use crate::runtime::shm_budget::{
-    sift_rs_admit_limit_bytes, sift_rs_admit_pressure, sift_rs_admit_sub_sat, sift_rs_admit_take_bytes,
+    sift_rs_admit_give, sift_rs_admit_limit_bytes, sift_rs_admit_lower, sift_rs_admit_pressure, sift_rs_admit_take,
 };
 use core::cell::RefCell;
 use core::ffi::c_int;
-use core::sync::atomic::Ordering;
+use core::sync::atomic::{AtomicU64, Ordering};
+use sift_alloc::{Full, Source};
 pub use sift_pg_agg_exec::shared::sys::shm_budget::PgOnExitCb;
 use sift_pg_base::pg::frame::global as pg_global;
+use std::sync::Arc;
 pub type CacheReclaimFn = unsafe fn();
 const SHM_BEFORE_EXIT_CBS_MAX: usize = 128;
 const SHM_DSA_EXIT_CBS_MAX: usize = 32;
@@ -49,8 +52,9 @@ sift_pg_base::pg_backend_local! {
     static BUDGET: RefCell<BudgetState> = const { RefCell::new(BudgetState::new()) };
 }
 #[inline]
-fn ledger_get() -> *mut CAdmitLedger {
-    queries::shm_ledger_get().cast()
+fn ledger_get() -> Option<&'static CAdmitLedger> {
+    // SAFETY: the segment stays mapped until the backend exits, and all its fields are atomic.
+    unsafe { queries::shm_ledger_get().cast::<CAdmitLedger>().as_ref() }
 }
 #[inline]
 fn ensure_exit_hook() {
@@ -123,36 +127,13 @@ pub unsafe extern "C" fn sift_shm_register_dsa_exit(func: PgOnExitCb, arg: usize
     let _ = register_exit_cb(|s| (&mut s.dsa_cbs, &mut s.ndsa), func, arg);
 }
 fn return_credits(include_cache: bool) {
-    unsafe {
-        let l = ledger_get();
-        if l.is_null() {
-            return;
-        }
-        let (adm, cache) = BUDGET.with(|c| {
-            let mut s = c.borrow_mut();
-            let a = if s.local_admitted > 0 {
-                let v = s.local_admitted as u64;
-                s.local_admitted = 0;
-                v
-            } else {
-                0
-            };
-            let b = if include_cache && s.local_backend_cache > 0 {
-                let v = s.local_backend_cache as u64;
-                s.local_backend_cache = 0;
-                v
-            } else {
-                0
-            };
-            (a, b)
-        });
-        if adm > 0 {
-            sift_rs_admit_sub_sat((&*l).committed.as_ptr(), adm);
-        }
-        if cache > 0 {
-            sift_rs_admit_sub_sat((&*l).committed.as_ptr(), cache);
-        }
-    }
+    let Some(ledger) = ledger_get() else { return };
+    let bytes = BUDGET.with(|c| {
+        let mut s = c.borrow_mut();
+        let admitted = core::mem::take(&mut s.local_admitted).max(0) as u64;
+        admitted + if include_cache { core::mem::take(&mut s.local_backend_cache) as u64 } else { 0 }
+    });
+    sift_rs_admit_give(ledger, bytes);
 }
 unsafe extern "C" fn return_credits_exit_cb(_code: c_int, arg: usize) {
     return_credits(arg != 0);
@@ -187,6 +168,9 @@ pub(crate) fn sift_crt_shm_before_exit_dispatch(code: c_int, gen_arg: c_int) {
             }
         }
         return_credits(true);
+        if let Some(ledger) = ledger_get() {
+            sift_rs_admit_give(ledger, BUDGETED.swap(0, Ordering::Relaxed));
+        }
     }
 }
 pub(crate) fn sift_crt_shm_budget_xact_end() {
@@ -203,16 +187,14 @@ pub(crate) fn sift_crt_shm_max_mem_assign(newval: c_int) {
         if local_cache == 0 {
             return;
         }
-        let l = ledger_get();
         if new_limit == 0 {
-            if !l.is_null() {
-                sift_rs_admit_sub_sat((&*l).committed.as_ptr(), local_cache as u64);
+            if let Some(ledger) = ledger_get() {
+                sift_rs_admit_give(ledger, local_cache as u64);
             }
             BUDGET.with(|c| c.borrow_mut().local_backend_cache = 0);
             return;
         }
-        let used = if l.is_null() { 0 } else { (*l).committed.load(Ordering::Relaxed) as usize };
-        if (local_cache > new_limit || used > new_limit)
+        if (local_cache > new_limit || sift_shm_server_memory_used() > new_limit)
             && let Some(rc) = reclaim
         {
             rc();
@@ -225,49 +207,74 @@ pub extern "C" fn sift_shm_server_memory_limit() -> usize {
     sift_rs_admit_limit_bytes(kb)
 }
 pub extern "C" fn sift_shm_server_memory_used() -> usize {
-    let l = ledger_get();
-    if l.is_null() { 0 } else { unsafe { (*l).committed.load(Ordering::Relaxed) as usize } }
+    ledger_get().map_or(0, |ledger| ledger.committed.load(Ordering::Relaxed) as usize)
 }
 pub extern "C" fn sift_shm_mem_pressure(extra: usize) -> c_int {
     let limit = sift_shm_server_memory_limit();
     if limit == 0 {
         return 0; // SIFT_ADMIT_OK
     }
-    if ledger_get().is_null() {
-        return 2; // SIFT_ADMIT_DENY
+    if ledger_get().is_none() {
+        return SIFT_ADMIT_DENY;
     }
     c_int::from(sift_rs_admit_pressure(limit as u64, sift_shm_server_memory_used() as u64, extra as u64))
 }
-fn reserve_bytes(bytes: usize, limit: usize, count_denial: bool) -> bool {
-    unsafe {
-        let l = ledger_get();
-        if l.is_null() {
-            return false;
-        }
-        let need_reg = BUDGET.with(|c| {
-            let mut s = c.borrow_mut();
-            if !s.exit_registered {
-                s.exit_registered = true;
-                true
-            } else {
-                false
-            }
-        });
-        if need_reg {
-            sift_shm_register_before_exit(return_credits_exit_cb, 1);
-            queries::shm_budget_reg_xact();
-        }
-        crate::crt::host::runtime::sift_r3_host_xact_touch();
-        q::phase_visit(29); // take_bytes_visits
-        sift_rs_admit_take_bytes(
-            (&*l).committed.as_ptr(),
-            (&*l).admit_spills.as_ptr(),
-            (&*l).admit_denials.as_ptr(),
-            bytes as u64,
-            limit as u64,
-            count_denial,
-        )
+fn return_at_exit() {
+    if !BUDGET.with(|c| core::mem::replace(&mut c.borrow_mut().exit_registered, true)) {
+        // SAFETY: the callback is a static function that takes any argument.
+        unsafe { sift_shm_register_before_exit(return_credits_exit_cb, 1) };
+        queries::shm_budget_reg_xact();
     }
+}
+fn reserve_bytes(bytes: usize, limit: usize, count_denial: bool) -> bool {
+    let Some(ledger) = ledger_get() else { return false };
+    return_at_exit();
+    crate::crt::host::runtime::sift_r3_host_xact_touch();
+    q::phase_visit(29); // take_bytes_visits
+    sift_rs_admit_take(ledger, bytes as u64, limit as u64, count_denial)
+}
+/// What the budgets of this backend hold of the limit of the server. It goes back at exit, before the last contexts are deleted.
+static BUDGETED: AtomicU64 = AtomicU64::new(0);
+/// `sift.max_server_memory_usage` as the source of budgets, also on helper threads and while a memory context is reset.
+#[derive(Debug)]
+struct ServerMemory {
+    ledger: Option<&'static CAdmitLedger>,
+    limit: u64,
+}
+impl Source for ServerMemory {
+    fn take(&self, bytes: usize) -> Result<(), Full> {
+        let used = match self.ledger {
+            Some(ledger) if sift_rs_admit_take(ledger, bytes as u64, self.limit, true) => {
+                BUDGETED.fetch_add(bytes as u64, Ordering::Relaxed);
+                return Ok(());
+            }
+            Some(ledger) => ledger.committed.load(Ordering::Relaxed),
+            None => self.limit,
+        };
+        Err(Full { needed: bytes, free: self.limit.saturating_sub(used) as usize })
+    }
+    fn give(&self, bytes: usize) {
+        if let Some(ledger) = self.ledger {
+            sift_rs_admit_give(ledger, sift_rs_admit_lower(&BUDGETED, bytes as u64));
+        }
+    }
+}
+/// The limit of the server for a budget that starts with `minimum` bytes. The caches of this backend make room for them.
+pub(crate) fn server_memory(minimum: usize) -> Option<Arc<dyn Source>> {
+    let limit = sift_shm_server_memory_limit();
+    if limit == 0 {
+        return None;
+    }
+    return_at_exit();
+    let (reclaim, cached) = BUDGET.with(|c| (c.borrow().cache_reclaim, c.borrow().local_backend_cache));
+    if let Some(reclaim) = reclaim
+        && cached > 0
+        && sift_shm_mem_pressure(minimum) == SIFT_ADMIT_DENY
+    {
+        // SAFETY: the callback evicts entries that no statement holds, on the backend thread.
+        unsafe { reclaim() };
+    }
+    Some(Arc::new(ServerMemory { ledger: ledger_get(), limit: limit as u64 }))
 }
 pub fn sift_shm_register_cache_reclaim(func: Option<CacheReclaimFn>) {
     BUDGET.with(|c| c.borrow_mut().cache_reclaim = func);
@@ -312,13 +319,10 @@ pub unsafe extern "C" fn sift_shm_mem_release(bytes: usize) {
     if admitted <= 0 {
         return;
     }
-    let l = ledger_get();
-    if l.is_null() {
-        return;
-    }
+    let Some(ledger) = ledger_get() else { return };
     let give = bytes.min(admitted as usize);
     BUDGET.with(|c| c.borrow_mut().local_admitted -= give as i64);
-    unsafe { sift_rs_admit_sub_sat((&*l).committed.as_ptr(), give as u64) };
+    sift_rs_admit_give(ledger, give as u64);
 }
 pub unsafe fn sift_shm_backend_cache_reserve(mut bytes: usize) -> bool {
     let limit = sift_shm_server_memory_limit();
@@ -329,13 +333,10 @@ pub unsafe fn sift_shm_backend_cache_reserve(mut bytes: usize) -> bool {
     if bytes > cur && !reserve_bytes(bytes - cur, limit, true) {
         return false;
     }
-    if bytes < cur {
-        let l = ledger_get();
-        if !l.is_null() {
-            unsafe {
-                sift_rs_admit_sub_sat((&*l).committed.as_ptr(), (cur - bytes) as u64);
-            }
-        }
+    if bytes < cur
+        && let Some(ledger) = ledger_get()
+    {
+        sift_rs_admit_give(ledger, (cur - bytes) as u64);
     }
     BUDGET.with(|c| c.borrow_mut().local_backend_cache = bytes);
     true

@@ -4,6 +4,7 @@ use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use sift_pg_base::abi::sift_types::CAdmitLedger;
 use sift_pg_base::guard::opt_slice;
 use std::ffi::CString;
 
@@ -25,7 +26,7 @@ use sift_pg_runtime::runtime::quarantine::{
     sift_rs_quar_record_local, sift_rs_quar_spill_has, sift_rs_quar_warn_due,
 };
 use sift_pg_runtime::runtime::shm_budget::{
-    sift_rs_admit_limit_bytes, sift_rs_admit_pressure, sift_rs_admit_sub_sat, sift_rs_admit_take_bytes,
+    sift_rs_admit_give, sift_rs_admit_limit_bytes, sift_rs_admit_lower, sift_rs_admit_pressure, sift_rs_admit_take,
 };
 use sift_pg_runtime::runtime::shm_par::{
     CAtomicBound, CParTopK, CRadixLine, CRadixMark, CRadixOut, CShmArena, CShmErr, CShmErrLatch, sift_bound_f32,
@@ -239,19 +240,15 @@ fn shm_par_errlatch_topk_radix_morsel_and_budget() {
     assert_eq!(sift_rs_admit_pressure(1000, 700, 50), 0);
     assert_eq!(sift_rs_admit_pressure(1000, 700, 100), 1);
     assert_eq!(sift_rs_admit_pressure(1000, 700, 301), 2);
-    let mut committed = 0u64;
-    let mut spills = 0u64;
-    let mut denials = 0u64;
-    // SAFETY: valid aligned stack u64s.
-    unsafe {
-        assert!(sift_rs_admit_take_bytes(&mut committed, &mut spills, &mut denials, 850, 1000, true));
-        assert_eq!(committed, 850);
-        assert_eq!(spills, 1);
-        assert!(!sift_rs_admit_take_bytes(&mut committed, &mut spills, &mut denials, 200, 1000, true));
-        assert_eq!(denials, 1);
-        sift_rs_admit_sub_sat(&mut committed, 9999);
-        assert_eq!(committed, 0);
-    }
+    let ledger = CAdmitLedger { committed: 0.into(), admit_spills: 0.into(), admit_denials: 0.into() };
+    let counts = || [&ledger.committed, &ledger.admit_spills, &ledger.admit_denials].map(|n| n.load(Ordering::Relaxed));
+    assert!(sift_rs_admit_take(&ledger, 850, 1000, true));
+    assert!(!sift_rs_admit_take(&ledger, 200, 1000, true));
+    assert!(!sift_rs_admit_take(&ledger, 200, 1000, false));
+    assert_eq!(counts(), [850, 1, 1]);
+    assert_eq!(sift_rs_admit_lower(&ledger.committed, 50), 50);
+    sift_rs_admit_give(&ledger, 9999);
+    assert_eq!(counts(), [0, 1, 1]);
 }
 
 #[test]

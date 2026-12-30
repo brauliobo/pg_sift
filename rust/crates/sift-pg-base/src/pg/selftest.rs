@@ -13,6 +13,7 @@ use std::time::Instant;
 
 use super::{
     McxtRef, OnRelation, Pg, PgError, PgMemCtx, PgOwned, PgVec, SqlCall, SqlState,
+    budget::backend_budget,
     entry::{CallScope, FromPg, IntoPg},
     externs,
     frame::pg_result_out,
@@ -357,6 +358,15 @@ fn damaged(case: i32, calls: Calls) -> Result<i64, PgError> {
     Ok(Err(error).on_relation(rel).on_relation(outer)?)
 }
 
+/// A budget in the current context, and a charge of `arg` MB on it whose destructor never runs.
+fn budget_with_forgotten_charge(calls: Calls) -> Result<i64, SiftError> {
+    let budget = backend_budget(1 << 30, 1 << 20)?;
+    core::mem::forget(budget.charge((calls.arg as usize) << 20)?);
+    let used = budget.used() as i64 >> 20;
+    current().own(budget)?;
+    Ok(used)
+}
+
 #[pg_entry(sql)]
 pub fn sift_test_guard(call: SqlCall<'_>) -> Result<Option<i64>, PgError> {
     let case = call.arg::<i32>(0).unwrap_or_default();
@@ -408,6 +418,11 @@ pub fn sift_test_guard(call: SqlCall<'_>) -> Result<Option<i64>, PgError> {
         33..=37 => damaged(case, calls)?,
         38 => return Err(from_text_fields(calls.arg as u32).into()),
         29 => i64::from(guard_fails_after_a_raising_destructor()?),
+        39 => budget_with_forgotten_charge(calls)?,
+        40 => {
+            budget_with_forgotten_charge(calls)?;
+            calls.raise()?
+        }
         20 => Err(PgError::new(SqlState::new(b"22012"), "made in Rust").detail("a detail").hint("a hint"))?,
         21 => Err(PgError::from(SiftError::limit("too many", "Use fewer.")).context("while counting"))?,
         _ => return Err(SiftError::invalid("unknown case").into()),

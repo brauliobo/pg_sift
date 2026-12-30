@@ -3,6 +3,8 @@ pub mod ast;
 #[cfg(feature = "host-pg")]
 pub mod borrow;
 #[cfg(feature = "host-pg")]
+pub mod budget;
+#[cfg(feature = "host-pg")]
 pub mod buf;
 #[cfg(feature = "host-pg")]
 pub mod catalog;

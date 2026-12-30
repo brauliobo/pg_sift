@@ -328,6 +328,7 @@ pub(crate) fn init_cache() {
     unsafe {
         sift_xact_callback(Some(cache_xact_cb), ptr::null_mut());
         crate::crt::host::shm_budget::sift_shm_register_cache_reclaim(Some(cache_reclaim_cb));
+        sift_pg_base::pg::budget::register_server(crate::crt::host::shm_budget::server_memory);
         DefineCustomIntVariable(
                     c"sift.backend_cache_kb".as_ptr(),
                     c"Memory per backend that every cache of the extension keeps together for the next statement (0: no cache is kept).".as_ptr(),

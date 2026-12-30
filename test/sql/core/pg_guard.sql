@@ -148,6 +148,17 @@ SELECT sift._test_guard(1);
 SELECT sift._test_guard(7, :self, 1);
 RESET debug_parallel_query;
 
+-- Budgets count in the limit of the server, and give back what a charge holds that an error jumped over.
+SET sift.max_server_memory_usage = '100MB';
+SELECT sift._test_guard(39, arg => 60) AS charged_mb;
+SELECT sift._test_guard(40, arg => 60);
+SELECT sift._test_guard(39, arg => 60) AS charged_again_mb;
+\set VERBOSITY sqlstate
+SELECT sift._test_guard(39, arg => 120);
+\set VERBOSITY default
+RESET sift.max_server_memory_usage;
+SELECT sift._test_guard(39, arg => 120) AS without_server_limit_mb;
+
 SELECT count(*) AS costs FROM generate_series(0, 8) kind WHERE sift._test_guard_cost(kind, 1000) >= 0;
 
 -- Instructions that each guard adds when nothing fails. A row is a guard that got slower: find what it does more.

@@ -437,6 +437,39 @@ QUERY:  select inner_query
 CONTEXT:  context of the raiser
 parallel worker
 RESET debug_parallel_query;
+-- Budgets count in the limit of the server, and give back what a charge holds that an error jumped over.
+SET sift.max_server_memory_usage = '100MB';
+SELECT sift._test_guard(39, arg => 60) AS charged_mb;
+ charged_mb 
+------------
+         60
+(1 row)
+
+SELECT sift._test_guard(40, arg => 60);
+ERROR:  message 1
+LINE 1: SELECT sift._test_guard(40, arg => 60);
+               ^
+DETAIL:  detail 2
+HINT:  hint 3
+QUERY:  select inner_query
+CONTEXT:  context of the raiser
+SELECT sift._test_guard(39, arg => 60) AS charged_again_mb;
+ charged_again_mb 
+------------------
+               60
+(1 row)
+
+\set VERBOSITY sqlstate
+SELECT sift._test_guard(39, arg => 120);
+ERROR:  54000
+\set VERBOSITY default
+RESET sift.max_server_memory_usage;
+SELECT sift._test_guard(39, arg => 120) AS without_server_limit_mb;
+ without_server_limit_mb 
+-------------------------
+                     120
+(1 row)
+
 SELECT count(*) AS costs FROM generate_series(0, 8) kind WHERE sift._test_guard_cost(kind, 1000) >= 0;
  costs 
 -------
