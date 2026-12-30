@@ -1,10 +1,7 @@
-use crate::analyze::sift_term_hash;
 use crate::consts::{ERR_INSUFFICIENT_RESOURCES, ERR_PROGRAM_LIMIT, SIFT_MAX_TF, SIFT_UNIQUE_TERM_BYTES};
 use crate::entry::doc_api::sift_bm25_unique_term;
 use crate::guard::opt_slice;
-use crate::index_access::build::progress::{
-    extract_analyze_source_rs, extract_buffile_read_at_rs, extract_tsort_begin_rs, table_open_rs,
-};
+use crate::index_access::build::progress::{extract_buffile_read_at_rs, extract_tsort_begin_rs, table_open_rs};
 use crate::index_access::build::runs::{build_key_room, build_scan_left};
 use crate::index_access::build::{BuildCtx, PageDoc};
 use crate::index_access::host::build::{
@@ -29,6 +26,7 @@ use sift_bm25::doc_sort::{
     fill_step_varints,
 };
 use sift_bm25::jsonb_walk::{JsonbWalkHost, walk_jsonb_slices};
+use sift_bm25::varint::term_hash;
 use sift_bm25::{SIFT_FIELD_BASE, SIFT_FIELD_SEP, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES};
 use sift_host::SiftError;
 const DOCUMENT_SORT_KB: c_int = 64;
@@ -251,7 +249,7 @@ impl<'a> BuildDatumSrc<'a> {
                 let take = 4096.min(total - base);
                 self.pages[i].0 = base;
                 unsafe {
-                    extract_buffile_read_at_rs(self.spool.file, i64::from(base), self.pages[i].1.as_mut_ptr(), take)
+                    extract_buffile_read_at_rs(self.spool.file, i64::from(base), &mut self.pages[i].1[..take as usize])
                 }?;
                 i
             };
@@ -396,7 +394,6 @@ struct DocSortState {
     event: DocOccurrence,
     has_event: bool,
     pending: Vec<DocOccurrence>,
-    err: Option<SiftError>,
 }
 impl DocSortState {
     fn put_event(&mut self, e: &DocOccurrence) -> Result<(), SiftError> {
@@ -478,74 +475,36 @@ struct DocumentTerm {
     posbytes: u64,
     positioned: bool,
 }
-unsafe extern "C" fn doc_sort_emit_cb(arg: *mut c_void, term: *const c_char, len: c_int, pos: u32, positioned: bool) {
-    sift_pg_base::ffi_catch_keep!((), {
-        unsafe {
-            let ds = &mut *(arg.cast::<DocSortState>());
-            if ds.err.is_some() {
-                return;
-            }
-            let h = sift_term_hash(term, len) as usize;
-            let slot_idx = h % ds.pending.len();
-            let tbytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);
-            if let Some(evicted) = coalesce_occurrence(&mut ds.pending[slot_idx], tbytes, pos, positioned)
-                && let Err(e) = ds.put_event(&evicted)
-            {
-                ds.err = Some(e);
-            }
+impl DocSortState {
+    fn emit(&mut self, term: &[u8], pos: u32, positioned: bool) -> Result<(), SiftError> {
+        let slot = term_hash(term) as usize % self.pending.len();
+        if let Some(evicted) = coalesce_occurrence(&mut self.pending[slot], term, pos, positioned) {
+            self.put_event(&evicted)?;
         }
-    })
+        Ok(())
+    }
 }
-struct SourceReader<'a> {
-    file: *mut sift_abi::HostBufFile,
-    flat: &'a [u8],
-    err: Option<SiftError>,
-}
-unsafe extern "C" fn source_read_cb(arg: *mut c_void, off: c_int, dst: *mut u8, len: c_int) {
-    sift_pg_base::ffi_catch_keep!((), {
-        unsafe {
-            let sr = &mut *(arg.cast::<SourceReader<'_>>());
-            if sr.err.is_some() {
-                return;
-            }
-            let n = len.max(0) as usize;
-            if sr.file.is_null() {
-                let u = off.max(0) as usize;
-                let out = crate::guard::opt_slice_mut(dst, n);
-                out.copy_from_slice(&sr.flat[u..u + n]);
-            } else if let Err(e) = extract_buffile_read_at_rs(sr.file, i64::from(off), dst, len) {
-                sr.err = Some(e);
-            }
-        }
-    })
-}
-fn analyze_reader(
+unsafe fn analyze_reader(
     bs: &mut BuildCtx,
     file: *mut sift_abi::HostBufFile,
     flat: &[u8],
     len: c_int,
     ds: &mut DocSortState,
 ) -> Result<u32, SiftError> {
-    let mut reader = SourceReader { file, flat, err: None };
-    let mut dl = 0u32;
-    unsafe {
-        extract_analyze_source_rs(
-            bs.an,
-            len,
-            source_read_cb,
-            (&raw mut reader).cast(),
-            doc_sort_emit_cb,
-            core::ptr::from_mut(ds).cast(),
-            &mut dl,
-        )
-    }?;
-    if let Some(e) = reader.err.take() {
-        return Err(e);
-    }
-    if let Some(e) = ds.err.take() {
-        return Err(e);
-    }
-    Ok(dl)
+    let an = unsafe { &mut *bs.an.cast::<crate::analyze::RsAnalyzer>() };
+    super::source::analyze_source(
+        an,
+        len.max(0) as usize,
+        |off, dst| {
+            if file.is_null() {
+                dst.copy_from_slice(&flat[off..off + dst.len()]);
+                Ok(())
+            } else {
+                unsafe { extract_buffile_read_at_rs(file, off as i64, dst) }
+            }
+        },
+        |term, pos, positioned| ds.emit(term, pos, positioned),
+    )
 }
 fn analyze_build_text(
     bs: &mut BuildCtx,
@@ -600,7 +559,6 @@ pub(crate) fn build_document_run(
             event: DocOccurrence::default(),
             has_event: false,
             pending: vec![DocOccurrence::default(); npend],
-            err: None,
         };
         let mut pos_file = ptr::null_mut();
         let run_res = (|| {
@@ -608,16 +566,7 @@ pub(crate) fn build_document_run(
             if doc.keyed {
                 let mut uterm = [0u8; SIFT_UNIQUE_TERM_BYTES];
                 sift_bm25_unique_term(doc.key, uterm.as_mut_ptr().cast::<c_char>());
-                doc_sort_emit_cb(
-                    (&raw mut ds).cast(),
-                    uterm.as_ptr().cast::<c_char>(),
-                    SIFT_UNIQUE_TERM_BYTES as c_int,
-                    0,
-                    false,
-                );
-                if let Some(e) = ds.err.take() {
-                    return Err(e);
-                }
+                ds.emit(&uterm, 0, false)?;
                 dl = dl.max(1);
             }
             ds.flush_pending()?;

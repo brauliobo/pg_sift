@@ -362,12 +362,12 @@ pub(crate) unsafe fn extract_doc_run_io_rs(
                         while left > 0 {
                             let n = (left as usize).min(BLCKSZ);
                             crate::host::check_interrupts_err()?;
-                            extract_buffile_read_at_rs(pos_file, off, buf.as_mut_ptr(), n as c_int)?;
+                            extract_buffile_read_at_rs(pos_file, off, &mut buf[..n])?;
                             io_put_rs(io, buf.as_ptr(), n)?;
                             off += n as i64;
                             left -= n as u64;
                         }
-                        extract_buffile_read_at_rs(pos_file, 0, buf.as_mut_ptr(), 0)?;
+                        extract_buffile_read_at_rs(pos_file, 0, &mut [])?;
                     }
                     Ok(())
                 })());

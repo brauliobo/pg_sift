@@ -4,7 +4,7 @@ pub(crate) use sift_bm25::SIFT_MAX_TF;
 pub use sift_bm25::abi_consts::*;
 pub(crate) use sift_bm25::dict::{SIFT_TERM_ALL_TF1, SIFT_TERM_INLINE, SIFT_TERM_POS, SIFT_TERM_SPARSE};
 pub(crate) use sift_bm25::posting::posblk_stream::BLK_RAW;
-pub(crate) use sift_bm25::{SIFT_FIELD_BASE, SIFT_FIELD_SEP, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_PREFIX_SEP};
+pub(crate) use sift_bm25::{SIFT_FIELD_BASE, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_PREFIX_SEP};
 #[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_base::abi::consts::ERR_FEATURE_NOT_SUPPORTED;
 #[cfg(feature = "host-pg")]

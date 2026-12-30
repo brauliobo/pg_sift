@@ -1,20 +1,17 @@
 use crate::analyze::{
-    RsAnalyzer, sift_analyze_begin, sift_analyzer_config_set, sift_analyzer_config_set_accent_fold,
-    sift_analyzer_config_set_keyword, sift_analyzer_config_set_stemmer, sift_analyzer_nfields, sift_rs_analyze_fold,
-    sift_rs_analyze_next, sift_rs_analyze_tokens, sift_rs_analyze_validate_fields,
-    sift_rs_analyzer_config_set_synthetic, sift_rs_analyzer_create, sift_rs_analyzer_drop, sift_rs_analyzer_ts,
-    sift_rs_field_dl, sift_rs_term_encode_field,
+    RsAnalyzer, sift_analyzer_config_set, sift_analyzer_config_set_accent_fold, sift_analyzer_config_set_keyword,
+    sift_analyzer_config_set_stemmer, sift_rs_analyze_fold, sift_rs_analyze_next, sift_rs_analyze_tokens,
+    sift_rs_analyze_validate_fields, sift_rs_analyzer_config_set_synthetic, sift_rs_analyzer_create,
+    sift_rs_analyzer_drop, sift_rs_analyzer_ts, sift_rs_field_dl, sift_rs_term_encode_field,
 };
-use crate::analyze_doc::{
-    SiftRsAnalyzeDocArgs, SiftSourceTerm, sift_rs_analyze_doc, sift_rs_analyze_emit_word,
-    sift_rs_analyzer_expand_prefixes,
-};
+use crate::analyze_doc::{SiftRsAnalyzeDocArgs, sift_rs_analyze_doc, sift_rs_analyzer_expand_prefixes};
 use crate::c::sift_host_limit_get;
-use crate::consts::{SIFT_ANALYZER_KEYWORD, SIFT_FIELD_SEP, SIFT_STEM_NONE, SIFT_STEM_TS};
-use crate::host::{check_interrupts_err, pg_alloc, pg_mcxt_current, pg_pfree, pg_repalloc, rs_register_drop};
-use crate::query_api::{
-    check_bm25, check_r3, copy_c_field, is_utf8, max_term_bytes, read_bm25_limits, read_doc_analyze_limits,
+use crate::consts::{SIFT_ANALYZER_KEYWORD, SIFT_STEM_NONE, SIFT_STEM_TS};
+use crate::dispatch::{
+    sift_bm25_host_check_encoding, sift_bm25_host_options_read, sift_bm25_host_ts_begin, sift_bm25_host_ts_open,
 };
+use crate::host::rs_register_drop;
+use crate::query_api::{check_bm25, copy_c_field, is_utf8, max_term_bytes, read_bm25_limits, read_doc_analyze_limits};
 use crate::{SiftAnalyzerConfig, SiftTermFreq, SiftToken, SiftTokenStream};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -22,16 +19,8 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
-const SIFT_FIELD_GAP: u32 = 65536;
-const SIFT_MAX_PREFIX_INDEX: usize = 15;
-pub type SiftTextReadFn = Option<unsafe extern "C" fn(*mut c_void, c_int, *mut u8, c_int)>;
-pub type SiftTermEmitFn = Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, u32, bool)>;
-use crate::dispatch::{
-    sift_bm25_host_check_encoding, sift_bm25_host_options_read, sift_bm25_host_term_emit_try,
-    sift_bm25_host_text_read_try, sift_bm25_host_ts_begin, sift_bm25_host_ts_open,
-};
 #[inline]
-unsafe fn analyzer_ts_begin_local(a: *mut RsAnalyzer) {
+pub(crate) unsafe fn analyzer_ts_begin_local(a: *mut RsAnalyzer) {
     unsafe {
         let ts = sift_rs_analyzer_ts(a);
         if !ts.is_null() {
@@ -252,222 +241,5 @@ pub unsafe extern "C" fn sift_analyze_fold(
         let st = crate::guard::run_ffi(&mut eb, || sift_rs_analyze_fold(a, s, len, &lim, out, &mut flen));
         check_bm25(st, &eb);
         flen
-    }
-}
-#[inline]
-fn is_ascii_sep(c: u8) -> bool {
-    c < 0x80 && !c.is_ascii_alphanumeric()
-}
-#[allow(clippy::too_many_arguments)]
-unsafe fn analyze_source_inner(
-    a: *mut RsAnalyzer,
-    len: c_int,
-    read: SiftTextReadFn,
-    arg: *mut c_void,
-    buf: *mut u8,
-    cap: c_int,
-    emit: SiftTermEmitFn,
-    out: *mut c_void,
-    dl_out: &mut u32,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let lim = read_bm25_limits();
-        let nfields = sift_analyzer_nfields(a);
-        let (max_tb, max_dl) = (lim.term_bytes, lim.doc_length);
-        let (mut ntok, mut pos) = (0u32, 0u32);
-        let mut section: c_int = 0;
-        let mut pending_gap = false;
-        let mut base: c_int = 0;
-        let mut dyn_buf: *mut u8 = ptr::null_mut();
-        let mut dyncap: c_int = 0;
-        analyzer_ts_begin_local(a);
-        loop {
-            if base >= len {
-                break;
-            }
-            if let Err(e) = check_interrupts_err() {
-                pg_pfree(dyn_buf);
-                return sift_pg_base::guard::write_error(eb, &e);
-            }
-            let mut chunk = buf;
-            let take = (len - base).min(cap);
-            let mut cut = take;
-            if let Err(e) = sift_bm25_host_text_read_try(read, arg, base, chunk, take) {
-                pg_pfree(dyn_buf);
-                return sift_pg_base::guard::write_error(eb, &e);
-            }
-            if base + take < len {
-                let mut sep = take;
-                while sep > 0 {
-                    let b = *chunk.add((sep - 1) as usize);
-                    if is_ascii_sep(b) {
-                        break;
-                    }
-                    sep -= 1;
-                }
-                if sep > 0 {
-                    cut = sep;
-                } else {
-                    let mut need = take;
-                    if dyncap < need * 2 {
-                        let ncap = (need * 2).max(65536);
-                        let mut nb = ptr::null_mut();
-                        let ast = if dyn_buf.is_null() {
-                            pg_alloc(pg_mcxt_current(), ncap as usize, false, true, &mut nb, eb)
-                        } else {
-                            pg_repalloc(dyn_buf.cast(), ncap as usize, true, &mut nb, eb)
-                        };
-                        if ast != SiftStatus::Ok {
-                            pg_pfree(dyn_buf);
-                            return ast;
-                        }
-                        dyn_buf = nb.cast::<u8>();
-                        dyncap = ncap;
-                    }
-                    sift_pg_base::guard::copy_opt(buf, dyn_buf, take.max(0) as usize);
-                    loop {
-                        if base + need >= len {
-                            break;
-                        }
-                        let step = (len - (base + need)).min(cap);
-                        if need + step > dyncap {
-                            let ncap = (dyncap * 2).max(need + step);
-                            let mut nb = ptr::null_mut();
-                            let ast = pg_repalloc(dyn_buf.cast(), ncap as usize, true, &mut nb, eb);
-                            if ast != SiftStatus::Ok {
-                                pg_pfree(dyn_buf);
-                                return ast;
-                            }
-                            dyn_buf = nb.cast::<u8>();
-                            dyncap = ncap;
-                        }
-                        if let Err(e) =
-                            sift_bm25_host_text_read_try(read, arg, base + need, dyn_buf.add(need as usize), step)
-                        {
-                            pg_pfree(dyn_buf);
-                            return sift_pg_base::guard::write_error(eb, &e);
-                        }
-                        let end = need + step;
-                        let mut spos: c_int = -1;
-                        for k in need..end {
-                            if is_ascii_sep(*dyn_buf.add(k as usize)) {
-                                spos = k + 1;
-                                break;
-                            }
-                        }
-                        if spos > 0 {
-                            need = spos;
-                            break;
-                        }
-                        need = end;
-                    }
-                    chunk = dyn_buf;
-                    cut = need;
-                }
-            }
-            let mut ts = SiftTokenStream { text: ptr::null(), len: 0, off: 0, pos: 0 };
-            let mut tok = SiftToken { str: ptr::null(), len: 0, pos: 0, start: 0, end: 0 };
-            sift_analyze_begin(&mut ts, chunk.cast::<c_char>(), cut);
-            ts.pos = pos;
-            let mut prev: c_int = 0;
-            loop {
-                let mut has_next = false;
-                let nst = sift_rs_analyze_next(a, &mut ts, &mut tok, &lim, &mut has_next, eb);
-                if nst != SiftStatus::Ok {
-                    pg_pfree(dyn_buf);
-                    return nst;
-                }
-                if !has_next {
-                    break;
-                }
-                if let Err(e) = check_interrupts_err() {
-                    pg_pfree(dyn_buf);
-                    return sift_pg_base::guard::write_error(eb, &e);
-                }
-                let before = section;
-                if nfields > 0 {
-                    let tstart = tok.start as i32;
-                    for p in prev..tstart {
-                        if section >= nfields {
-                            break;
-                        }
-                        if *chunk.add(p as usize) == SIFT_FIELD_SEP {
-                            section += 1;
-                        }
-                    }
-                }
-                if pending_gap {
-                    if section == before {
-                        tok.pos = tok.pos.wrapping_add(SIFT_FIELD_GAP);
-                    }
-                    ts.pos = tok.pos.wrapping_add(1);
-                    pending_gap = false;
-                }
-                pos = tok.pos;
-                let mut batch = [SiftSourceTerm { term: ptr::null(), len: 0, pos: 0, positioned: false };
-                    2 * (SIFT_MAX_PREFIX_INDEX + 1)];
-                let mut nbatch: c_int = 0;
-                sift_rs_analyze_emit_word(
-                    a,
-                    tok.str,
-                    c_int::from(tok.len),
-                    section,
-                    pos,
-                    max_tb,
-                    batch.as_mut_ptr(),
-                    batch.len() as i32,
-                    &mut nbatch,
-                );
-                for item in batch.iter().take(nbatch.max(0) as usize) {
-                    if let Err(e) =
-                        sift_bm25_host_term_emit_try(emit, out, item.term, item.len, item.pos, item.positioned)
-                    {
-                        pg_pfree(dyn_buf);
-                        return sift_pg_base::guard::write_error(eb, &e);
-                    }
-                }
-                pos = pos.wrapping_add(1);
-                ntok = ntok.wrapping_add(1);
-                prev = tok.end as i32;
-            }
-            if nfields > 0 {
-                let before = section;
-                for p in prev..cut {
-                    if section >= nfields {
-                        break;
-                    }
-                    if *chunk.add(p as usize) == SIFT_FIELD_SEP {
-                        section += 1;
-                    }
-                }
-                if section > before {
-                    pending_gap = true;
-                }
-            }
-            base += cut;
-        }
-        pg_pfree(dyn_buf);
-        *dl_out = ntok.min(max_dl);
-        SiftStatus::Ok
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_analyze_source(
-    a: *mut RsAnalyzer,
-    len: c_int,
-    read: SiftTextReadFn,
-    arg: *mut c_void,
-    buf: *mut u8,
-    cap: c_int,
-    emit: SiftTermEmitFn,
-    out: *mut c_void,
-) -> u32 {
-    unsafe {
-        let mut dl = 0u32;
-        let mut eb = SiftErrBuf::default();
-        let st = analyze_source_inner(a, len, read, arg, buf, cap, emit, out, &mut dl, &mut eb);
-        check_r3(st, &eb);
-        dl
     }
 }

@@ -30,7 +30,7 @@ unsafe extern "C" {
 pub struct RsAnalyzer {
     pub inner: Analyzer,
     pub c_cfg: SiftAnalyzerConfig,
-    pub ts: *mut c_void,
+    ts: *mut c_void,
     pub build_budget: usize,
     pub buf: Vec<u8>,
     pub pfx_buf: Vec<u8>,
@@ -71,8 +71,11 @@ impl RsAnalyzer {
         }
         Ok(())
     }
+    pub(crate) fn has_ts(&self) -> bool {
+        !self.ts.is_null()
+    }
     pub fn scan_tokens_checked(&self, src: &[u8]) -> Result<Vec<Token>, SiftError> {
-        if self.ts.is_null() {
+        if !self.has_ts() {
             return Ok(self.inner.analyze_tokens(src));
         }
         let mut out = Vec::new();
@@ -98,10 +101,11 @@ impl RsAnalyzer {
         }
         Ok(out)
     }
-    pub fn call_ts_stem(&self, w: &mut [u8], n: usize, err_slot: &mut Option<SiftError>) -> i32 {
-        if self.ts.is_null() || err_slot.is_some() {
+    pub(crate) fn call_ts_stem(&self, w: &mut [u8], n: usize, err_slot: &mut Option<SiftError>) -> i32 {
+        if !self.has_ts() || err_slot.is_some() {
             return n as i32;
         }
+        let w = &mut w[..n.max(SIFT_MAX_TERM_BYTES)];
         let mut out_len: c_int = 0;
         let mut eb = SiftErrBuf::default();
         let st = unsafe {
@@ -459,28 +463,29 @@ pub unsafe fn sift_rs_analyze_tokens(
         let limits = lim.as_ref().copied().unwrap_or_default();
         let src = opt_slice(text.cast::<u8>(), len.max(0) as usize);
         an.check_fold_len(len, &limits, false)?;
-        let toks = an.scan_tokens_checked(src)?;
-        an.buf.clear();
-        an.toks.clear();
+        let tokens = an.tokens(src)?;
+        sift_pg_base::guard::write_opt(out, tokens.as_mut_ptr());
+        *out_ntok = tokens.len() as c_int;
+        Ok(())
+    }
+}
+impl RsAnalyzer {
+    fn tokens(&mut self, src: &[u8]) -> Result<&mut [SiftToken], SiftError> {
+        let toks = self.scan_tokens_checked(src)?;
+        self.buf.clear();
+        self.toks.clear();
         let mut offs: Vec<(usize, u16, u32, u32, u32)> = Vec::with_capacity(toks.len());
         for t in toks {
-            let boff = an.buf.len();
-            an.buf.extend_from_slice(&t.term);
+            let boff = self.buf.len();
+            self.buf.extend_from_slice(&t.term);
             offs.push((boff, t.term.len() as u16, t.pos, t.start as u32, t.end as u32));
         }
-        let base = an.buf.as_ptr().cast::<c_char>();
-        an.toks.reserve(offs.len());
+        self.toks.reserve(offs.len());
         for (boff, tlen, tpos, start, end) in offs {
-            let ptr = base.add(boff);
-            an.toks.push(SiftToken { str: ptr, len: tlen, pos: tpos, start, end });
+            let ptr = self.buf[boff..].as_ptr().cast();
+            self.toks.push(SiftToken { str: ptr, len: tlen, pos: tpos, start, end });
         }
-        if !out.is_null() {
-            *out = an.toks.as_mut_ptr();
-        }
-
-        *out_ntok = an.toks.len() as i32;
-
-        Ok(())
+        Ok(&mut self.toks)
     }
 }
 pub unsafe fn sift_rs_analyze_next(
@@ -499,42 +504,48 @@ pub unsafe fn sift_rs_analyze_next(
             *has_next = false;
             an.check_fold_len(st.len, &limits, false)?;
             let src = opt_slice(st.text.cast::<u8>(), st.len.max(0) as usize);
-            let prev = st.off.max(0) as usize;
-            let mut off = prev;
-            let mut gap = 0u32;
-            let mut ts_err: Option<SiftError> = None;
-            let mut scratch = core::mem::take(&mut an.scratch);
-            let start = if !an.ts.is_null() {
-                let mut cb = |w: &mut [u8], n: usize| an.call_ts_stem(w, n, &mut ts_err);
-                an.inner.scan_token_with_ts(src, &mut off, &mut scratch, &mut gap, Some(&mut cb))
-            } else {
-                an.inner.scan_token_with_ts::<fn(&mut [u8], usize) -> i32>(src, &mut off, &mut scratch, &mut gap, None)
-            };
-            an.scratch = scratch;
-            if let Some(e) = ts_err {
-                return Err(e);
+            if let Some(next) = an.next_token(src, st)? {
+                sift_pg_base::guard::write_opt(tok, next);
+                *has_next = true;
             }
-            let Some(start) = start else {
-                st.off = off as i32;
-                return Ok(());
-            };
-            gap = gap.wrapping_add(an.inner.section_gap_bytes(&src[prev..start]));
-            st.pos = st.pos.wrapping_add(gap);
-            st.off = off as i32;
-            if !tok.is_null() {
-                *tok = SiftToken {
-                    str: an.scratch.as_ptr().cast::<c_char>(),
-                    len: an.scratch.len() as u16,
-                    pos: st.pos,
-                    start: start as u32,
-                    end: off as u32,
-                };
-            }
-            st.pos = st.pos.wrapping_add(1);
-            *has_next = true;
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
+    }
+}
+impl RsAnalyzer {
+    pub(crate) fn next_token(&mut self, src: &[u8], st: &mut SiftTokenStream) -> Result<Option<SiftToken>, SiftError> {
+        let prev = st.off.max(0) as usize;
+        let mut off = prev;
+        let mut gap = 0u32;
+        let mut ts_err: Option<SiftError> = None;
+        let mut scratch = core::mem::take(&mut self.scratch);
+        let start = if self.has_ts() {
+            let mut cb = |w: &mut [u8], n: usize| self.call_ts_stem(w, n, &mut ts_err);
+            self.inner.scan_token_with_ts(src, &mut off, &mut scratch, &mut gap, Some(&mut cb))
+        } else {
+            self.inner.scan_token_with_ts::<fn(&mut [u8], usize) -> i32>(src, &mut off, &mut scratch, &mut gap, None)
+        };
+        self.scratch = scratch;
+        if let Some(e) = ts_err {
+            return Err(e);
+        }
+        let Some(start) = start else {
+            st.off = off as i32;
+            return Ok(None);
+        };
+        gap = gap.wrapping_add(self.inner.section_gap_bytes(&src[prev..start]));
+        st.pos = st.pos.wrapping_add(gap);
+        st.off = off as i32;
+        let tok = SiftToken {
+            str: self.scratch.as_ptr().cast(),
+            len: self.scratch.len() as u16,
+            pos: st.pos,
+            start: start as u32,
+            end: off as u32,
+        };
+        st.pos = st.pos.wrapping_add(1);
+        Ok(Some(tok))
     }
 }
 pub unsafe fn sift_rs_analyze_fold(
@@ -550,14 +561,16 @@ pub unsafe fn sift_rs_analyze_fold(
         let limits = lim.as_ref().copied().unwrap_or_default();
         an.check_fold_len(len, &limits, true)?;
         let src = opt_slice(s.cast::<u8>(), len.max(0) as usize);
-        let mut folded = an.inner.analyze_fold(src);
-        let flen = folded.len();
-        folded.push(0);
-        an.fold_buf = folded;
-        if !out.is_null() {
-            *out = an.fold_buf.as_mut_ptr().cast::<c_char>();
-        }
-        *out_len = flen as i32;
+        let folded = an.fold(src);
+        sift_pg_base::guard::write_opt(out, folded.as_mut_ptr().cast());
+        *out_len = (folded.len() - 1) as c_int;
         Ok(())
+    }
+}
+impl RsAnalyzer {
+    fn fold(&mut self, src: &[u8]) -> &mut [u8] {
+        self.fold_buf = self.inner.analyze_fold(src);
+        self.fold_buf.push(0);
+        &mut self.fold_buf
     }
 }

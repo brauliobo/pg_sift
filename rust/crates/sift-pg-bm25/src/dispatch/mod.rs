@@ -471,33 +471,6 @@ pub(crate) unsafe fn sift_bm25_host_verify_mbstr_try(
     unsafe { pg_leaf!(crate::dispatch::Bm25Encoding; i0: 6, p0: src.cast_mut(), i1: i64::from(len)).try_call() }
 }
 #[inline]
-pub(crate) unsafe fn sift_bm25_host_text_read_try(
-    cb: Option<unsafe extern "C" fn(*mut c_void, c_int, *mut u8, c_int)>,
-    arg: *mut c_void,
-    offset: c_int,
-    dst: *mut u8,
-    len: c_int,
-) -> Result<(), sift_host::SiftError> {
-    match cb {
-        Some(f) => unsafe { host_try(|| f(arg, offset, dst, len)) },
-        None => Ok(()),
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_bm25_host_term_emit_try(
-    cb: Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, u32, bool)>,
-    arg: *mut c_void,
-    term: *const c_char,
-    len: c_int,
-    pos: u32,
-    positioned: bool,
-) -> Result<(), sift_host::SiftError> {
-    match cb {
-        Some(f) => unsafe { host_try(|| f(arg, term, len, pos, positioned)) },
-        None => Ok(()),
-    }
-}
-#[inline]
 pub(crate) unsafe fn sift_bm25_host_fst_block_cb_try(
     cb: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
     arg: *mut c_void,

@@ -3,6 +3,7 @@ pub(crate) mod io;
 pub(crate) mod progress;
 pub(crate) mod ranges;
 pub(crate) mod runs;
+mod source;
 pub(crate) use crate::consts::{
     ERR_INSUFFICIENT_RESOURCES, INDEX_MAX_KEYS, KNOB_TESTING_ENABLED, PHASE_MERGE, PHASE_SCAN, PHASE_SPILL,
     PHASE_WRITE, PROGRESS_DOCS, RANGE_QUEUE_BYTES,

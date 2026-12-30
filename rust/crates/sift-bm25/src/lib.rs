@@ -42,6 +42,7 @@ pub mod seg_abi_consts;
 pub mod seg_abi_types;
 pub mod seg_read_plan;
 pub mod segment;
+pub mod source_chunks;
 pub mod varint;
 pub mod walk_driver;
 pub mod walk_verify;

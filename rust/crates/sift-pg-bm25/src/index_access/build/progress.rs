@@ -24,7 +24,7 @@ use crate::planner_maintenance::pg_syms::{
     pg_mbcliplen, pgstat_progress_parallel_incr_param, pgstat_progress_update_multi_param,
     pgstat_progress_update_param, sift_rel_must_exist, table_close, table_open, tuplesort_begin_datum,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, HostSlot, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -122,8 +122,7 @@ pub(crate) unsafe fn doctext_snap_swap_rs(pop_first: bool) -> Result<(), SiftErr
 pub(crate) unsafe fn extract_buffile_read_at_rs(
     bf: *mut sift_abi::HostBufFile,
     off: i64,
-    dst: *mut u8,
-    len: c_int,
+    dst: &mut [u8],
 ) -> Result<(), SiftError> {
     guarded_call(|| unsafe {
         let rc = BufFileSeek(bf, 0, off, 0);
@@ -134,8 +133,8 @@ pub(crate) unsafe fn extract_buffile_read_at_rs(
                 &eb,
             );
         }
-        if len > 0 {
-            BufFileReadExact(bf, dst.cast(), len as usize);
+        if !dst.is_empty() {
+            BufFileReadExact(bf, dst.as_mut_ptr().cast(), dst.len());
         }
     })
 }
@@ -156,29 +155,6 @@ pub(crate) unsafe fn extract_tsort_begin_rs(
     })
 }
 /* ---- Build & Ranges Rust implementations ---- */
-pub(crate) unsafe fn extract_analyze_source_rs(
-    an: *mut c_void,
-    len: c_int,
-    read_cb: unsafe extern "C" fn(*mut c_void, c_int, *mut u8, c_int),
-    read_arg: *mut c_void,
-    emit_cb: unsafe extern "C" fn(*mut c_void, *const c_char, c_int, u32, bool),
-    emit_arg: *mut c_void,
-    dl_out: &mut u32,
-) -> Result<(), SiftError> {
-    let mut buf = [0u8; 8192];
-    guarded_call(|| unsafe {
-        *dl_out = crate::analyze_api::sift_analyze_source(
-            an.cast(),
-            len,
-            Some(read_cb),
-            read_arg,
-            buf.as_mut_ptr(),
-            8192,
-            Some(emit_cb),
-            emit_arg,
-        )
-    })
-}
 pub(crate) unsafe fn build_progress_start_rs(
     heap: *mut HostRel,
     index: *mut HostRel,
