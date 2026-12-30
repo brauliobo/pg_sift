@@ -108,5 +108,6 @@ summary_report "$LOG/jobs.tsv" || failed=1
 [[ ! -s $LOG/estimates ]] || { echo "scratch above the estimate of EST_MB (scripts/ci/jobs.sh): job, measured MB, estimate MB"; sed 's/^/  /' "$LOG/estimates"; }
 logs=$LOG
 [[ -z ${CI:-} ]] || logs=./${LOG#"$BASE"/}
+echo "processors busy: $(processors_busy "$POOL_START" "$POOL_END") while the pool ran, $(processors_busy "$POOL_END" "$(processor_ticks)") after it"
 printf 'wall %ss (%s lanes), peak scratch %s MB, logs %s\n' "$((SECONDS - t0))" "$LANES" "$(cat "$LOG/peak_mb" 2>/dev/null || echo '<2')" "$logs"
 exit $failed

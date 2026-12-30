@@ -113,6 +113,11 @@ trap cleanup EXIT
 trap 'interrupted=1; exit 130' INT
 trap 'interrupted=1; exit 143' TERM
 
+# processor_ticks: "BUSY ALL", the ticks the processors of the machine have worked and passed since it started; processors_busy FROM TO: the share that worked between two of them
+processor_ticks() { awk '/^cpu / { for (i = 2; i <= 9; i++) all += $i; print all - $5 - $6, all }' /proc/stat 2>/dev/null || echo 0 0; }
+processors_busy() { awk -v f="$1" -v t="$2" 'BEGIN { split(f, a); split(t, b); d = b[2] - a[2]; print (d > 0 ? int((b[1] - a[1]) * 100 / d) : "?") "%" }'; }
+# sql_times ID LOG: the milliseconds of every regression test of the job on one line, the source of the times the batches are packed by (scripts/ci/times.py --regress)
+sql_times() { awk -v id="$1" '{ ok = $1 == "not" ? 2 : 1 } $ok == "ok" && $(ok + 5) == "ms" { t = t " " $(ok + 3) "=" $(ok + 4) } END { if (t) print "ci: sql-ms " id t }' "$2"; }
 # lane_cpu ID: the CPU seconds the lane cluster's postmaster has spent on the backends and workers it reaped (a job on the lane cluster
 # runs its queries there; the other jobs start clusters of their own, which scripts/bench/cpu-time.py counts)
 lane_cpu() {
@@ -140,6 +145,7 @@ step() {
 	job_row "$id" "$status" $((SECONDS - t)) "$peak" "$LOG/$key.log" >>"$LOG/jobs.tsv"
 	# a job that outgrew the estimate the scheduler trusts is named in the summary: the budget holds only while EST_MB is true
 	(( peak > ${EST_MB[$id]:-$JOB_MB} * 5 / 4 + 100 )) && echo "$id $peak ${EST_MB[$id]:-$JOB_MB}" >>"$LOG/estimates"
+	[[ $id != @(installcheck|asan-leaks)-* ]] || sql_times "$id" "$LOG/$key.log"
 	# emit slow inner timings before passing logs are removed, so batches and fast-gate runs never hide a slow test or step in hosted logs
 	if [[ $id == installcheck-* ]]; then
 		awk -v id="$id" -v min="${CI_SLOW_SQL_MS:-5000}" \

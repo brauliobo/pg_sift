@@ -6,6 +6,8 @@
   scripts/ci/times.py --audit RUN...      full slowdown audit across every job: non-PG/build jobs (with ccache hit rate and lint
                                           slowest), non-batch sub-jobs, installcheck batches, slow-sql/slow-step telemetry and
                                           SQL tests missing from scripts/ci/regress-times.tsv
+  scripts/ci/times.py --regress plain|assert|asan RUN...      the seconds of each regression test on that server (PostgreSQL 18, x86), the median of the runs:
+                                          scripts/ci/regress-times.tsv, -cassert.tsv or -asan.tsv
   scripts/ci/times.py --weights [--tier quick|full] RUN...    scripts/ci/weights-*.tsv from the passing jobs of the runs (the median of the runs that passed a job:
                                           name three or more; a major that passed a job in no run gets the mean of its sibling slices)
 
@@ -18,6 +20,8 @@ from datetime import datetime
 
 JOB_LINE = re.compile(r'ci: (PASS|FAIL) (\S+) (\d+) s \((\w+)\)')
 SLOW_SQL_LINE = re.compile(r'ci: slow-sql (\S+) ([0-9.]+)s \((\S+)\)')
+SQL_MS_LINE = re.compile(r'ci: sql-ms \S+((?: \S+=\d+)+)')
+REGRESS_JOBS = {'plain': re.compile(r'^pg18-x86_64.*PostgreSQL 18(?! Format 1)'), 'assert': re.compile(r'^PostgreSQL 18 \(assertions\)'), 'asan': re.compile(r'ASan\+UBSan leak set')}
 SLOW_STEP_LINE = re.compile(r'ci: slow-step (\S+) (\d+)s')
 WALL_LINE = re.compile(r'wall (\d+)s \((\d+) lanes\)')
 PG_NAME = re.compile(r'PostgreSQL (\d+)')
@@ -228,6 +232,22 @@ def pick(per, test, flav):
     return next((med(per[o][test]) for o in FALLBACK[flav] if per[o].get(test)), 10)
 
 
+def sql_seconds(log):
+    return [(t, int(ms) / 1000) for m in SQL_MS_LINE.finditer(log) for t, ms in (p.rsplit('=', 1) for p in m[1].split())]
+
+
+def regress(kind, runs, cache):
+    per = defaultdict(list)
+    for run in runs:
+        for j in run_jobs(run)['jobs']:
+            if REGRESS_JOBS[kind].search(j['name']):
+                for test, secs in sql_seconds(job_log(run, j['databaseId'], cache)):
+                    per[test].append(secs)
+    print(f"# Seconds of each regression test inside its batch: the median of runs {' '.join(map(str, runs))} (scripts/ci/times.py --regress {kind}). TEST<TAB>SECONDS.")
+    for test in sorted(per):
+        print(f'{test}\t{statistics.median(per[test]):.2f}')
+
+
 def weights(runs, cache, floor, in_tier):
     per = {f: defaultdict(list) for f in FLAVOURS}
     for run in runs:
@@ -256,7 +276,7 @@ def selftest():
                 and not quick_tier({'name': 'pg18-x86_64 / Build pg18-x86_64 testing'})
                 and not quick_tier({'name': 'PostgreSQL 18 (assertions) (1/2)'})
                 and is_pg_test({'name': 'PostgreSQL 18 (assertions) (1/2)'}))
-    inner_ok = sqls == [(145.3, 'agg/query_stream_join', 'installcheck-batch1')] and steps == [(580, 'fast-gate-assert/surface_sweep')]
+    inner_ok = sql_seconds('ci: sql-ms installcheck-batch1 agg/a=1500 col/f2/b=20\nci: sql-ms installcheck-x bm25/c=7\n') == [('agg/a', 1.5), ('col/f2/b', 0.02), ('bm25/c', 0.007)] and sqls == [(145.3, 'agg/query_stream_join', 'installcheck-batch1')] and steps == [(580, 'fast-gate-assert/surface_sweep')]
     ok = (pick(per, 't', 18) == 110 and pick(per, 's-3', 18) == int(statistics.mean([60, 90])) and pick(per, 'o', 18) == 40 and pick(per, 'none', 17) == 10
           and pick(per, 't', 'arm') == 110 and pick(per, 'o', 19) == 40 and names_ok and inner_ok)
     print('ci-times selftest: ' + ('the weight is the median of the runs, the mean of the sibling slices, the nearest flavour, else 10' if ok else 'FAIL: pick(), job match or inner parser differs'))
@@ -268,6 +288,7 @@ if __name__ == '__main__':
     ap.add_argument('runs', nargs='*', type=int)
     ap.add_argument('--selftest', action='store_true')
     ap.add_argument('--weights', action='store_true')
+    ap.add_argument('--regress', choices=REGRESS_JOBS)
     ap.add_argument('--audit', action='store_true', help='full slowdown audit across all jobs, sub-jobs, builds, lint and inner slow telemetry')
     ap.add_argument('--tier', choices=('quick', 'full'), default='quick', help='the jobs the weights come from (--weights)')
     ap.add_argument('--floor', type=int, default=20, help='seconds under which a job weighs the default (--weights) or is hidden (--audit)')
@@ -279,7 +300,9 @@ if __name__ == '__main__':
     ap.error('name the runs') if not a.runs else None
     GH_REPO = a.repo or detect_repo()
     os.makedirs(a.cache, exist_ok=True)
-    if a.weights:
+    if a.regress:
+        regress(a.regress, a.runs, a.cache)
+    elif a.weights:
         weights(a.runs, a.cache, a.floor, quick_tier if a.tier == 'quick' else full_tier)
     elif a.audit:
         for r in a.runs:

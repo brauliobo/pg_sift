@@ -75,6 +75,7 @@ if (( PG_MAJOR >= 18 )); then
 fi
 
 pool_lanes
+POOL_START=$(processor_ticks)
 pids=()
 for (( n = 1; n <= LANES; n++ )); do
 	( lane "$n" ) &
@@ -89,6 +90,7 @@ for i in "${!prep_pids[@]}"; do
 	fi
 done
 wait "$simd_pid" || true
+POOL_END=$(processor_ticks)
 # exclusive jobs run after the lane clusters have stopped
 for id in ${J_ID[@]+"${J_ID[@]}"}; do [[ -v J_AFTER[$id] ]] || continue; if run_job "$id"; then tidy "$id"; else shed "$id"; fi; done
 step leakcheck leakcheck "$S/mem/leakcheck.sh" scan "$BASE"
