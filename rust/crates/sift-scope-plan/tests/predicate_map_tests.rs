@@ -26,8 +26,8 @@ fn predicate_map_ops_scale_and_kinds() {
     assert_eq!(filter_num_map(0, NUM_NAN, 42), Some((4, i64::MAX)));
     assert_eq!(filter_num_map(0, 99, 42), None);
 
-    assert_eq!(filter_pred_kind(SAGG_C_I64, INT8OID, INT4OID, 0), Some(1));
-    assert_eq!(filter_pred_kind(SAGG_C_F64, FLOAT8OID, FLOAT8OID, 0), Some(2));
-    assert_eq!(filter_pred_kind(SAGG_C_TEXT, TEXTOID, TEXTOID, 0), Some(3));
+    assert_eq!(filter_pred_kind(SAGG_C_I64, INT8OID, INT4OID, 0), Some(0));
+    assert_eq!(filter_pred_kind(SAGG_C_F64, FLOAT8OID, FLOAT8OID, 0), Some(1));
+    assert_eq!(filter_pred_kind(SAGG_C_TEXT, TEXTOID, TEXTOID, 0), Some(2));
     assert_eq!(filter_pred_kind(SAGG_C_TEXT, TEXTOID, TEXTOID, 2), None);
 }

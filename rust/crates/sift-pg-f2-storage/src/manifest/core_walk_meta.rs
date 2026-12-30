@@ -326,18 +326,13 @@ pub(crate) unsafe fn sift_rs_vm_redo_set(
 
 pub unsafe fn sift_rs_bw_walk_allocator(
     rel: *mut HostRel,
-    emit_ctx: *mut c_void,
     root_page: *const u8,
     nblocks: u32,
     walk_free: bool,
-    kind_struct: u32,
-    kind_list: u32,
-    kind_free: u32,
-    kind_slab_free: u32,
-) -> Result<(u32, u32), sift_host::SiftError> {
+) -> Result<sift_f2_manifest::block_walk_ops::AllocatorWalkOutput, sift_host::SiftError> {
     unsafe {
         let rbuf = page_ref(root_page, "sift_rs_bw_walk_allocator")?;
-        let out = walk_allocator_blocks(
+        walk_allocator_blocks(
             rbuf,
             nblocks,
             walk_free,
@@ -353,20 +348,7 @@ pub unsafe fn sift_rs_bw_walk_allocator(
                 }
                 Ok(())
             },
-        )?;
-        for (start, nb) in out.struct_extents {
-            bw_emit_blk_inner(emit_ctx, kind_struct, 0, start, nb);
-        }
-        for blk in out.list_pages {
-            bw_emit_blk_inner(emit_ctx, kind_list, 0, blk, 1);
-        }
-        for (start, nb) in out.free_extents {
-            bw_emit_blk_inner(emit_ctx, kind_free, 0, start, nb);
-        }
-        for (start, nb) in out.slab_free_runs {
-            bw_emit_blk_inner(emit_ctx, kind_slab_free, 0, start, nb);
-        }
-        Ok((out.pool_lo, out.pool_mask))
+        )
     }
 }
 pub extern "C" fn sift_rs_f2_codec_class(enc: u16) -> u32 {

@@ -25,10 +25,10 @@ const OP_GE: u32 = 5;
 const OP_IN: u32 = 6;
 const OP_NOT_NULL: u32 = 8;
 
-/// Predicate kind constants matching `sift_host::pg_consts_shared`.
-const KIND_INT: u32 = 1;
-const KIND_F64: u32 = 2;
-const KIND_STR: u32 = 3;
+/// Predicate kind constants matching `sift_host::pg_consts_shared` (`SPK_*`).
+const KIND_INT: u32 = 0;
+const KIND_F64: u32 = 1;
+const KIND_STR: u32 = 2;
 
 #[inline]
 pub const fn numeric_typmod_scale(typmod: i32) -> c_int {

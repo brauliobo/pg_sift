@@ -459,20 +459,22 @@ fn walk_allocator(w: &mut CSiftF2BlockWalk) -> Result<(), SiftError> {
             *w.slabs.own = true;
         }
         let nb = rel_nblocks(w.rel)?;
-        let w_ptr = core::ptr::from_mut(w).cast();
-        let (pool_lo, pool_mask) = sift_rs_bw_walk_allocator(
-            w.rel,
-            w_ptr,
-            w.root.as_ptr(),
-            nb,
-            w.walk_free,
-            SIFT_BLK_STRUCT_PENDING,
-            SIFT_BLK_FSM_LIST,
-            SIFT_BLK_FREE,
-            SIFT_BLK_SLAB_FREE,
-        )?;
-        w.pool_lo = pool_lo;
-        w.pool_mask = pool_mask;
+        let out = sift_rs_bw_walk_allocator(w.rel, w.root.as_ptr(), nb, w.walk_free)?;
+        // Set pool window before emitting allocator blocks so mark_pool tracks them in pool_seen.
+        w.pool_lo = out.pool_lo;
+        w.pool_mask = out.pool_mask;
+        for (start, nb) in out.struct_extents {
+            emit_one(w, SIFT_BLK_STRUCT_PENDING, 0, start, nb)?;
+        }
+        for blk in out.list_pages {
+            emit_one(w, SIFT_BLK_FSM_LIST, 0, blk, 1)?;
+        }
+        for (start, nb) in out.free_extents {
+            emit_one(w, SIFT_BLK_FREE, 0, start, nb)?;
+        }
+        for (start, nb) in out.slab_free_runs {
+            emit_one(w, SIFT_BLK_SLAB_FREE, 0, start, nb)?;
+        }
         Ok(())
     }
 }
