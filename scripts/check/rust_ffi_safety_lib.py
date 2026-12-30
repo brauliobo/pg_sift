@@ -59,6 +59,9 @@ RATCHET_CEILINGS = {
     "list_items_self_recursion": 0,
     "pg_own_box_drop_mismatch": 0,
     "pg_hook_uninit_vardata_rel": 0,
+    "try_status_macro": 0,
+    "pg_op_dispatch": 0,
+    "status_of_calls": 0,
 }
 
 GET_UNCHECKED_RE = re.compile(r"\bget_unchecked(?:_mut)?\s*\(")
@@ -512,6 +515,9 @@ def scan_rust_safety(root):
         "list_items_self_recursion": [],
         "pg_own_box_drop_mismatch": [],
         "pg_hook_uninit_vardata_rel": scan_c_stats_hook_uninit(pg_dir, root, strip_c, line_index),
+        "try_status_macro": [],
+        "pg_op_dispatch": [],
+        "status_of_calls": [],
     }
     imported_c_syms = defaultdict(set)
 

@@ -120,6 +120,9 @@ def print_audit(gates, audit, elapsed):
         ("list_items_self_recursion", "(ad) self-recursive list_items/slist_items helper"),
         ("pg_own_box_drop_mismatch", "(ae) pg_own_box mixed with owned_drop"),
         ("pg_hook_uninit_vardata_rel", "(af) uninit VariableStatData->rel read in stats hook"),
+        ("try_status_macro", "(ai) deleted try_status! macro"),
+        ("pg_op_dispatch", "(aj) integer-opcode pg_op/plan_op/cd_op/lock_op dispatch"),
+        ("status_of_calls", "(ak) deleted status_of(...) ceremony"),
     ]
     for key, label in ms_labels:
         items = audit[key]
@@ -491,6 +494,7 @@ def main():
             ("vec_from_raw_parts", "aa_vec_raw"), ("string_from_raw_parts", "ab_str_raw"),
             ("unwrap_expect_panic", "ac_panic"), ("list_items_self_recursion", "ad_list_rec"),
             ("pg_own_box_drop_mismatch", "ae_own_drop"), ("pg_hook_uninit_vardata_rel", "af_hook_rel"),
+            ("try_status_macro", "ai_try_st"), ("pg_op_dispatch", "aj_pg_op"), ("status_of_calls", "ak_st_of"),
         )]
     )
     print(f"rust-ffi-safety: {total + len(ratchet_errs)} violation(s) ({summary}, {elapsed:.2f}s)")

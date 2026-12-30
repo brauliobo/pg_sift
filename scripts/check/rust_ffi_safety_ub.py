@@ -24,6 +24,9 @@ VARDATA_REL_RS_RE = re.compile(r"\b(?:v|vardata)\.\s*rel\b|\(\*(?:v|vardata)\)\.
 UNSAFE_BLOCK_RE = re.compile(r"\bunsafe\s*\{")
 UNSAFE_FN_RE = re.compile(r'\bunsafe\s+(?:extern\s+"[^"]+"\s+)?fn\b')
 FORBID_UNSAFE_RE = re.compile(r"#!\s*\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
+TRY_STATUS_RE = re.compile(r"\btry_status!\s*\(")
+PG_OP_DISPATCH_RE = re.compile(r"\b(?:pg_op|plan_op|cd_op|lock_op)\s*\(\s*\d+")
+STATUS_OF_CALL_RE = re.compile(r"\bstatus_of\s*\(")
 
 
 def _find_balanced(text, open_idx, op="{", cl="}"):
@@ -90,6 +93,16 @@ def scan_rs_extra_ub(prod, rel, crate, line_of, audit):
             audit["pg_hook_uninit_vardata_rel"].append({
                 "file": rel, "crate": crate, "line": line_of(m.start()),
                 "detail": f"stats hook reads uninitialized output field `{m.group(0).strip()}`",
+            })
+
+    for key, pat in (
+        ("try_status_macro", TRY_STATUS_RE),
+        ("pg_op_dispatch", PG_OP_DISPATCH_RE),
+        ("status_of_calls", STATUS_OF_CALL_RE),
+    ):
+        for m in pat.finditer(prod):
+            audit[key].append({
+                "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
             })
 
 
