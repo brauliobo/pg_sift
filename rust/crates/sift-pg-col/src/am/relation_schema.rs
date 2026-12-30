@@ -31,21 +31,14 @@ use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_core::abi::SiftColDef;
 unsafe fn raise_jsonb_needs_paths(att_name: *const c_char) -> Result<(), SiftError> {
-    unsafe {
-        let nm = sift_pg_base::cstr::cstr_lossy(att_name);
-        let msg = sift_pg_base::cstr::cstring_lossy(format!(
-            "the jsonb column \"{nm}\" of a sift_col index needs paths"
-        ));
-        let hint = sift_pg_base::cstr::cstring_lossy(format!(
+    let nm = unsafe { sift_pg_base::cstr::cstr_lossy(att_name) };
+    crate::common::raise_err_with_hint(
+        1,
+        &format!("the jsonb column \"{nm}\" of a sift_col index needs paths"),
+        &format!(
             "Declare them with the paths option: WITH (paths = '{nm}.* float4'), or REINDEX to read them from the documents."
-        ));
-        host_result!(sift_r3_raise_err_try(
-            1,
-            msg.as_ptr(),
-            ptr::null(),
-            hint.as_ptr()
-        ))
-    }
+        ),
+    )
 }
 unsafe fn alloc_res<T>(mcxt: *mut HostMemCtx, n: usize, zero: bool) -> Result<*mut T, SiftError> {
     unsafe { alloc_arr(mcxt.cast(), n, zero) }

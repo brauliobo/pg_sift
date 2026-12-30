@@ -2,7 +2,7 @@
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_plan::{hooks, ile, pg};
 #[cfg(feature = "host-pg")]
-pub use sift_pg_base::{abi, c, ffi_catch_or, ffi_guard, guard, try_status};
+pub use sift_pg_base::{abi, c, ffi_catch_or, ffi_guard, guard};
 #[cfg(feature = "host-pg")]
 pub mod plan {
     pub use sift_pg_agg_plan::plan::{

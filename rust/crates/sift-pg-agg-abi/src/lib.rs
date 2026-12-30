@@ -5,7 +5,7 @@ pub use sift_pg_agg_exec::abi::agg as acc;
 pub use sift_pg_agg_exec::group::fast as acc_group_fast;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::par::derive as acc_par_derive;
-pub use sift_pg_base::{abi, c, ffi_catch_or, ffi_guard, guard, pg, try_status};
+pub use sift_pg_base::{abi, c, ffi_catch_or, ffi_guard, guard, pg};
 #[cfg(feature = "host-pg")]
 pub mod acc_par_wordsink;
 #[cfg(feature = "host-pg")]

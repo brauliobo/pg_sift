@@ -1,6 +1,6 @@
 //! `sift-pg-core`: the server-side leaves shared by the access methods and the aggregate engine,
 //! layered on [`sift_pg_base`]. Nothing here depends on a domain module.
-pub use sift_pg_base::{abi, c, ffi_catch_or, ffi_guard, guard, pg, try_status};
+pub use sift_pg_base::{abi, c, ffi_catch_or, ffi_guard, guard, pg};
 pub mod bm25;
 pub mod codec;
 pub mod codec_policy;

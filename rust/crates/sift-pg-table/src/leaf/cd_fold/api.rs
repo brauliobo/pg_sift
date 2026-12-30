@@ -563,17 +563,14 @@ pub unsafe fn cd_walk_rev_visit_try(
     pg: *const c_char,
     depth: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    crate::leaf::cd_op(
-        3,
-        &mut CSiftF2PgIo {
-            a: 3,
-            p1: fn_p,
-            p2: arg,
-            cp0: pg.cast(),
-            i0: i64::from(depth),
-            ..Default::default()
-        },
-    )
+    crate::leaf::cd_callback_op(&mut CSiftF2PgIo {
+        a: 3,
+        p1: fn_p,
+        p2: arg,
+        cp0: pg.cast(),
+        i0: i64::from(depth),
+        ..Default::default()
+    })
 }
 pub fn cd_fold_idx_alloc_cx() -> *mut c_void {
     sift_pg_base::guard::host_out(ptr::null_mut(), |o, eb| unsafe {
@@ -603,7 +600,7 @@ pub unsafe fn cd_fold_page_read_try(
         i0: i64::from(i),
         ..Default::default()
     };
-    crate::leaf::cd_op(3, &mut io)?;
+    crate::leaf::cd_callback_op(&mut io)?;
     Ok((io.b, io.c, io.cp1.cast()))
 }
 pub unsafe fn cd_fold_collect_rec_try(

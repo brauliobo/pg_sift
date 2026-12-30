@@ -557,17 +557,12 @@ pub(super) unsafe fn journal_alter_check(
             cstr_lossy(un),
             cstr_lossy(qun),
         );
-        let msg = sift_pg_base::cstr::cstring_lossy(format!(
-            "index \"{iname}\" is the journal of a scope of index \"{uns}\""
-        ));
-        let hint = sift_pg_base::cstr::cstring_lossy(format!(
-            "The journal keeps track_changes = 'ctid': a read of the scope index learns from it which pairs changed. DROP INDEX {quns} first to give the scope up."
-        ));
-        host_result!(sift_r3_raise_err_try(
+        crate::common::raise_err_with_hint(
             2,
-            msg.as_ptr(),
-            ptr::null(),
-            hint.as_ptr(),
-        ))
+            &format!("index \"{iname}\" is the journal of a scope of index \"{uns}\""),
+            &format!(
+                "The journal keeps track_changes = 'ctid': a read of the scope index learns from it which pairs changed. DROP INDEX {quns} first to give the scope up."
+            ),
+        )
     }
 }

@@ -94,16 +94,18 @@ unsafe extern "C" fn heap_read_trampoline(
     row: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let ur = &mut *u;
-        if p < ur.ncols {
-            crate::status_of(err, member_heap_col(ur, p as usize, row))
-        } else if ((ur.raised[(row >> 6) as usize] >> (row & 63)) & 1) != 0 {
-            crate::status_of(err, json_raise_col(ur, (p - ur.ncols) as usize, row))
-        } else {
-            SiftStatus::Ok
+    sift_pg_base::ffi_guard!(err, {
+        unsafe {
+            let ur = &mut *u;
+            if p < ur.ncols {
+                member_heap_col(ur, p as usize, row)
+            } else if ((ur.raised[(row >> 6) as usize] >> (row & 63)) & 1) != 0 {
+                json_raise_col(ur, (p - ur.ncols) as usize, row)
+            } else {
+                Ok(())
+            }
         }
-    }
+    })
 }
 unsafe fn held_row_reads(
     u: &mut CUnRun,
@@ -322,19 +324,18 @@ unsafe extern "C" fn heap_row_run_cb(arg: *mut c_void, err: *mut SiftErrBuf) -> 
     unsafe {
         let hr = &mut *arg.cast::<HeapRowCb>();
         let u = &mut *hr.u;
-        hr.st = if !hr.whole {
-            let s1 = crate::status_of(err, heap_emit(u, hr.fact, hr.row));
-            if s1 != SiftStatus::Ok {
-                s1
+        let st = sift_pg_base::ffi_guard!(err, {
+            if !hr.whole {
+                heap_emit(u, hr.fact, hr.row)?;
+                heap_flush_inner(u, hr.fact)
             } else {
-                crate::status_of(err, heap_flush_inner(u, hr.fact))
+                *u.pidx = hr.row;
+                *u.eidx = UN_GATHER_NONE;
+                emit_pairs_inner(u, hr.fact, ptr::null(), 1)
             }
-        } else {
-            *u.pidx = hr.row;
-            *u.eidx = UN_GATHER_NONE;
-            crate::status_of(err, emit_pairs_inner(u, hr.fact, ptr::null(), 1))
-        };
-        hr.st
+        });
+        hr.st = st;
+        st
     }
 }
 unsafe fn heap_pairs(

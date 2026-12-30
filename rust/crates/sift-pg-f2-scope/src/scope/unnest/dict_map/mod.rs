@@ -787,7 +787,9 @@ pub(crate) unsafe fn resolve_todo_all(
     }
 }
 pub unsafe fn sift_rs_unnest_dict_open(u: *mut CUnRun, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::status_of(err, dict_open_inner(&mut *u.cast::<CUnRun>())) }
+    sift_pg_base::ffi_guard!(err, {
+        unsafe { dict_open_inner(&mut *u.cast::<CUnRun>()) }
+    })
 }
 pub unsafe fn sift_f2_unnest_dict_close(u: *mut CUnRun) {
     if !u.is_null() {

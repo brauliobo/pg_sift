@@ -1,7 +1,7 @@
 //! `sift-pg-agg-exec`: vectorized aggregate execution, one module per domain.
 //!
 //! Calls into the rest of the extension go through [`host`], a table `sift-ffi` registers at load.
-pub use sift_pg_base::{c, ffi_catch_or, ffi_guard, guard, try_status};
+pub use sift_pg_base::{c, ffi_catch_or, ffi_guard, guard};
 pub mod abi;
 #[cfg(feature = "host-pg")]
 pub mod batch;

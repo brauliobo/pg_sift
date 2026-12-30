@@ -251,7 +251,7 @@ pub unsafe fn cdc_page_recs_begin_try(
         i0: i64::from(idx),
         ..Default::default()
     };
-    crate::leaf::cd_op(3, &mut io)?;
+    crate::leaf::cd_callback_op(&mut io)?;
     let (mut recs, mut offs, mut n) = (ptr::null_mut(), ptr::null_mut(), 0u32);
     unsafe {
         sift_rs_cdc_page_recs_extract(
@@ -321,16 +321,13 @@ pub unsafe fn cdc_emit_try(
     ctx: *mut c_void,
     pg: *mut CSiftColDeltaBatch,
 ) -> Result<(), SiftError> {
-    crate::leaf::cd_op(
-        3,
-        &mut CSiftF2PgIo {
-            a: 6,
-            p1: (emit as *mut u8).cast(),
-            p2: ctx,
-            p3: pg.cast(),
-            ..Default::default()
-        },
-    )
+    crate::leaf::cd_callback_op(&mut CSiftF2PgIo {
+        a: 6,
+        p1: (emit as *mut u8).cast(),
+        p2: ctx,
+        p3: pg.cast(),
+        ..Default::default()
+    })
 }
 /* ---- fold_apply ---- */
 pub unsafe fn sift_col_delta_fold_apply(
@@ -394,15 +391,7 @@ pub unsafe fn sift_col_delta_fold_apply(
 }
 /* ---- XLog helpers (non-WAL part) ---- */
 pub unsafe fn cdxl_damage_try(msg: *const c_char) -> Result<(), SiftError> {
-    crate::leaf::cd_op(
-        2,
-        &mut CSiftF2PgIo {
-            a: 6,
-            b: 1,
-            cp0: msg.cast(),
-            ..Default::default()
-        },
-    )
+    crate::leaf::cd_report_err(ptr::null_mut(), 1, msg)
 }
 pub unsafe fn cdxl_part_gen_at(parts: *const CSiftPartDesc, idx: c_int) -> u64 {
     unsafe { (*parts.add(idx as usize)).part_gen }

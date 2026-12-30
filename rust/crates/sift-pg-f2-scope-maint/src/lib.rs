@@ -107,17 +107,6 @@ pub fn call_host_val<T>(
     })
 }
 #[cfg(feature = "host-pg")]
-#[inline]
-pub fn status_of(
-    err: *mut sift_abi::SiftErrBuf,
-    res: Result<(), sift_host::SiftError>,
-) -> sift_abi::SiftStatus {
-    match res {
-        Ok(()) => sift_abi::SiftStatus::Ok,
-        Err(e) => unsafe { guard::write_error(err, &e) },
-    }
-}
-#[cfg(feature = "host-pg")]
 #[cold]
 #[inline(never)]
 pub fn err_of(status: sift_abi::SiftStatus, msg: &str) -> sift_host::SiftError {

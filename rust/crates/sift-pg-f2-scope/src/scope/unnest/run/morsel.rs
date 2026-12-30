@@ -36,7 +36,7 @@ unsafe extern "C" fn um_try_granule(
         if !p.map_tried {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
             p.map_tried = true;
-            let st = crate::status_of(err, u_pg_map_begin(&mut p.u, &mut p.map));
+            let st = sift_pg_base::guard::run_ffi(err, || u_pg_map_begin(&mut p.u, &mut p.map));
             drop(_mcxt);
             if st != SiftStatus::Ok {
                 return false;
@@ -89,8 +89,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
         p.heap = heap;
         p.index = index;
         p.err = ptr::null_mut();
-        let st = crate::status_of(
-            err,
+        let st = sift_pg_base::guard::run_ffi(err, || {
             unnest_open_run_inner(
                 &mut p.u,
                 spec,
@@ -103,8 +102,8 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
                 snap,
                 stats,
                 star.cast(),
-            ),
-        );
+            )
+        });
         drop(_mcxt);
         if st != SiftStatus::Ok {
             MemoryContextDelete(cx);
@@ -143,8 +142,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_plan(
             }
             return SiftStatus::Ok;
         }
-        crate::status_of(
-            &mut *err,
+        sift_pg_base::guard::run_ffi(err, || {
             u_pg_par_plan_scan(
                 p.heap,
                 p.index,
@@ -154,8 +152,8 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_plan(
                 emit,
                 arg,
                 out,
-            ),
-        )
+            )
+        })
     }
 }
 pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
@@ -177,10 +175,9 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
         }
         let lk = if is_stream {
             let mut out = ptr::null();
-            let st = crate::status_of(
-                &mut *err,
-                u_pg_pdel_lookup(lookup.unwrap_unchecked(), arg, &mut out),
-            );
+            let st = sift_pg_base::guard::run_ffi(err, || {
+                u_pg_pdel_lookup(lookup.unwrap_unchecked(), arg, &mut out)
+            });
             if st != SiftStatus::Ok {
                 return st;
             }
@@ -218,7 +215,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_run(
                 if st != SiftStatus::Ok || b.is_null() {
                     break;
                 }
-                st = crate::status_of(err, unnest_batch_inner(&mut p.u, &*b));
+                st = sift_pg_base::guard::run_ffi(err, || unnest_batch_inner(&mut p.u, &*b));
                 if st != SiftStatus::Ok {
                     break;
                 }

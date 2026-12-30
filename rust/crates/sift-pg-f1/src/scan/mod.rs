@@ -405,16 +405,6 @@ pub(crate) unsafe fn try_res(
     res.map_err(|e| unsafe { err_to_status(e, err) })
 }
 #[inline]
-pub(crate) unsafe fn status_of(
-    res: Result<(), sift_host::SiftError>,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    match res {
-        Ok(()) => SiftStatus::Ok,
-        Err(e) => unsafe { err_to_status(e, err) },
-    }
-}
-#[inline]
 pub(crate) unsafe fn alloc_in_try(
     cx: *mut HostMemCtx,
     bytes: usize,

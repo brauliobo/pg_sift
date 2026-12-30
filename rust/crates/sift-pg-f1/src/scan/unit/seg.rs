@@ -1,6 +1,6 @@
 use super::*;
 use crate::scan::source::seg_nsb;
-use crate::scan::{status_of, try_res};
+use crate::scan::try_res;
 unsafe fn table_allvisible_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -374,7 +374,9 @@ pub unsafe fn sift_rs_col_unit_seg_count(
                 *out = false;
                 SiftStatus::Ok
             }
-            Ok(true) => status_of(cseg_dict_count_try((*cu).seg, col, op, c, rows, out), err),
+            Ok(true) => sift_pg_base::guard::run_ffi(err, || {
+                cseg_dict_count_try((*cu).seg, col, op, c, rows, out)
+            }),
             Err(s) => s,
         }
     }
@@ -432,8 +434,7 @@ pub unsafe fn sift_rs_col_unit_seg_ktab(
             return SiftStatus::Ok;
         }
         let mut kt = ptr::null();
-        let st = status_of(cseg_ktab_try((*cu).seg, col, &mut kt), err);
-        if st != SiftStatus::Ok {
+        if let Err(st) = try_res(cseg_ktab_try((*cu).seg, col, &mut kt), err) {
             return st;
         }
         if kt.is_null() {

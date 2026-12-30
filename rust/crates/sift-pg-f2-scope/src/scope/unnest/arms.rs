@@ -591,11 +591,8 @@ pub unsafe extern "C" fn sift_agg_unnest_run_arms(
     alone: *mut bool,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(index, |eb| {
-            crate::status_of(
-                eb,
-                agg_unnest_run_arms_impl(cohort, arms, heap, index, snap, alone),
-            )
+        sift_pg_base::pg::frame::pg_result(index, || {
+            agg_unnest_run_arms_impl(cohort, arms, heap, index, snap, alone)
         });
     }
 }

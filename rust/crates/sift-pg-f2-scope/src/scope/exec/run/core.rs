@@ -350,16 +350,11 @@ pub unsafe fn sift_f2_scope_meta_topk_in_reach(
     hi: i64,
     want: c_int,
 ) -> bool {
-    let mut ok = false;
     unsafe {
-        pg_global::call(|eb| {
-            crate::status_of(
-                eb,
-                meta_topk_in_reach_impl(meta, keys, nkeys, hi, want).map(|v| ok = v),
-            )
-        });
+        pg_global::result_out(false, |ok| {
+            meta_topk_in_reach_impl(meta, keys, nkeys, hi, want).map(|v| *ok = v)
+        })
     }
-    ok
 }
 
 unsafe fn members_covered_impl(
@@ -426,16 +421,11 @@ pub unsafe extern "C" fn sift_f2_scope_members_covered(
     vals: *const i64,
     nvals: c_int,
 ) -> bool {
-    let mut ok = false;
     unsafe {
-        pg_global::call(|eb| {
-            crate::status_of(
-                eb,
-                members_covered_impl(base_oid, summary_oid, ord, key, vals, nvals).map(|v| ok = v),
-            )
-        });
+        pg_global::result_out(false, |ok| {
+            members_covered_impl(base_oid, summary_oid, ord, key, vals, nvals).map(|v| *ok = v)
+        })
     }
-    ok
 }
 
 pub unsafe fn verify_member_cover(

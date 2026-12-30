@@ -607,8 +607,8 @@ pub unsafe fn sift_rs_agg_or_zone_test(
         err,
     }: SiftRsAggOrZoneTestArgs<'_, '_>,
 ) -> SiftStatus {
-    crate::status_of(err, unsafe {
-        agg_or_zone_test_impl(host, store, schema, first, estate, or_expr, out, ok_out)
+    sift_pg_base::ffi_guard!(err, {
+        unsafe { agg_or_zone_test_impl(host, store, schema, first, estate, or_expr, out, ok_out) }
     })
 }
 

@@ -199,7 +199,7 @@ pub unsafe fn cd_cb_read_try(
         b: blk,
         ..Default::default()
     };
-    cd_op(3, &mut io)?;
+    cd_callback_op(&mut io)?;
     Ok(io.cp1.cast())
 }
 pub unsafe fn col_delta_part_map_ref(map: *mut CSiftColDeltaPartMap) -> *mut c_void {
@@ -233,7 +233,7 @@ pub unsafe fn cd_cb_bool_try(
         c,
         ..Default::default()
     };
-    cd_op(3, &mut io)?;
+    cd_callback_op(&mut io)?;
     Ok(io.b0)
 }
 pub use crate::leaf::dispatch::c_op_dispatch as c_op;
@@ -374,14 +374,11 @@ pub unsafe fn sift_f2_pg_cd_op_try(
     io_p: *mut CSiftF2PgIo,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    if op == 3 {
-        return unsafe { sift_f2_pg_lock_op_try(15, io_p, err) };
-    }
     unsafe { sift_f2_pg_c_op_try(230 + op, io_p, err) }
 }
 #[inline]
-pub fn cd_op(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
-    sift_pg_base::guard::call_host(|eb| unsafe { sift_f2_pg_cd_op_try(op, io, eb) })
+pub fn cd_callback_op(io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
+    unsafe { host_result!(sift_f2_pg_lock_op_try(15, io)) }
 }
 pub use crate::leaf::dispatch::slot_pack_tid as sift_f2_pg_slot_tid;
 #[inline]

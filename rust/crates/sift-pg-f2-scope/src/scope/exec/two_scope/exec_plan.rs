@@ -39,7 +39,7 @@ use sift_f2_agg::two_scope::{
 use sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::zero::FromZeros;
 
 unsafe fn eligible_impl(inner_spec: *const CSiftAggSpec) -> Result<bool, SiftError> {
@@ -129,11 +129,7 @@ unsafe fn eligible_impl(inner_spec: *const CSiftAggSpec) -> Result<bool, SiftErr
 }
 
 pub unsafe extern "C" fn sift_agg_two_scope_eligible(inner_spec: *const CSiftAggSpec) -> bool {
-    let mut ok = false;
-    unsafe {
-        pg_global::call(|eb| crate::status_of(eb, eligible_impl(inner_spec).map(|v| ok = v)));
-    }
-    ok
+    unsafe { pg_global::result_out(false, |ok| eligible_impl(inner_spec).map(|v| *ok = v)) }
 }
 
 unsafe fn level_impl(
@@ -491,30 +487,25 @@ pub unsafe extern "C" fn sift_agg_two_scope_level(
     arm_desc: *mut c_void,
     delta_mode_out: *mut bool,
 ) -> bool {
-    let mut ok = false;
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::status_of(
-                eb,
-                level_impl(
-                    outer_spec,
-                    outer_group.cast(),
-                    ext,
-                    inner_spec,
-                    inner_ps.cast(),
-                    heap,
-                    index,
-                    keys.cast(),
-                    nkeys,
-                    snap,
-                    star.cast(),
-                    spine_hash.cast(),
-                    arm_desc.cast(),
-                    &mut *delta_mode_out,
-                )
-                .map(|v| ok = v),
+        pg_result_out(index, false, |ok| {
+            level_impl(
+                outer_spec,
+                outer_group.cast(),
+                ext,
+                inner_spec,
+                inner_ps.cast(),
+                heap,
+                index,
+                keys.cast(),
+                nkeys,
+                snap,
+                star.cast(),
+                spine_hash.cast(),
+                arm_desc.cast(),
+                &mut *delta_mode_out,
             )
-        });
+            .map(|v| *ok = v)
+        })
     }
-    ok
 }

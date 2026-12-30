@@ -686,5 +686,5 @@ pub unsafe extern "C" fn sift_rs_scope_run(
     estate: *mut PgExecutorState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::status_of(err, unsafe { scope_run_impl(st_ptr, estate) })
+    sift_pg_base::ffi_guard!(err, { unsafe { scope_run_impl(st_ptr, estate) } })
 }

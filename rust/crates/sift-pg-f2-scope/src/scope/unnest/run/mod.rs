@@ -596,12 +596,9 @@ pub unsafe extern "C" fn sift_rs_unnest_batch(
     b: *const sift_abi::handles::SiftF2ExtBatch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::status_of(
-            err,
-            unnest_batch_inner(&mut *u.cast::<CUnRun>(), &*b.cast::<CSiftF2ExtBatch>()),
-        )
-    }
+    sift_pg_base::ffi_guard!(err, {
+        unsafe { unnest_batch_inner(&mut *u.cast::<CUnRun>(), &*b.cast::<CSiftF2ExtBatch>()) }
+    })
 }
 pub unsafe extern "C" fn sift_rs_unnest_open_run(
     u: *mut sift_abi::handles::UnRun,
@@ -617,9 +614,8 @@ pub unsafe extern "C" fn sift_rs_unnest_open_run(
     star: *mut sift_abi::handles::SiftAggStarRun,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::status_of(
-            err,
+    sift_pg_base::ffi_guard!(err, {
+        unsafe {
             unnest_open_run_inner(
                 &mut *u.cast::<CUnRun>(),
                 spec.cast(),
@@ -632,12 +628,14 @@ pub unsafe extern "C" fn sift_rs_unnest_open_run(
                 snap,
                 stats.cast(),
                 star.cast(),
-            ),
-        )
-    }
+            )
+        }
+    })
 }
 pub unsafe fn sift_rs_unnest_pull_end(u: *mut CUnRun, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::status_of(err, unnest_pull_end_inner(&mut *u.cast::<CUnRun>())) }
+    sift_pg_base::ffi_guard!(err, {
+        unsafe { unnest_pull_end_inner(&mut *u.cast::<CUnRun>()) }
+    })
 }
 unsafe fn open_run_with_router(
     u: &mut CUnRun,
@@ -751,10 +749,12 @@ pub unsafe fn sift_rs_agg_unnest_scan_rows(
         err,
     }: SiftRsAggUnnestScanRowsArgs<'_>,
 ) -> SiftStatus {
-    crate::status_of(err, unsafe {
-        agg_unnest_scan_rows_impl(
-            u_ptr, spec, rows, totals, star, heap, index, keys, nkeys, snap, router, stats,
-        )
+    sift_pg_base::ffi_guard!(err, {
+        unsafe {
+            agg_unnest_scan_rows_impl(
+                u_ptr, spec, rows, totals, star, heap, index, keys, nkeys, snap, router, stats,
+            )
+        }
     })
 }
 unsafe fn agg_unnest_run_impl(
@@ -869,9 +869,11 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run(
     star: *mut sift_abi::handles::SiftAggStarRun,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::status_of(err, unsafe {
-        agg_unnest_run_impl(
-            u_ptr, spec_p, g, heap, index, keys, nkeys, snap, router, stats, star,
-        )
+    sift_pg_base::ffi_guard!(err, {
+        unsafe {
+            agg_unnest_run_impl(
+                u_ptr, spec_p, g, heap, index, keys, nkeys, snap, router, stats, star,
+            )
+        }
     })
 }

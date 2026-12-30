@@ -4,6 +4,7 @@ use crate::core::{SIFT_PAGEMASK_WORDS, SiftCChunkC, SiftCUnitViewC};
 use crate::leaf::scan_visibility::cgord_str_order_try;
 use crate::scan::ggroups_gfree::gord_mem_load_impl;
 use crate::scan::gmem::{gord_mem_batch, gord_mem_impl, gord_mem_rows_impl};
+use crate::scan::try_res;
 use crate::scan::unit::{
     col_blocks_allvisible_impl, col_hf_page_clear_impl, col_nwords, segments_current_impl,
 };
@@ -23,7 +24,6 @@ use crate::scan::{
     cseg_unit_view_try, jitter, palloc_try, pfree_try, sb_pages, sift_cpg_rel_nblocks,
     vis_has_heap, vis_sb_mask_try,
 };
-use crate::scan::{status_of, try_res};
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::SiftSegEntryC;
 use core::cmp::Ordering;

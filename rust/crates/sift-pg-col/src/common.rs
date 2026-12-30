@@ -182,6 +182,22 @@ pub unsafe fn arg_i32_or_zero(fcinfo: *mut sift_abi::HostCallInfo, argno: c_int)
     }
 }
 
+/// Raises a PostgreSQL error with SQLSTATE `code`, `msg`, and `hint`.
+#[cfg(feature = "host-pg")]
+pub fn raise_err_with_hint(code: c_int, msg: &str, hint: &str) -> Result<(), SiftError> {
+    let msg = sift_pg_base::cstr::cstring_lossy(msg);
+    let hint = sift_pg_base::cstr::cstring_lossy(hint);
+    // SAFETY: `sift_r3_raise_err_try` runs inside `SIFT_HOST_TRY`.
+    unsafe {
+        sift_pg_base::host_result!(crate::host::table::sift_r3_raise_err_try(
+            code,
+            msg.as_ptr(),
+            ptr::null(),
+            hint.as_ptr(),
+        ))
+    }
+}
+
 /// Raises a PostgreSQL error with SQLSTATE `tag` and `msg` via `sift_r3_raise_err_try`.
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 pub fn raise_col_err(tag: c_int, msg: &str) -> Result<(), SiftError> {

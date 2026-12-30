@@ -403,12 +403,9 @@ pub unsafe extern "C" fn sift_rs_two_stream_can_add(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::status_of(
-            &mut *err,
-            ts_can_add_inner(arms, id_attnos, cand.cast(), cand_id, cx, ok_out),
-        )
-    }
+    sift_pg_base::ffi_guard!(err, {
+        unsafe { ts_can_add_inner(arms, id_attnos, cand.cast(), cand_id, cx, ok_out) }
+    })
 }
 pub unsafe extern "C" fn sift_rs_two_stream_cov(
     spec: *const SiftAggSpec,
@@ -428,9 +425,8 @@ pub unsafe extern "C" fn sift_rs_two_stream_cov(
     fold_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::status_of(
-            &mut *err,
+    sift_pg_base::ffi_guard!(err, {
+        unsafe {
             ts_cov_inner(
                 spec.cast(),
                 inputs.cast(),
@@ -448,9 +444,9 @@ pub unsafe extern "C" fn sift_rs_two_stream_cov(
                 streamed,
                 stream_scan_entry,
                 fold_out,
-            ),
-        )
-    }
+            )
+        }
+    })
 }
 pub unsafe fn sift_two_stream_explain(arms: i32, batches: u64, es: *mut sift_abi::PgExplainState) {
     unsafe { t_pg_explain(arms, batches, es) };
