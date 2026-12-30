@@ -466,26 +466,26 @@ pub unsafe fn sift_conn_probe_batch(
     one: *mut bool,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
             let mut s = SiftConnProbeScanC {
                 heap: ptr::null_mut(),
                 idx: ptr::null_mut(),
                 ix: [0; 10],
             };
             conn_probe_reads_rs(&mut *p, 0, 0);
-            crate::try_status!(crate::guard::run_ffi(eb, || conn_probe_open_rs(p, &mut s)));
-            let st = crate::conn::keys_probe::sift_rs_conn_probe_batch_loop(
-                p.cast(),
-                (&raw mut s).cast(),
-                (*p).seen.cast(),
-                keys,
-                nulls,
-                nrows,
-                one,
-                eb,
-            );
+            conn_probe_open_rs(p, &mut s)?;
+            let res =
+                sift_pg_base::host_result!(crate::conn::keys_probe::sift_rs_conn_probe_batch_loop(
+                    p.cast(),
+                    (&raw mut s).cast(),
+                    (*p).seen.cast(),
+                    keys,
+                    nulls,
+                    nrows,
+                    one
+                ));
             let _ = conn_probe_close_rs(&mut s);
-            st
+            res
         });
     }
 }

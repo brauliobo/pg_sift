@@ -46,33 +46,43 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
                 });
             }
             1 => {
-                pg_rs_call(a.cast(), |eb| {
+                sift_pg_base::pg::frame::pg_result(a.cast(), || {
                     let st = &mut *c.cast::<NetStepC>();
                     let cur = crate::col::pg_prim::sift_cpg_mcxt_current();
-                    let mut seg = ptr::null_mut();
-                    crate::try_status!(sift_rs_cseg_open(a.cast(), st.entry, cur, &mut seg, eb));
+                    let seg = crate::common::host_out(ptr::null_mut(), |out, eb| {
+                        sift_rs_cseg_open(a.cast(), st.entry, cur, out, eb)
+                    })?;
                     let mut ne: c_int = 0;
-                    let mut written: u64 = 0;
-                    let s = col_net_write_rs(b, seg, st.entry, st.net, &mut ne, &mut written, eb);
-                    if s != SiftStatus::Ok {
-                        let mut eb2 = SiftErrBuf::default();
-                        let _ = sift_rs_cseg_close(seg, &mut eb2);
-                        return s;
-                    }
+                    let res = col_net_write_rs(b, seg, st.entry, st.net, &mut ne);
+                    let written = match res {
+                        Ok(w) => w,
+                        Err(e) => {
+                            let _ = sift_pg_base::host_result!(sift_rs_cseg_close(seg));
+                            return Err(e);
+                        }
+                    };
                     st.written = written;
                     if written == 0 {
-                        let mut eb2 = SiftErrBuf::default();
-                        let _ = sift_rs_cseg_close(seg, &mut eb2);
+                        let _ = sift_pg_base::host_result!(sift_rs_cseg_close(seg));
                         let msg = std::ffi::CString::new(format!(
                             "the net pre-aggregates need {ne} extents, the header holds 500"
                         ))
                         .unwrap_or_default();
-                        return pg::raw::report(21, pg_sqlstate(b"54000"), msg.as_ptr().cast_mut().cast(), core::ptr::null_mut(), c"Merge the segments first (sift.col_merge) so that the segment is written in fewer extents."
-                            .as_ptr()
-                            .cast_mut()
-                            .cast(), eb).0;
+                        return pg::run(|eb| {
+                            pg::raw::report(
+                                21,
+                                pg_sqlstate(b"54000"),
+                                msg.as_ptr().cast_mut().cast(),
+                                core::ptr::null_mut(),
+                                c"Merge the segments first (sift.col_merge) so that the segment is written in fewer extents."
+                                    .as_ptr()
+                                    .cast_mut()
+                                    .cast(),
+                                eb,
+                            )
+                        });
                     }
-                    sift_rs_cseg_close(seg, eb)
+                    sift_pg_base::host_result!(sift_rs_cseg_close(seg))
                 });
             }
             _ => {

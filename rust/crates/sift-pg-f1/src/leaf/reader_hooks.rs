@@ -398,6 +398,6 @@ pub(crate) unsafe fn rd_nsb_try(
     rd: *const c_void,
     src: *mut u8,
 ) -> Result<u32, sift_host::SiftError> {
-    let c = unsafe { pg::reader_nsb(rd.cast_mut().cast(), src.cast()) }?;
+    let c = unsafe { pg::reader_nsb(rd.cast(), src) }?;
     Ok(c as u32)
 }

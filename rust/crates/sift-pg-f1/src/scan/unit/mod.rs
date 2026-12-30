@@ -279,11 +279,10 @@ pub(crate) unsafe fn segments_pin_impl(
             0
         } else {
             let mut b = 0;
-            check_status(crate::store::directory_exports::dir_pin_rs(
-                (*src).index,
-                &mut b,
+            crate::scan::try_res(
+                crate::store::directory_exports::dir_pin_rs((*src).index).map(|v| b = v),
                 err,
-            ))?;
+            )?;
             b
         };
         (*src).dirbuf = dirbuf;

@@ -214,7 +214,6 @@ pub(crate) fn sift_f1lt_ring_slot(ring: *mut u32) -> u32 {
     a.n1
 }
 pub(crate) use crate::store::shims::prelude::f1lt_jdir_read_page_rs as sift_f1lt_jdir_read_page_try;
-pub(crate) use crate::store::shims::prelude::f1lt_tomb_corrupt_cstr as sift_f1lt_tomb_corrupt_try;
 pub(crate) fn sift_f1tw_lock_try(
     rel: *mut sift_abi::HostRel,
     excl: bool,

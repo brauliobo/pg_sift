@@ -259,13 +259,11 @@ pub(crate) unsafe fn dir_read_segs_try(
     out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let st = {
-        let mut snap = ptr::null_mut();
-        let st = unsafe { crate::store::abi::dir_read_segs_rs(index, &mut snap, &mut *err) };
-        if st == SiftStatus::Ok {
-            *out = snap.cast();
-        }
-        st
+    let st = unsafe {
+        crate::guard::run_ffi(err, || {
+            *out = crate::store::abi::dir_read_segs_rs(index)?.cast();
+            Ok(())
+        })
     };
     st
 }

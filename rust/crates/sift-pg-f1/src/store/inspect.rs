@@ -93,7 +93,7 @@ pub(crate) unsafe fn sift_rs_f1_verify_run(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::guard::run_host_try(err, |eb| {
+        crate::guard::run_ffi(err, || {
             sift_f1i_verify_run_try(
                 ck,
                 index,
@@ -105,7 +105,6 @@ pub(crate) unsafe fn sift_rs_f1_verify_run(
                 cxt_out,
                 snap_out,
                 errctx,
-                eb,
             )
         })
     }

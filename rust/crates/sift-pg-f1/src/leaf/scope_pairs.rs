@@ -2,8 +2,7 @@ use crate::abi::bm::SIFT_SCOPE_MAX;
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK, SIFT_COL_MAX_COLS};
 use crate::abi::consts_shared::ERRCODE_UNDEFINED_OBJECT;
 use crate::col::pg_prim::{
-    sift_cpg_index_close, sift_cpg_index_open, sift_cpg_mcxt_current, sift_cpg_palloc,
-    sift_cpg_table_close,
+    sift_cpg_index_close, sift_cpg_index_open, sift_cpg_mcxt_current, sift_cpg_table_close,
 };
 use crate::conn::keys_probe::sift_conn_keys_sort_unique;
 use crate::conn::pg::dispatch::{
@@ -19,7 +18,7 @@ use core::ptr;
 use sift_abi::col::SIFT_COLD_DERIVED;
 use sift_abi::ffi::CSiftScopePair;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::opt_slice;
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
 use std::ffi::CString;
 #[repr(C)]
@@ -78,11 +77,11 @@ unsafe fn sc_ord(sp: *const SiftScopeSpecsC, kn: *const c_char) -> c_int {
         -1
     }
 }
-unsafe fn sc_leads(bt: u32, att: i16, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
+unsafe fn sc_leads(bt: u32, att: i16) -> Result<bool, SiftError> {
     unsafe {
-        let mut rel = ptr::null_mut();
-        let st = sift_cpg_index_open(bt, ACCESS_SHARE_LOCK, &mut rel, err);
-        st.into_result()?;
+        let rel = crate::common::host_out(ptr::null_mut(), |out, err| {
+            sift_cpg_index_open(bt, ACCESS_SHARE_LOCK, out, err)
+        })?;
         let (_, kq) = crate::leaf::helpers::index_attribute(rel, 0);
         let first_att = kq.1 as i16;
         sift_cpg_index_close(rel, NO_LOCK);
@@ -107,72 +106,66 @@ unsafe extern "C" fn sc_probe_key_cb(arg: *mut c_void, slot: *mut c_void) -> boo
         true
     }
 }
-unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: &mut SiftErrBuf) -> SiftStatus {
+unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs) -> Result<(), SiftError> {
     unsafe {
         let use_probe = if ps.has_keys {
-            match sc_leads(ps.btree, ps.skey, err) {
-                Ok(leads) => {
-                    leads && (ps.keys.len() as f64) * 3500.0 < sift_conn_rows_of(ps.rel) * 130.0
-                }
-                Err(st) => return st,
-            }
+            sc_leads(ps.btree, ps.skey)?
+                && (ps.keys.len() as f64) * 3500.0 < sift_conn_rows_of(ps.rel) * 130.0
         } else {
             false
         };
-        crate::try_status!(crate::guard::run_ffi(err, || {
-            if use_probe {
-                let p = conn_probe_begin_on_rs(
-                    sift_cpg_mcxt_current(),
-                    ps.rel.cast(),
-                    ps.btree,
-                    ps.skey,
-                    ps.snap,
-                )?;
-                if !ps.km.is_null() {
-                    conn_probe_codec_rs(p, ps.km);
-                }
-                conn_probe_reads_rs(&mut *p, ps.member, ps.skey);
-                let mut scan = SiftConnProbeScanC::default();
-                conn_probe_open_rs(p, &mut scan)?;
-                if !ps.km.is_null() {
-                    if let Err(e) = pg::run(|eb| pg::raw::reader_keymap_release(false, ps.km, eb)) {
-                        let _ = conn_probe_close_rs(&mut scan);
-                        return Err(e);
-                    }
-                }
-                let mut res = Ok(());
-                for i in 0..ps.keys.len() {
-                    ps.cur = ps.keys[i];
-                    res = conn_probe_key_rs(
-                        p,
-                        &mut scan,
-                        ps.cur,
-                        sc_probe_key_cb,
-                        core::ptr::from_mut(ps).cast(),
-                    );
-                    if res.is_err() {
-                        break;
-                    }
-                }
-                if !ps.km.is_null() {
-                    let _ = pg::run(|eb| pg::raw::reader_keymap_release(true, ps.km, eb));
-                }
-                let cres = conn_probe_close_rs(&mut scan);
-                res.and(cres)
-            } else {
-                conn_scan_pairs_rs(
-                    ps.rel,
-                    ps.btree,
-                    ps.member,
-                    ps.kma,
-                    ps.skey,
-                    ps.km,
-                    ps.snap,
-                    sc_scan_pair_cb,
-                    core::ptr::from_mut(ps).cast(),
-                )
+        if use_probe {
+            let p = conn_probe_begin_on_rs(
+                sift_cpg_mcxt_current(),
+                ps.rel.cast(),
+                ps.btree,
+                ps.skey,
+                ps.snap,
+            )?;
+            if !ps.km.is_null() {
+                conn_probe_codec_rs(p, ps.km);
             }
-        }));
+            conn_probe_reads_rs(&mut *p, ps.member, ps.skey);
+            let mut scan = SiftConnProbeScanC::default();
+            conn_probe_open_rs(p, &mut scan)?;
+            if !ps.km.is_null() {
+                if let Err(e) = pg::run(|eb| pg::raw::reader_keymap_release(false, ps.km, eb)) {
+                    let _ = conn_probe_close_rs(&mut scan);
+                    return Err(e);
+                }
+            }
+            let mut res = Ok(());
+            for i in 0..ps.keys.len() {
+                ps.cur = ps.keys[i];
+                res = conn_probe_key_rs(
+                    p,
+                    &mut scan,
+                    ps.cur,
+                    sc_probe_key_cb,
+                    core::ptr::from_mut(ps).cast(),
+                );
+                if res.is_err() {
+                    break;
+                }
+            }
+            if !ps.km.is_null() {
+                let _ = pg::run(|eb| pg::raw::reader_keymap_release(true, ps.km, eb));
+            }
+            let cres = conn_probe_close_rs(&mut scan);
+            res.and(cres)?;
+        } else {
+            conn_scan_pairs_rs(
+                ps.rel,
+                ps.btree,
+                ps.member,
+                ps.kma,
+                ps.skey,
+                ps.km,
+                ps.snap,
+                sc_scan_pair_cb,
+                core::ptr::from_mut(ps).cast(),
+            )?;
+        }
         let n = ps.out.len() as c_int;
         if n > 0 {
             let new_n = sift_scope_pairs_distinct(
@@ -181,7 +174,7 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: &mut SiftErrBuf) -> SiftSta
             ) as c_int;
             ps.out.truncate(new_n.max(0) as usize);
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -193,11 +186,10 @@ unsafe fn sc_hop(
     ps: &mut PairScanRs,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     mm: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let c = crate::pg_value!(unsafe {
+) -> Result<(), SiftError> {
+    let c = pg::run(|err| unsafe {
         pg::raw::scope_relation_index(i64::from(hop), heap, idx.cast(), spec.cast(), err)
-    });
+    })?;
     ps.btree = c.0 as u32;
     ps.rel = c.1.cast();
     if hop == 1 {
@@ -209,31 +201,26 @@ unsafe fn sc_hop(
         ps.member = c.3 as i16;
         ps.kma = mm;
     }
-    SiftStatus::Ok
+    Ok(())
 }
 unsafe fn sc_pair_vals_palloc(
     pairs: &[CSiftScopePair],
     key: bool,
-    n_out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> Result<*mut i64, SiftStatus> {
+) -> Result<(*mut i64, u32), SiftError> {
     unsafe {
-        let (cnt, mut raw) = (pairs.len(), ptr::null_mut());
-        let st = sift_cpg_palloc(
+        let cnt = pairs.len();
+        let v = crate::common::pg_alloc_aligned(
             ptr::null_mut(),
             cnt.max(1) * size_of::<i64>(),
+            8,
             false,
-            &mut raw,
-            err,
-        );
-        st.into_result()?;
-        let v = raw.cast::<i64>();
+        )?
+        .cast::<i64>();
         for (i, p) in pairs.iter().enumerate() {
             *v.add(i) = if key { p.key } else { p.member };
         }
-        let uniq = sift_conn_keys_sort_unique(opt_slice_mut(v, (cnt as u32) as usize), cnt as u32);
-        *n_out = uniq;
-        Ok(v)
+        let uniq = sift_conn_keys_sort_unique(opt_slice_mut(v, cnt), cnt as u32);
+        Ok((v, uniq))
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -245,11 +232,9 @@ unsafe fn sc_key_pairs(
     snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: c_int,
-    err: &mut SiftErrBuf,
-) -> Result<Vec<CSiftScopePair>, SiftStatus> {
+) -> Result<Vec<CSiftScopePair>, SiftError> {
     unsafe {
-        let (st, sc) = pg::raw::scope_specs(idx.cast(), err);
-        st.into_result()?;
+        let sc = pg::run(|err| pg::raw::scope_specs(idx.cast(), err))?;
         let sp = sc as *const SiftScopeSpecsC;
         let ord = sc_ord(sp, kn);
         if ord < 0 {
@@ -258,15 +243,16 @@ unsafe fn sc_key_pairs(
             let kname = sift_pg_base::cstr::cstr_lossy(kn);
             let msg = CString::new(format!("index \"{rname}\" has no scope \"{kname}\""))
                 .unwrap_or_default();
-            return Err(pg::raw::report(
-                21,
-                i64::from(ERRCODE_UNDEFINED_OBJECT),
-                msg.as_ptr().cast_mut().cast(),
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-                err,
-            )
-            .0);
+            pg::run(|err| {
+                pg::raw::report(
+                    21,
+                    i64::from(ERRCODE_UNDEFINED_OBJECT),
+                    msg.as_ptr().cast_mut().cast(),
+                    core::ptr::null_mut(),
+                    core::ptr::null_mut(),
+                    err,
+                )
+            })?;
         }
         let spec = (*sp).s[ord as usize];
         if nkeys == 0 {
@@ -280,29 +266,33 @@ unsafe fn sc_key_pairs(
             sorted.dedup();
         }
         let mut ps = PairScanRs::new(snap, &sorted, has_keys);
-        let (st, rc) = pg::raw::scope_relation_index(0, heap, idx.cast(), spec.cast(), err);
-        st.into_result()?;
+        let rc =
+            pg::run(|err| pg::raw::scope_relation_index(0, heap, idx.cast(), spec.cast(), err))?;
         ps.btree = rc.0 as u32;
         ps.rel = rc.1.cast();
         ps.member = rc.2 as i16;
         ps.skey = rc.3 as i16;
         ps.km = km;
-        let (st, tc) = pg::raw::keymap_transient(ps.rel.cast(), i64::from(ps.member), err);
-        if st != SiftStatus::Ok {
-            sift_cpg_table_close(ps.rel, NO_LOCK);
-            return Err(st);
-        }
+        let tc = match pg::run(|err| {
+            pg::raw::keymap_transient(ps.rel.cast(), i64::from(ps.member), err)
+        }) {
+            Ok(tc) => tc,
+            Err(e) => {
+                sift_cpg_table_close(ps.rel, NO_LOCK);
+                return Err(e);
+            }
+        };
         ps.kma = tc as *mut sift_pg_base::abi::engine::CSiftKeyMap;
-        let st = sc_pairs_of_keys(&mut ps, err);
+        let res = sc_pairs_of_keys(&mut ps);
         sift_cpg_table_close(ps.rel, NO_LOCK);
-        st.into_result()?;
+        res?;
         let joined = *(spec.byte_add(SCOPE_SPEC_JOINED_OFF).cast::<*mut c_void>());
         if !joined.is_null() {
-            let mut run_hop = |hop: i32, scan: &mut PairScanRs| {
-                sc_hop(heap, idx, spec.cast(), hop, scan, km, ps.kma, err).into_result()?;
-                let st = sc_pairs_of_keys(scan, err);
+            let run_hop = |hop: i32, scan: &mut PairScanRs| -> Result<(), SiftError> {
+                sc_hop(heap, idx, spec.cast(), hop, scan, km, ps.kma)?;
+                let res = sc_pairs_of_keys(scan);
                 sift_cpg_table_close(scan.rel, NO_LOCK);
-                st.into_result()
+                res
             };
             let mut g = PairScanRs::new(snap, &sorted, has_keys);
             run_hop(1, &mut g)?;
@@ -342,35 +332,33 @@ pub(crate) unsafe fn scope_columns_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let sc = crate::pg_value!(pg::raw::scope_specs(index.cast(), err));
-        let sp = sc as *const SiftScopeSpecsC;
-        let scope = sc_ord(sp, key_name);
-        let (_, nq) = crate::leaf::helpers::index_attribute(index, 0);
-        let natts = nq.6 as c_int;
-        let rc = crate::pg_value!(pg::raw::private_relation(
-            index.cast(),
-            false,
-            core::ptr::null_mut(),
-            err
-        ));
-        let schema = rc.2;
-        let scope_cols = rc.0 as usize as *const [bool; SIFT_COL_MAX_COLS];
-        let (ncols, cols) = ((*schema).ncols.max(0) as usize, (*schema).cols);
-        let mut k = 0;
-        if scope >= 0 {
-            let row = &*scope_cols.add(scope as usize);
-            for a in 1..=natts {
-                for (i, d) in opt_slice(cols, ncols).iter().enumerate() {
-                    if i32::from(d.attno) == a && (d.flags & SIFT_COLD_DERIVED) == 0 && row[i] {
-                        k += 1;
-                        break;
+        crate::guard::run_ffi(err, || {
+            let sc = pg::run(|eb| pg::raw::scope_specs(index.cast(), eb))?;
+            let sp = sc as *const SiftScopeSpecsC;
+            let scope = sc_ord(sp, key_name);
+            let (_, nq) = crate::leaf::helpers::index_attribute(index, 0);
+            let natts = nq.6 as c_int;
+            let rc = pg::run(|eb| {
+                pg::raw::private_relation(index.cast(), false, core::ptr::null_mut(), eb)
+            })?;
+            let schema = crate::abi::views::F1SchemaView::from_ref(&*rc.2);
+            let scope_cols = rc.0 as usize as *const [bool; SIFT_COL_MAX_COLS];
+            let mut k = 0;
+            if scope >= 0 {
+                let row = &*scope_cols.add(scope as usize);
+                for a in 1..=natts {
+                    for (i, d) in schema.cols().iter().enumerate() {
+                        if i32::from(d.attno) == a && (d.flags & SIFT_COLD_DERIVED) == 0 && row[i] {
+                            k += 1;
+                            break;
+                        }
                     }
                 }
             }
-        }
-        *all = natts;
-        *kept = k;
-        SiftStatus::Ok
+            *all = natts;
+            *kept = k;
+            Ok(())
+        })
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -387,35 +375,25 @@ pub(crate) unsafe fn scope_groups_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let sc = crate::pg_value!(pg::raw::scope_specs(index.cast(), err));
-        let sp = sc as *const SiftScopeSpecsC;
-        let spec = (*sp).s[ord as usize];
-        let ks = if keys.is_null() {
-            &[]
-        } else {
-            crate::guard::opt_slice(keys, nkeys as usize)
-        };
-        let mut g = PairScanRs::new(snap, ks, !keys.is_null());
-        crate::try_status!(sc_hop(
-            heap,
-            index,
-            spec.cast(),
-            1,
-            &mut g,
-            km,
-            ptr::null_mut(),
-            err,
-        ));
-        let st = sc_pairs_of_keys(&mut g, err);
-        sift_cpg_table_close(g.rel, NO_LOCK);
-        sift_pg_base::try_status!(st);
-        match sc_pair_vals_palloc(&g.out, false, &mut *(n), err) {
-            Ok(p) => {
-                *out = p;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
+        crate::guard::run_ffi(err, || {
+            let sc = pg::run(|eb| pg::raw::scope_specs(index.cast(), eb))?;
+            let sp = sc as *const SiftScopeSpecsC;
+            let spec = (*sp).s[ord as usize];
+            let ks = if keys.is_null() {
+                &[]
+            } else {
+                crate::guard::opt_slice(keys, nkeys as usize)
+            };
+            let mut g = PairScanRs::new(snap, ks, !keys.is_null());
+            sc_hop(heap, index, spec.cast(), 1, &mut g, km, ptr::null_mut())?;
+            let res = sc_pairs_of_keys(&mut g);
+            sift_cpg_table_close(g.rel, NO_LOCK);
+            res?;
+            let (p, uniq) = sc_pair_vals_palloc(&g.out, false)?;
+            *n = uniq;
+            *out = p;
+            Ok(())
+        })
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -432,17 +410,13 @@ pub(crate) unsafe fn scope_members_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let pairs = sift_pg_base::try_status!(
-            value,
-            sc_key_pairs(heap, index, key_name, km, snap, keys, nkeys, err)
-        );
-        match sc_pair_vals_palloc(&pairs, false, &mut *(n), err) {
-            Ok(p) => {
-                *out = p;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
+        crate::guard::run_ffi(err, || {
+            let pairs = sc_key_pairs(heap, index, key_name, km, snap, keys, nkeys)?;
+            let (p, uniq) = sc_pair_vals_palloc(&pairs, false)?;
+            *n = uniq;
+            *out = p;
+            Ok(())
+        })
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -459,23 +433,24 @@ pub(crate) unsafe fn scope_key_pairs_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let pairs = sift_pg_base::try_status!(
-            value,
-            sc_key_pairs(heap, index, key_name, km, snap, keys, nkeys, err)
-        );
-        let (cnt, mut raw) = (pairs.len(), ptr::null_mut());
-        if cnt > 0 {
-            crate::try_status!(sift_cpg_palloc(
-                ptr::null_mut(),
-                cnt * size_of::<CSiftScopePair>(),
-                false,
-                &mut raw,
-                err,
-            ));
-            sift_pg_base::guard::copy_opt(pairs.as_ptr(), raw.cast::<CSiftScopePair>(), cnt);
-        }
-        *n = cnt as u32;
-        *out = raw.cast();
-        SiftStatus::Ok
+        crate::guard::run_ffi(err, || {
+            let pairs = sc_key_pairs(heap, index, key_name, km, snap, keys, nkeys)?;
+            let cnt = pairs.len();
+            let raw = if cnt > 0 {
+                let p = crate::common::pg_alloc_aligned(
+                    ptr::null_mut(),
+                    cnt * size_of::<CSiftScopePair>(),
+                    8,
+                    false,
+                )?;
+                sift_pg_base::guard::copy_opt(pairs.as_ptr(), p.cast::<CSiftScopePair>(), cnt);
+                p
+            } else {
+                ptr::null_mut()
+            };
+            *n = cnt as u32;
+            *out = raw.cast();
+            Ok(())
+        })
     }
 }

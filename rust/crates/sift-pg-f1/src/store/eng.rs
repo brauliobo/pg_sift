@@ -624,77 +624,63 @@ pub unsafe extern "C" fn sift_col_unit_net_rows(unit: *const SiftColUnitC) -> c_
     res
 }
 pub unsafe fn sift_col_unit_net_dead(unit: *const SiftColUnitC) -> u32 {
-    let mut nd = 0u32;
     unsafe {
-        pg_global::call(|eb| {
-            let mut a = pg_leaf!(StoreColumn; n0: 11, p0: unit.cast_mut());
-            let st = a.call(eb);
-            if st.is_ok() {
-                nd = a.n2;
-            }
-            st
-        });
+        pg_global::result_out(0u32, |nd| {
+            *nd = pg_leaf!(StoreColumn; n0: 11, p0: unit.cast_mut())
+                .try_run()?
+                .n2;
+            Ok(())
+        })
     }
-    nd
 }
 pub unsafe extern "C" fn sift_f1_tbl_owns(relid: u32) -> bool {
-    let mut owns = false;
     unsafe {
-        pg_global::call(|eb| {
-            let is_tbl = sift_pg_base::try_status!(value, relid_is_sift_table_op(relid, eb));
-            if !is_tbl {
-                return SiftStatus::Ok;
+        pg_global::result_out(false, |owns| {
+            if !relid_is_sift_table_op(relid)? {
+                return Ok(());
             }
-            let mut oa = pg_leaf!(StoreCatalog; n0: 20, n1: relid, i0: STORE_ACCESS_SHARE_LOCK);
-            crate::try_status!(oa.call(eb));
-            let mut ma = pg_leaf!(StoreCatalog; n0: 22, p0: oa.p1);
-            let st = ma.call(eb);
-            let mut ca = pg_leaf!(StoreCatalog; n0: 21, p0: oa.p1, i0: STORE_NO_LOCK);
-            let _ = ca.call(eb);
-            if st.is_ok() {
-                owns = ma.n1 == u32::from(SIFT_FORMAT_MAJOR);
-            }
-            st
-        });
+            let p1 = pg_leaf!(StoreCatalog; n0: 20, n1: relid, i0: STORE_ACCESS_SHARE_LOCK)
+                .try_run()?
+                .p1;
+            let ma = pg_leaf!(StoreCatalog; n0: 22, p0: p1).try_run();
+            let _ = pg_leaf!(StoreCatalog; n0: 21, p0: p1, i0: STORE_NO_LOCK).try_call();
+            *owns = ma?.n1 == u32::from(SIFT_FORMAT_MAJOR);
+            Ok(())
+        })
     }
-    owns
 }
 pub unsafe extern "C" fn sift_f1_rel_open(relid: u32, is_table: bool) -> SiftF1RelC {
-    let mut r = SiftF1RelC {
-        rel: ptr::null_mut(),
-        heap: ptr::null_mut(),
-    };
     unsafe {
-        pg_global::call(|eb| {
-            let mut oa = StoreCatalog::default();
-            oa.n0 = if is_table { 20 } else { 12 };
-            oa.n1 = relid;
-            oa.n2 = relid;
-            oa.i0 = STORE_ACCESS_SHARE_LOCK;
-            crate::try_status!(oa.call(eb));
-            r.rel = oa.p1.cast();
-            if is_table {
-                r.heap = r.rel;
-            } else {
-                let mut ha = pg_leaf!(StoreCatalog; n0: 20, n1: rel_info(r.rel).indrelid, i0: STORE_ACCESS_SHARE_LOCK);
-                crate::try_status!(ha.call(eb));
-                r.heap = ha.p1.cast();
-            }
-            SiftStatus::Ok
-        });
+        pg_global::result_out(
+            SiftF1RelC {
+                rel: ptr::null_mut(),
+                heap: ptr::null_mut(),
+            },
+            |r| {
+                let oa = pg_leaf!(StoreCatalog; n0: if is_table { 20 } else { 12 }, n1: relid, n2: relid, i0: STORE_ACCESS_SHARE_LOCK)
+                    .try_run()?;
+                r.rel = oa.p1.cast();
+                r.heap = if is_table {
+                    r.rel
+                } else {
+                    pg_leaf!(StoreCatalog; n0: 20, n1: rel_info(r.rel).indrelid, i0: STORE_ACCESS_SHARE_LOCK)
+                        .try_run()?
+                        .p1
+                        .cast()
+                };
+                Ok(())
+            },
+        )
     }
-    r
 }
 pub unsafe extern "C" fn sift_f1_rel_close(r: *const SiftF1RelC) {
     unsafe {
         let rr = *r;
-        pg_global::call(|eb| {
+        pg_global::result(|| {
             if rr.heap != rr.rel {
-                let mut ca = pg_leaf!(StoreCatalog; n0: 21, p0: rr.heap, i0: STORE_NO_LOCK);
-                let _ = ca.call(eb);
+                let _ = pg_leaf!(StoreCatalog; n0: 21, p0: rr.heap, i0: STORE_NO_LOCK).try_call();
             }
-            let mut ca = pg_leaf!(StoreCatalog; n0: 21, p0: rr.rel, i0: STORE_NO_LOCK);
-            ca.call(eb)
+            pg_leaf!(StoreCatalog; n0: 21, p0: rr.rel, i0: STORE_NO_LOCK).try_call()
         });
     }
 }

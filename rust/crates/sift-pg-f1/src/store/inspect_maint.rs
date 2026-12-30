@@ -15,8 +15,7 @@ pub(crate) unsafe fn insp_fill_f1_rs(
     row_p: *mut StoreStatusRow,
     r: *const InspectRelation,
     sp_p: *const CApiSpace,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let (row, sp) = (&mut *row_p, &*sp_p);
         let (rel, am) = ((*r).rel, (*r).am);
@@ -32,14 +31,11 @@ pub(crate) unsafe fn insp_fill_f1_rs(
             last_maint = sp.last_maint_at;
         } else {
             let dir = if table {
-                let mut da = pg_leaf!(InspectRuntime; n0: 19);
-                da.p0 = sift_tbl_rel(rel);
+                let mut da = pg_leaf!(InspectRuntime; n0: 19, p0: sift_tbl_rel(rel));
                 da.read();
                 da.p1.cast::<CSiftDirSnapshot>()
             } else {
-                let mut s = ptr::null_mut();
-                crate::try_status!(dir_read_rs(rel, true, ptr::null(), &mut s, err));
-                s
+                try_dir_read(rel, true, ptr::null())?
             };
             let d = &*dir;
             sift_rs_f1_inspect_dir_summary(d.segs_ptr(), d.nsegs, d.meta_u32(20), table, &mut sum);
@@ -66,9 +62,8 @@ pub(crate) unsafe fn insp_fill_f1_rs(
         );
         status_put(row, ST_DATA_BYTES, sp.bytes as u64);
         status_put(row, ST_META_BYTES, meta_b as u64);
-        let mut pa =
-            pg_leaf!(StoreColumn; n0: 2, p0: row_p, i0: ST_UTIL_PCT as i64, i1: used_b, i2: size);
-        crate::try_status!(pa.call(err));
+        pg_leaf!(StoreColumn; n0: 2, p0: row_p, i0: ST_UTIL_PCT as i64, i1: used_b, i2: size)
+            .try_call()?;
         status_put(row, ST_L0_SLABS, sum.l0_open as u64);
         status_put(row, ST_L0_PARTS, sum.l0_sealed as u64);
         status_put(row, ST_L1_PARTS, sum.l1_parts as u64);
@@ -76,8 +71,8 @@ pub(crate) unsafe fn insp_fill_f1_rs(
             status_put(row, STATUS_GRANULES_COLUMN, granules as u64);
         }
         if sum.l0_sealed > 0 {
-            let mut ta = pg_leaf!(StoreColumn; n0: 0, p0: c"slab_flush".as_ptr().cast_mut());
-            crate::try_status!(ta.call(err));
+            let ta =
+                pg_leaf!(StoreColumn; n0: 0, p0: c"slab_flush".as_ptr().cast_mut()).try_run()?;
             status_put(row, ST_MAINT_DUE, ta.u0);
         }
         status_put(
@@ -88,149 +83,104 @@ pub(crate) unsafe fn insp_fill_f1_rs(
         if !table && last_maint != 0 {
             status_put(row, ST_LAST_MAINT_AT, last_maint as u64);
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(crate) unsafe fn insp_maint_dir_rs(
     r: *const InspectRelation,
     res_p: *mut StoreMaintenanceResult,
     _force: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let (rel, am) = ((*r).rel, (*r).am);
         let ops = sift_mops_of(rel);
-        let mut oa = pg_leaf!(StoreColumn; n0: 3, p0: ops.cast_mut(), n2: rel_info(rel).oid);
-        crate::try_status!(oa.call(err));
-        let index = oa.p2;
-        let start = GetCurrentTimestamp();
-        let mut job = SIFT_JOB_PROMOTE;
-        let res = &mut *res_p;
-        let mut nb_before = 0u32;
-        let st = rel_nblocks(index.cast(), &mut nb_before, err);
-        if !st.is_ok() {
-            let mut ca = pg_leaf!(StoreCatalog; n0: 13, p0: index, i0: PG_ROW_EXCLUSIVE_LOCK);
-            let _ = ca.call(err);
-            return st;
-        }
-        res.blocks_before = i64::from(nb_before);
-        let close_idx = |eb: *mut SiftErrBuf| {
-            let mut ca = pg_leaf!(StoreCatalog; n0: 13, p0: index, i0: PG_ROW_EXCLUSIVE_LOCK);
-            let _ = ca.call(eb);
-        };
-        let mut la = pg_leaf!(StoreColumn; n0: 4, p1: index, b0: false);
-        let st = la.call(err);
-        if !st.is_ok() {
-            close_idx(err);
-            return st;
-        }
-        if !la.b0 {
-            res.busy = true;
-        } else {
-            let mut before = CSiftIndexStats::default();
-            let mut after = CSiftIndexStats::default();
-            let mut sa = pg_leaf!(StoreCatalog; n0: 6, p0: index, p2: ptr::from_mut(&mut before), b1: am == SIFT_API_BM25);
-            let fail_unlock = |err: *mut SiftErrBuf, st: SiftStatus| {
-                sift_maint_unlock(index.cast());
-                close_idx(err);
-                st
-            };
-            let st = sa.call(err);
-            if !st.is_ok() {
-                return fail_unlock(err, st);
-            }
-            let mut rda = pg_leaf!(StoreColumn; n0: 5, p0: ops.cast_mut(), p1: index);
-            let st = rda.call(err);
-            if !st.is_ok() {
-                return fail_unlock(err, st);
-            }
-            if rda.b0 {
-                sift_maint_unlock(index.cast());
-                let rewritten = sift_mops_rewrite_ex(ops.cast(), index.cast(), &mut res.promoted);
-                res.merged = rewritten.max(0);
-                job = STORE_JOB_REWRITE as i32;
+        let index = pg_leaf!(StoreColumn; n0: 3, p0: ops.cast_mut(), n2: rel_info(rel).oid)
+            .try_run()?
+            .p2;
+        let run = (|| -> Result<(), SiftError> {
+            let start = GetCurrentTimestamp();
+            let mut job = SIFT_JOB_PROMOTE;
+            let res = &mut *res_p;
+            res.blocks_before = i64::from(try_rel_nblocks(index.cast())?);
+            let locked = pg_leaf!(StoreColumn; n0: 4, p1: index, b0: false)
+                .try_run()?
+                .b0;
+            if !locked {
+                res.busy = true;
             } else {
-                res.promoted = promote_locked(ops.cast(), index.cast(), true, true);
-                loop {
-                    let mut ma = pg_leaf!(StoreColumn; n0: 6, p0: ops.cast_mut(), p1: index);
-                    let st = ma.call(err);
-                    if !st.is_ok() {
+                let mut before = CSiftIndexStats::default();
+                let mut after = CSiftIndexStats::default();
+                let mut unlocked = false;
+                let step = (|| -> Result<(), SiftError> {
+                    pg_leaf!(StoreCatalog; n0: 6, p0: index, p2: ptr::from_mut(&mut before), b1: am == SIFT_API_BM25)
+                        .try_call()?;
+                    let rewrite = pg_leaf!(StoreColumn; n0: 5, p0: ops.cast_mut(), p1: index)
+                        .try_run()?
+                        .b0;
+                    if rewrite {
                         sift_maint_unlock(index.cast());
-                        close_idx(err);
-                        return st;
-                    }
-                    if !ma.b0 {
-                        break;
-                    }
-                    res.merged += 1;
-                    let st = check_interrupts(err);
-                    if !st.is_ok() {
+                        unlocked = true;
+                        let rewritten =
+                            sift_mops_rewrite_ex(ops.cast(), index.cast(), &mut res.promoted);
+                        res.merged = rewritten.max(0);
+                        job = STORE_JOB_REWRITE as i32;
+                    } else {
+                        res.promoted = promote_locked(ops.cast(), index.cast(), true, true);
+                        while pg_leaf!(StoreColumn; n0: 6, p0: ops.cast_mut(), p1: index)
+                            .try_run()?
+                            .b0
+                        {
+                            res.merged += 1;
+                            try_check_interrupts()?;
+                        }
                         sift_maint_unlock(index.cast());
-                        close_idx(err);
-                        return st;
+                        unlocked = true;
+                        if res.merged > 0 {
+                            job = STORE_JOB_MERGE as i32;
+                        }
                     }
+                    Ok(())
+                })();
+                if let Err(e) = step {
+                    if !unlocked {
+                        sift_maint_unlock(index.cast());
+                    }
+                    return Err(e);
                 }
+                pg_leaf!(StoreColumn; n0: 4, p1: index, b0: true).try_call()?;
+                let rca = pg_leaf!(StoreColumn; n0: 7, p0: ops.cast_mut(), p1: index).try_call();
                 sift_maint_unlock(index.cast());
-                if res.merged > 0 {
-                    job = STORE_JOB_MERGE as i32;
-                }
+                rca?;
+                pg_leaf!(StoreCatalog; n0: 6, p0: index, p2: ptr::from_mut(&mut after), b1: am == SIFT_API_BM25)
+                    .try_call()?;
+                res.dead_rows = (before.dead_rows - after.dead_rows).max(0);
+                pg_leaf!(StoreColumn; n0: 8, p1: index, n2: job as u32, i0: start).try_call()?;
             }
-            let mut la2 = pg_leaf!(StoreColumn; n0: 4, p1: index, b0: true);
-            let st = la2.call(err);
-            if !st.is_ok() {
-                close_idx(err);
-                return st;
-            }
-            let mut rca = pg_leaf!(StoreColumn; n0: 7, p0: ops.cast_mut(), p1: index);
-            let st = rca.call(err);
-            sift_maint_unlock(index.cast());
-            if !st.is_ok() {
-                close_idx(err);
-                return st;
-            }
-            let mut sa2 = pg_leaf!(StoreCatalog; n0: 6, p0: index, p2: ptr::from_mut(&mut after), b1: am == SIFT_API_BM25);
-            let st = sa2.call(err);
-            if !st.is_ok() {
-                close_idx(err);
-                return st;
-            }
-            res.dead_rows = (before.dead_rows - after.dead_rows).max(0);
-            let mut wa = pg_leaf!(StoreColumn; n0: 8, p1: index, n2: job as u32, i0: start);
-            let st = wa.call(err);
-            if !st.is_ok() {
-                close_idx(err);
-                return st;
-            }
-        }
-        let mut nb_after = 0u32;
-        let st = rel_nblocks(index.cast(), &mut nb_after, err);
-        if st.is_ok() {
-            res.blocks_after = i64::from(nb_after);
-        }
-        close_idx(err);
-        st
+            res.blocks_after = i64::from(try_rel_nblocks(index.cast())?);
+            Ok(())
+        })();
+        crate::store::host::close_idx_op(index.cast(), PG_ROW_EXCLUSIVE_LOCK);
+        run
     }
 }
 pub(crate) unsafe fn insp_maint_tbl_rs(
     r: *const InspectRelation,
     res_p: *mut StoreMaintenanceResult,
     _force: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let rel = (*r).rel;
         let relid = rel_info(rel).oid;
-        let mut aa = pg_leaf!(StoreColumn; p1: rel, n3: 0, n2: 0, n1: 0, n0: 9);
-        crate::try_status!(aa.call(err));
-        let mut la =
-            pg_leaf!(StoreLock; i0: PG_SHARE_UPDATE_EXCLUSIVE_LOCK, n3: 0, n2: 0, n1: relid, n0: 3);
-        crate::try_status!(la.call(err));
+        pg_leaf!(StoreColumn; p1: rel, n3: 0, n2: 0, n1: 0, n0: 9).try_call()?;
+        let la =
+            pg_leaf!(StoreLock; i0: PG_SHARE_UPDATE_EXCLUSIVE_LOCK, n3: 0, n2: 0, n1: relid, n0: 3)
+                .try_run()?;
         let mut t = CSiftTblMaintain::default();
         if la.b1 {
-            let mut ma = pg_leaf!(StoreCatalog; n0: 11, p0: rel, p1: ptr::from_mut(&mut t), b0: false, b1: true);
-            let st = ma.call(err);
+            let call = pg_leaf!(StoreCatalog; n0: 11, p0: rel, p1: ptr::from_mut(&mut t), b0: false, b1: true)
+                .try_call();
             UnlockRelationOid(relid, PG_SHARE_UPDATE_EXCLUSIVE_LOCK as i32);
-            sift_pg_base::try_status!(st);
+            call?;
         } else {
             t.busy = true;
         }
@@ -241,26 +191,24 @@ pub(crate) unsafe fn insp_maint_tbl_rs(
         res.merged = t.merged;
         res.blocks_before = i64::from(t.blocks_before);
         res.blocks_after = i64::from(t.blocks_after);
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(crate) unsafe fn insp_prog_rs(
     idx: *mut sift_abi::HostRel,
     promote: bool,
-    out: &mut i64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut s = ptr::null_mut();
-    crate::try_status!(dir_read_rs(idx, true, ptr::null(), &mut s, err));
-    unsafe {
-        *out = sift_rs_f1_inspect_progress_total(
+) -> Result<i64, SiftError> {
+    let s = try_dir_read(idx, true, ptr::null())?;
+    let total = unsafe {
+        let v = sift_rs_f1_inspect_progress_total(
             opt_slice((*s).segs_ptr(), (*s).nsegs.max(0) as usize),
             (*s).nsegs,
             promote,
         );
         sift_dir_free(s);
-    }
-    SiftStatus::Ok
+        v
+    };
+    Ok(total)
 }
 pub(crate) unsafe extern "C" fn stamp_q_cb(
     m: *mut sift_abi::handles::SiftMetaPageData,
@@ -274,33 +222,25 @@ pub(crate) unsafe extern "C" fn stamp_q_cb(
         ptr::write_unaligned(p, ptr::read_unaligned(p) | SIFT_META_QUARANTINED);
     }
 }
-pub(crate) fn insp_q_mark_rs(
-    rel: *mut sift_abi::HostRel,
-    already: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) fn insp_q_mark_rs(rel: *mut sift_abi::HostRel, already: bool) -> Result<(), SiftError> {
     if already {
-        return SiftStatus::Ok;
+        return Ok(());
     }
     let chg = CSiftDirChange {
         fn_cb: Some(stamp_q_cb),
         extra: INVALID_BUFFER,
         ..CSiftDirChange::default()
     };
-    dir_update_rs(rel, &chg, err)
+    try_dir_update(rel, &chg)
 }
-pub(crate) unsafe fn insp_long_words_rs(
-    rel: *mut sift_abi::HostRel,
-    out: &mut i64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut s = ptr::null_mut();
-    crate::try_status!(dir_read_rs(rel, true, ptr::null(), &mut s, err));
-    unsafe {
-        *out = i64::from(((*s).meta_u32(20) & SIFT_META_LONG_WORDS) != 0);
+pub(crate) unsafe fn insp_long_words_rs(rel: *mut sift_abi::HostRel) -> Result<i64, SiftError> {
+    let s = try_dir_read(rel, true, ptr::null())?;
+    let v = unsafe {
+        let v = i64::from(((*s).meta_u32(20) & SIFT_META_LONG_WORDS) != 0);
         sift_dir_free(s);
-    }
-    SiftStatus::Ok
+        v
+    };
+    Ok(v)
 }
 pub fn sift_cut_say_truncated(
     rel: *mut sift_abi::HostRel,

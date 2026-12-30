@@ -98,9 +98,7 @@ pub(crate) fn cut_skipped(
     CUT_WHY.with(|c| c.set(res));
 }
 pub(crate) fn rel_nblocks(rel: *mut HostRel) -> Result<u32, SiftError> {
-    host_out(0u32, |output, err| unsafe {
-        crate::store::shims::sift_f1c_rel_nblocks_try(rel, output, err)
-    })
+    crate::store::shims::sift_f1c_rel_nblocks_try(rel)
 }
 pub(crate) fn free_stats(rel: *mut HostRel) -> Result<CFreeStats, SiftError> {
     host_out(CFreeStats::default(), |output, err| unsafe {
@@ -108,25 +106,15 @@ pub(crate) fn free_stats(rel: *mut HostRel) -> Result<CFreeStats, SiftError> {
     })
 }
 pub(crate) fn note_shrink(rel: *mut HostRel, why: u16, shrunk: bool) -> Result<(), SiftError> {
-    host_result!(sift_f1s_note_shrink_try(rel, why, shrunk))?;
-    Ok(())
+    sift_f1s_note_shrink_try(rel, why, shrunk)
 }
 pub(crate) fn lock_for_cut(
     rel: *mut HostRel,
     what: *const c_char,
     elevel: i32,
 ) -> Result<i32, SiftError> {
-    let (mut mode, mut waited) = (0i32, 0i32);
-    let standby = host_out(false, |output, err| unsafe {
-        sift_f1s_lock_for_cut_try(
-            rel,
-            CUT_NOWAIT.with(Cell::get),
-            &mut mode,
-            &mut waited,
-            output,
-            err,
-        )
-    })?;
+    let (mode, waited, standby) =
+        unsafe { sift_f1s_lock_for_cut_try(rel, CUT_NOWAIT.with(Cell::get))? };
     if standby {
         let fs = free_stats(rel)?;
         cut_skipped(rel, what, elevel, SKIP_STANDBY, fs.blocks, 0, 0);
@@ -153,17 +141,8 @@ pub(crate) fn online_cut(index: *mut HostRel, elevel: i32) -> Result<u32, SiftEr
             sift_f1s_store_tail_blocks_try(index, &mut tail)?;
             let nb = rel_nblocks(index)?;
             if tail > 0 && (tail >= TRUNCATE_MIN_BLOCKS || tail >= nb / TRUNCATE_FRACTION) {
-                let mut got = false;
-                let waited = host_out(0i32, |output, err| {
-                    sift_f1s_cut_lock_try(
-                        index,
-                        EXCLUSIVE_LOCK,
-                        CUT_NOWAIT.with(Cell::get),
-                        &mut got,
-                        output,
-                        err,
-                    )
-                })?;
+                let (got, waited) =
+                    sift_f1s_cut_lock_try(index, EXCLUSIVE_LOCK, CUT_NOWAIT.with(Cell::get))?;
                 if got {
                     let mut freed = 0u32;
                     let result = sift_f1s_store_truncate_try(index, &mut freed);

@@ -58,28 +58,23 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode_codes(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::try_status!(sift_pg_base::guard::run_ffi(err, || {
-            sift_rs_cchunk_decode_u32(c, dst)
-        }));
-        {
-            let _f = || {
-                if c.is_null() || dst.is_null() {
-                    return Ok(());
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_cchunk_decode_u32(c, dst)?;
+            if c.is_null() || dst.is_null() {
+                return Ok(());
+            }
+            let n = (*c).n as usize;
+            let out = crate::guard::opt_slice(dst, n);
+            let limit = ndict.saturating_add(1);
+            for &code in out {
+                if code >= limit {
+                    return Err(corrupt_data(format!(
+                        "invalid column chunk: a code is past the table it indexes ({limit} entries)"
+                    )));
                 }
-                let n = (*c).n as usize;
-                let out = crate::guard::opt_slice(dst, n);
-                let limit = ndict.saturating_add(1);
-                for &code in out {
-                    if code >= limit {
-                        return Err(corrupt_data(format!(
-                            "invalid column chunk: a code is past the table it indexes ({limit} entries)"
-                        )));
-                    }
-                }
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+            }
+            Ok(())
+        })
     }
 }
 pub unsafe fn sift_rs_cchunk_decode_f8(

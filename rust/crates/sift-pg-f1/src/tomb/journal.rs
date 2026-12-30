@@ -3,12 +3,10 @@ use crate::common::pg_free;
 use crate::common::{host_out, invariant_err};
 use crate::consts::SIFT_LANES;
 use crate::guard::{opt_slice, run_ffi};
-use crate::lane::lane::CSiftWbufHeaderData;
 use crate::store::shims::{
-    sift_f1lt_check_interrupts_try, sift_f1lt_copy_data_page_try, sift_f1lt_jdir_read_page_try,
-    sift_f1lt_journal_test_note, sift_f1lt_lane_blocks_try, sift_f1lt_lane_bulkdelete_page_try,
-    sift_f1lt_lane_iter_copy_try, sift_f1lt_read_tomb_page_try, sift_f1lt_read_wbuf_hdr_try,
-    sift_f1lt_rel_nblocks_try, sift_f1lt_visit_journal_phase,
+    sift_f1lt_check_interrupts_try, sift_f1lt_jdir_read_page_try, sift_f1lt_journal_test_note,
+    sift_f1lt_lane_blocks_try, sift_f1lt_read_tomb_page_try, sift_f1lt_rel_nblocks_try,
+    sift_f1lt_visit_journal_phase,
 };
 use crate::store::types::CSiftSegEntry;
 use crate::tomb::runtime::{CSiftTombLog, CSiftTombPageRead, tomb_corrupt};
@@ -162,18 +160,14 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin(
                         ));
                     }
                 }
-                let snap = host_out(CPjdirPageSnapshot::default(), |output, err| {
-                    sift_f1lt_jdir_read_page_try(
-                        rel,
-                        t.generation,
-                        blk,
-                        pg.dir_pos,
-                        tmp_ents.as_mut_ptr(),
-                        tmp_ents.len() as u16,
-                        output,
-                        err,
-                    )
-                })?;
+                let snap = sift_f1lt_jdir_read_page_try(
+                    rel,
+                    t.generation,
+                    blk,
+                    pg.dir_pos,
+                    tmp_ents.as_mut_ptr(),
+                    tmp_ents.len() as u16,
+                )?;
                 let count = snap.nrecs.saturating_sub(pg.dir_pos) as usize;
                 for item in tmp_ents.iter().take(count) {
                     jpages_store(pg, t.generation, *item);
@@ -252,18 +246,14 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
                 let mut sum = slot.sum;
                 if !have && w.dir_blk != INVALID_BLOCK_NUMBER {
                     let mut single = CPairJournalPageSummaryV1::default();
-                    let snap = host_out(CPjdirPageSnapshot::default(), |output, err| {
-                        sift_f1lt_jdir_read_page_try(
-                            w.rel,
-                            w.generation,
-                            w.dir_blk,
-                            w.dir_pos,
-                            &mut single,
-                            1,
-                            output,
-                            err,
-                        )
-                    })?;
+                    let snap = sift_f1lt_jdir_read_page_try(
+                        w.rel,
+                        w.generation,
+                        w.dir_blk,
+                        w.dir_pos,
+                        &mut single,
+                        1,
+                    )?;
                     if w.dir_pos >= snap.nrecs {
                         w.dir_blk = snap.next;
                         w.dir_pos = 0;
@@ -290,18 +280,15 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
                     sift_f1lt_journal_test_note(0, 0, 1);
                     continue;
                 }
-                sift_pg_base::guard::call_host(|__err| {
-                    sift_f1lt_read_tomb_page_try(
-                        w.rel,
-                        w.generation,
-                        w.block,
-                        0,
-                        false,
-                        w.remaining,
-                        &mut w.read,
-                        __err,
-                    )
-                })?;
+                sift_f1lt_read_tomb_page_try(
+                    w.rel,
+                    w.generation,
+                    w.block,
+                    0,
+                    false,
+                    w.remaining,
+                    &mut w.read,
+                )?;
                 let read_n = (w.read.nent as usize).min(SIFT_TOMB_CAP);
                 let rs_sum = build_journal_summary(
                     w.block,
@@ -333,9 +320,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_iter_init(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let iter = it.as_mut().ok_or_else(|| invariant_err("null lane iter"))?;
-        let hdr = host_out(CSiftWbufHeaderData::default(), |output, err| {
-            sift_f1lt_read_wbuf_hdr_try(index, entry, &mut *output, err)
-        })?;
+        let hdr = crate::lane::ops::lane_read_header_rs(index, &*entry)?;
         *iter = CSiftLaneIter {
             index,
             entry,
@@ -373,20 +358,18 @@ pub(crate) unsafe fn sift_rs_f1_lane_iter_next(
             }
             return Ok(());
         }
-        let nextblk = host_out(INVALID_BLOCK_NUMBER, |output, eb| {
-            sift_f1lt_lane_iter_copy_try(
-                iter.index,
-                iter.entry,
-                blk,
-                hdrsize,
-                dst,
-                iter.skip,
-                iter.skip_arg,
-                &mut iter.skipped,
-                output,
-                eb,
-            )
-        })?;
+        let mut nextblk = INVALID_BLOCK_NUMBER;
+        crate::lane::ops::f1lt_lane_iter_copy_rs(
+            iter.index,
+            iter.entry,
+            blk,
+            hdrsize,
+            dst,
+            iter.skip,
+            iter.skip_arg,
+            &mut iter.skipped,
+            &mut nextblk,
+        )?;
         iter.blk = blk;
         iter.nextblk = nextblk;
         if let Some(o) = out.as_mut() {
@@ -433,34 +416,22 @@ pub(crate) unsafe fn sift_rs_f1_lane_bulkdelete(
             let blks = opt_slice(blks_ptr, nb.max(0) as usize).to_vec();
             pg_free(blks_ptr);
             for blk in blks {
-                sift_pg_base::host_result!(sift_f1lt_copy_data_page_try(
+                crate::lane::ops::lane_copy_page_rs(index, seg.generation, blk, scratch, hdrsize)?;
+                let (live_page, rem_page) = crate::lane::ops::f1lt_lane_bulkdelete_page_rs(
                     index,
                     blk,
-                    seg.generation,
-                    hdrsize,
-                    scratch
-                ))?;
-                let (mut live_page, mut rem_page) = (0i64, 0i64);
-                sift_pg_base::guard::call_host(|__err| {
-                    sift_f1lt_lane_bulkdelete_page_try(
-                        index,
-                        blk,
-                        scratch,
-                        collect,
-                        flag,
-                        arg,
-                        cb,
-                        cbstate,
-                        offs.as_mut_ptr(),
-                        tids.as_mut_ptr(),
-                        &mut live_page,
-                        &mut rem_page,
-                        __err,
-                    )
-                })?;
+                    scratch,
+                    collect,
+                    flag,
+                    arg,
+                    cb,
+                    cbstate,
+                    offs.as_mut_ptr(),
+                    tids.as_mut_ptr(),
+                )?;
                 total_live += live_page;
                 total_removed += rem_page;
-                host_result!(sift_f1lt_check_interrupts_try())?;
+                crate::store::host::try_check_interrupts()?;
             }
             if let Some(o) = live_out.as_mut() {
                 *o = total_live;

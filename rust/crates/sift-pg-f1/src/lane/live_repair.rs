@@ -1,5 +1,4 @@
 use crate::common::corrupt_index_err;
-use crate::common::host_out;
 use crate::consts::{
     SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SIFT_PAGE_SPECIAL_SIZE,
 };
@@ -229,9 +228,7 @@ fn run_live_walk<'a>(
     for i in 0..l.npages {
         let blk = l.first + i;
         let nbytes = page_bytes(l, i);
-        unsafe {
-            sift_pg_base::host_result!(sift_f1c_read_page_raw_try(l.index, blk, page.as_mut_ptr()))
-        }?;
+        unsafe { sift_f1c_read_page_raw_try(l.index, blk, page.as_mut_ptr()) }?;
         let h_ok = header_ok(l, i, &page);
         let s_ok = special_ok(&page, l.seg_gen);
         if !h_ok && !s_ok {
@@ -300,18 +297,14 @@ pub unsafe fn sift_rs_f1_live_repair(
             } else {
                 (core::ptr::null(), 0)
             };
-            let written = host_out(false, |output, err| {
-                sift_f1c_live_rewrite_page_try(
-                    lv.index,
-                    lv.first + i,
-                    lv.seg_gen,
-                    nbytes,
-                    h_ptr,
-                    h_len,
-                    output,
-                    err,
-                )
-            })?;
+            let written = sift_f1c_live_rewrite_page_try(
+                lv.index,
+                lv.first + i,
+                lv.seg_gen,
+                nbytes,
+                h_ptr,
+                h_len,
+            )?;
             if written {
                 w.audit.pages_written += 1;
             }

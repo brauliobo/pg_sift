@@ -697,6 +697,6 @@ pub(crate) unsafe fn sift_rs_f1_granules(
             o.reread += (*sp).rows_reread;
             ((*sp).rd, (*sp).src)
         };
-        crate::leaf::pg::reader_pruned(rd.cast_mut().cast(), src.cast(), out.cast())
+        crate::leaf::pg::reader_pruned(rd.cast(), src.cast(), out.cast())
     }
 }

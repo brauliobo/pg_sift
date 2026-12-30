@@ -1,15 +1,14 @@
 use crate::c::sift_host_free;
-use crate::common::host_out;
 use crate::guard::{opt_slice, run_ffi};
-use crate::lane::lane::{sift_rs_f1_blocks_to_extents, sift_rs_f1_lane_blocks};
+use crate::lane::lane::sift_rs_f1_blocks_to_extents;
 use crate::store::shims::{
     sift_f1lt_visit_journal_summary, sift_f1tw_lock_try, sift_f1tw_prepare_dv2_try,
     sift_f1tw_rewrite_alloc_hdr_try, sift_f1tw_rewrite_drain_and_publish_try,
     sift_f1tw_rewrite_finish_hdr_try, sift_f1tw_rewrite_flush_page_try, sift_f1tw_rewrite_keep_try,
     sift_f1tw_tomb_corrupt_try, sift_f1tw_unlock,
 };
-use crate::store::store::{sift_rs_f1_dir_reload, sift_rs_f1_store_new_gen};
-use crate::store::types::{CSiftExtent, CSiftSegEntry};
+use crate::store::store::sift_rs_f1_dir_reload;
+use crate::store::types::CSiftExtent;
 use crate::tomb::abi::{CSiftTombLog, CSiftTombWalk};
 use crate::tomb::iter::{
     sift_rs_f1_tomb_walk_begin, sift_rs_f1_tomb_walk_next_rec, sift_tomb_walk_end,
@@ -128,10 +127,7 @@ fn rewrite_dv_inner(
         let old_ptr = unsafe { sift_tomb_find_seg((*dir_slot).cast()) };
         if old_ptr.is_null() {
             sift_f1tw_unlock(rel, false);
-            sift_pg_base::host_result!(sift_f1tw_tomb_corrupt_try(
-                rel,
-                c"There is no tombstone segment.".as_ptr()
-            ))?;
+            sift_f1tw_tomb_corrupt_try(rel, c"There is no tombstone segment.".as_ptr())?;
             unreachable!();
         }
         let old = unsafe { *old_ptr };
@@ -139,13 +135,9 @@ fn rewrite_dv_inner(
         unsafe { tomb_reset(t, ptr::null()) };
         unsafe { sift_rs_f1_tomb_sync(rel, t, (*dir_slot).cast(), true) }?;
         unsafe { sift_rs_f1_tomb_flatten(t) }?;
-        let generation = host_out(0u64, |output, err| unsafe {
-            sift_rs_f1_store_new_gen(rel, output, err)
-        })?;
+        let generation = crate::store::store::try_store_new_gen(rel)?;
         let has_lineage = unsafe { (*t).keys.lineage != 0 };
-        let dv2 = host_out(false, |output, err| unsafe {
-            sift_f1tw_prepare_dv2_try(rel, has_lineage, output, err)
-        })?;
+        let dv2 = unsafe { sift_f1tw_prepare_dv2_try(rel, has_lineage)? };
         let mut st = CRewriteState {
             hb: INVALID_BUFFER,
             prev: INVALID_BUFFER,
@@ -156,7 +148,7 @@ fn rewrite_dv_inner(
             np: 0,
             dnp: 0,
         };
-        unsafe { host_result!(sift_f1tw_rewrite_alloc_hdr_try(rel, generation, &mut st)) }?;
+        unsafe { sift_f1tw_rewrite_alloc_hdr_try(rel, generation, &mut st)? };
         let mut wk = <CSiftTombWalk as FromZeros>::new_zeroed();
         unsafe { sift_rs_f1_tomb_walk_begin(&mut wk, t) }?;
         struct WalkEnd(*mut CSiftTombWalk);
@@ -178,11 +170,7 @@ fn rewrite_dv_inner(
             page_ents.clear();
             while !ent.is_null() {
                 if !dec {
-                    unsafe {
-                        sift_pg_base::host_result!(sift_f1tw_rewrite_keep_try(
-                            keep, keep_dv, ent, nrec, arg, &mut kpg
-                        ))
-                    }?;
+                    kpg = unsafe { sift_f1tw_rewrite_keep_try(keep, keep_dv, ent, nrec, arg)? };
                 }
                 if kpg && page_ents.len() + nrec as usize > SIFT_TOMB_CAP {
                     dec = true;
@@ -200,28 +188,21 @@ fn rewrite_dv_inner(
                 }?;
             }
             unsafe {
-                sift_pg_base::guard::call_host(|__err| {
-                    sift_f1tw_rewrite_flush_page_try(
-                        rel,
-                        generation,
-                        has_lineage,
-                        dv2,
-                        page_ents.as_ptr(),
-                        page_ents.len() as u32,
-                        &mut st,
-                        __err,
-                    )
-                })
-            }?;
+                sift_f1tw_rewrite_flush_page_try(
+                    rel,
+                    generation,
+                    has_lineage,
+                    dv2,
+                    page_ents.as_ptr(),
+                    page_ents.len() as u32,
+                    &mut st,
+                )?;
+            }
         }
         drop(_we);
-        let fresh = host_out(CSiftSegEntry::default(), |output, err| unsafe {
-            sift_f1tw_rewrite_finish_hdr_try(rel, t, &old, generation, kept, &mut st, output, err)
-        })?;
-        let mut nb2: c_int = 0;
-        let bl: *mut u32 = host_out(ptr::null_mut(), |output, err| unsafe {
-            sift_rs_f1_lane_blocks(rel, &old, &mut nb2, output, err)
-        })?;
+        let fresh =
+            unsafe { sift_f1tw_rewrite_finish_hdr_try(rel, t, &old, generation, kept, &mut st)? };
+        let (mut nb2, bl) = unsafe { crate::lane::lane::try_lane_blocks(rel, &old)? };
         let last_seen = unsafe { (*t).last };
         if last_seen == INVALID_BLOCK_NUMBER {
             nb2 = 0;
@@ -251,10 +232,7 @@ fn rewrite_dv_inner(
         let old2_ptr = unsafe { sift_tomb_find_seg((*dir_slot).cast()) };
         if old2_ptr.is_null() {
             sift_f1tw_unlock(rel, true);
-            sift_pg_base::host_result!(sift_f1tw_tomb_corrupt_try(
-                rel,
-                c"There is no tombstone segment.".as_ptr()
-            ))?;
+            sift_f1tw_tomb_corrupt_try(rel, c"There is no tombstone segment.".as_ptr())?;
             unreachable!();
         }
         let old2 = unsafe { *old2_ptr };
@@ -262,11 +240,9 @@ fn rewrite_dv_inner(
             sift_f1tw_unlock(rel, true);
             continue;
         }
-        let total_kept = host_out(kept, |output, eb| unsafe {
-            sift_f1tw_rewrite_drain_and_publish_try(
-                rel, t, &old2, &fresh, built, nbuilt, kept, output, eb,
-            )
-        })?;
+        let total_kept = unsafe {
+            sift_f1tw_rewrite_drain_and_publish_try(rel, t, &old2, &fresh, built, nbuilt, kept)?
+        };
         return Ok(total_kept);
     }
 }

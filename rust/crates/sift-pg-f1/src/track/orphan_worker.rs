@@ -10,7 +10,7 @@ use crate::leaf::pg;
 use crate::track::{INVALID_OID, TrackTriggerC, oid_is_valid, xid_is_normal};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftStatus};
+use sift_abi::{HostF1Log, HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 #[allow(clippy::too_many_arguments)]
@@ -232,43 +232,45 @@ pub unsafe extern "C" fn sift_col_f1_track_reconcile(index: *mut HostRel) {
 pub use crate::track::track::sift_rs_col_track_own as sift_col_track_own;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_tracking(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    let mut out = 0usize;
     unsafe {
-        pg_global::call(|eb| {
+        pg_global::result_out(0usize, |out| {
             let relid = sift_cpg_arg_oid(fcinfo, 0);
-            let oc;
-            crate::try_status!({
-                let (status, value) =
-                    pg::raw::inspect_expect(u64::from(relid), core::ptr::null_mut(), eb);
-                oc = value;
-                status
-            });
+            let oc =
+                pg::run(|eb| pg::raw::inspect_expect(u64::from(relid), core::ptr::null_mut(), eb))?;
             let index = oc as usize as *mut u8;
             #[cfg(feature = "testing")]
-            crate::try_status!(pg::raw::open_gate(eb).0);
-            let heapoid = sift_cpg_rel_indrelid(index.cast());
-            let mut heap = ptr::null_mut();
-            let st = sift_cpg_table_open(heapoid, ACCESS_SHARE_LOCK, &mut heap, eb);
-            if st != SiftStatus::Ok {
+            if let Err(e) = pg::run(|eb| pg::raw::open_gate(eb)) {
                 sift_cpg_index_close(index.cast(), 0);
-                return st;
+                return Err(e);
             }
+            let heapoid = sift_cpg_rel_indrelid(index.cast());
+            let heap = match crate::common::host_out(ptr::null_mut(), |h, eb| {
+                sift_cpg_table_open(heapoid, ACCESS_SHARE_LOCK, h, eb)
+            }) {
+                Ok(h) => h,
+                Err(e) => {
+                    sift_cpg_index_close(index.cast(), 0);
+                    return Err(e);
+                }
+            };
             let mut vals = [false; 4];
-            let st = crate::guard::run_ffi(eb, || {
-                crate::track::track::sift_rs_col_f1_tracking(index.cast(), heap, vals.as_mut_ptr())
-            });
+            let res =
+                crate::track::track::sift_rs_col_f1_tracking(index.cast(), heap, vals.as_mut_ptr());
             sift_cpg_table_close(heap, 0);
             sift_cpg_index_close(index.cast(), 0);
-            sift_pg_base::try_status!(st);
+            res?;
+            let [v0, v1, v2, v3] = vals;
             let d = [
-                usize::from(vals[0]),
-                usize::from(vals[1]),
-                usize::from(vals[2]),
-                usize::from(vals[3]),
+                usize::from(v0),
+                usize::from(v1),
+                usize::from(v2),
+                usize::from(v3),
             ];
             let nl = [false; 4];
-            sift_cpg_result_row(fcinfo, d.as_ptr(), nl.as_ptr(), &mut out, eb)
-        });
+            *out = crate::common::host_out(0usize, |o, eb| {
+                sift_cpg_result_row(fcinfo, d.as_ptr(), nl.as_ptr(), o, eb)
+            })?;
+            Ok(())
+        })
     }
-    out
 }

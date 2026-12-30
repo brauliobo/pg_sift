@@ -1,12 +1,6 @@
-use crate::common::host_out;
 use crate::common::{corrupt_index_err, pg_alloc_u8 as pg_alloc, pg_free};
 use crate::consts::{SIFT_BLCKSZ, SIFT_LANES, SIFT_PAGE_DATA_OFFSET};
-use crate::store::shims::{
-    sift_f1lt_check_interrupts_try, sift_f1lt_copy_data_page_try, sift_f1lt_flag_chains_try,
-    sift_f1lt_lane_refresh_try, sift_f1lt_lane_verify_cb_try, sift_f1lt_read_next_blk_try,
-    sift_f1lt_read_wbuf_hdr_try, sift_f1lt_rel_nblocks_try, sift_f1lt_seal_open_try,
-    sift_f1lt_set_page_used,
-};
+use crate::store::shims::sift_f1lt_set_page_used;
 use crate::store::store::rel_name;
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
 use core::ffi::{c_char, c_void};
@@ -209,20 +203,38 @@ pub(crate) unsafe fn sift_rs_f1_blocks_to_extents(
     }
 }
 fn lane_step(index: *mut HostRel, generation: u64, steps: &mut u32) -> Result<(), SiftError> {
-    sift_pg_base::host_result!(sift_f1lt_check_interrupts_try())?;
+    crate::store::host::try_check_interrupts()?;
     *steps += 1;
-    if *steps > 1024 {
-        let nb = host_out(0u32, |output, err| unsafe {
-            sift_f1lt_rel_nblocks_try(index, output, err)
-        })?;
-        if *steps > nb {
-            return Err(corrupt_index_err(
-                format!("sift index \"{}\" is corrupted", rel_name(index)),
-                format!("A lane of write buffer {generation} is a cycle."),
-            ));
-        }
+    if *steps > 1024 && *steps > crate::store::host::try_rel_nblocks(index)? {
+        return Err(corrupt_index_err(
+            format!("sift index \"{}\" is corrupted", rel_name(index)),
+            format!("A lane of write buffer {generation} is a cycle."),
+        ));
     }
     Ok(())
+}
+pub(crate) unsafe fn try_lane_blocks(
+    index: *mut HostRel,
+    entry: *const CSiftSegEntry,
+) -> Result<(i32, *mut u32), SiftError> {
+    unsafe {
+        let e = &*entry;
+        let hdr = crate::lane::ops::lane_read_header_rs(index, e)?;
+        let mut blks: Vec<u32> = Vec::with_capacity(64);
+        let mut steps = 0u32;
+        for l in 0..SIFT_LANES {
+            let mut blk = hdr.lanes[l].head;
+            while blk != INVALID_BLOCK_NUMBER {
+                lane_step(index, e.generation, &mut steps)?;
+                blks.push(blk);
+                blk = crate::lane::ops::f1lt_read_next_blk_rs(index, blk, e.generation)?;
+            }
+        }
+        let out_p =
+            pg_alloc(ptr::null_mut(), blks.len().max(1) * size_of::<u32>(), false)?.cast::<u32>();
+        sift_pg_base::guard::write_slice(out_p, blks.as_ref());
+        Ok((blks.len() as i32, out_p))
+    }
 }
 pub(crate) unsafe fn sift_rs_f1_lane_blocks(
     index: *mut HostRel,
@@ -232,36 +244,12 @@ pub(crate) unsafe fn sift_rs_f1_lane_blocks(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
-            let e = &*entry;
-            let hdr = host_out(CSiftWbufHeaderData::default(), |output, err| {
-                sift_f1lt_read_wbuf_hdr_try(index, e, &mut *output, &mut *err)
-            })?;
-            let mut blks: Vec<u32> = Vec::with_capacity(64);
-            let mut steps = 0u32;
-            for l in 0..SIFT_LANES {
-                let mut blk = hdr.lanes[l].head;
-                while blk != INVALID_BLOCK_NUMBER {
-                    lane_step(index, e.generation, &mut steps)?;
-                    blks.push(blk);
-                    let mut next = INVALID_BLOCK_NUMBER;
-                    sift_pg_base::host_result!(sift_f1lt_read_next_blk_try(
-                        index,
-                        blk,
-                        e.generation,
-                        &mut next
-                    ))?;
-                    blk = next;
-                }
-            }
-            let out_p = pg_alloc(ptr::null_mut(), blks.len().max(1) * size_of::<u32>(), false)?
-                .cast::<u32>();
-            sift_pg_base::guard::write_slice(out_p, blks.as_ref());
-            *n_out = blks.len() as i32;
-            *blks_out = out_p;
+        crate::guard::run_ffi(err, || {
+            let (n, blks) = try_lane_blocks(index, entry)?;
+            *n_out = n;
+            *blks_out = blks;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub(crate) unsafe fn sift_rs_f1_lane_verify(
@@ -273,9 +261,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_verify(
 ) -> Result<(), SiftError> {
     unsafe {
         let e = &*entry;
-        let hdr = host_out(CSiftWbufHeaderData::default(), |output, err| {
-            sift_f1lt_read_wbuf_hdr_try(index, e, &mut *output, err)
-        })?;
+        let hdr = crate::lane::ops::lane_read_header_rs(index, e)?;
         if hdr.generation != e.generation {
             return Err(corrupt_index_err(
                 format!("sift index \"{}\" is corrupted", rel_name(index)),
@@ -286,9 +272,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_verify(
             ));
         }
         let mut page = [0u8; SIFT_BLCKSZ];
-        let rel_nb = host_out(0u32, |output, err| {
-            sift_f1lt_rel_nblocks_try(index, output, err)
-        })?;
+        let rel_nb = crate::store::host::try_rel_nblocks(index)?;
         for l in 0..SIFT_LANES {
             let mut blk = hdr.lanes[l].head;
             if blk == INVALID_BLOCK_NUMBER {
@@ -305,22 +289,14 @@ pub(crate) unsafe fn sift_rs_f1_lane_verify(
                         format!("Lane {l} of write buffer {} is a cycle.", e.generation),
                     ));
                 }
-                crate::guard::call_host(|eb2| {
-                    sift_f1lt_copy_data_page_try(
-                        index,
-                        blk,
-                        e.generation,
-                        hdrsize,
-                        page.as_mut_ptr(),
-                        eb2,
-                    )
-                })?;
-                sift_pg_base::host_result!(sift_f1lt_lane_verify_cb_try(
-                    check,
-                    arg,
+                crate::lane::ops::lane_copy_page_rs(
+                    index,
+                    e.generation,
+                    blk,
                     page.as_mut_ptr(),
-                    blk
-                ))?;
+                    hdrsize,
+                )?;
+                crate::lane::write::f1lt_lane_verify_cb_rs(check, arg, page.as_mut_ptr(), blk)?;
                 blk = ptr::read_unaligned(page.as_ptr().add(SIFT_PAGE_DATA_OFFSET).cast::<u32>());
                 npages += 1;
             }
@@ -341,11 +317,8 @@ pub(crate) unsafe fn sift_rs_f1_lane_flag_chains(
     index: *mut HostRel,
     entry: *const CSiftSegEntry,
     whole: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_host_try(err, |eb| sift_f1lt_flag_chains_try(index, entry, whole, eb))
-    }
+) -> Result<(), SiftError> {
+    crate::lane::ops::f1lt_flag_chains_rs(index, unsafe { &*entry }, whole)
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_lane_seal_open(
@@ -362,8 +335,8 @@ pub(crate) unsafe fn sift_rs_f1_lane_seal_open(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::guard::run_host_try(err, |eb| {
-            sift_f1lt_seal_open_try(
+        crate::guard::run_ffi(err, || {
+            *gen_out = crate::lane::write::f1lt_seal_open_rs(
                 index,
                 rotate,
                 force,
@@ -373,9 +346,8 @@ pub(crate) unsafe fn sift_rs_f1_lane_seal_open(
                 limit,
                 has_records,
                 sealed_out,
-                gen_out,
-                eb,
-            )
+            )?;
+            Ok(())
         })
     }
 }
@@ -395,8 +367,8 @@ pub(crate) unsafe fn sift_rs_f1_lane_refresh(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::guard::run_host_try(err, |eb| {
-            sift_f1lt_lane_refresh_try(
+        crate::guard::run_ffi(err, || {
+            crate::lane::write::f1lt_lane_refresh_rs(
                 index,
                 hash,
                 what,
@@ -408,7 +380,6 @@ pub(crate) unsafe fn sift_rs_f1_lane_refresh(
                 hdr_blk_out,
                 seg_format_out,
                 tail_out,
-                eb,
             )
         })
     }

@@ -7,7 +7,7 @@ pub(super) use crate::abi::consts::{
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
     sift_cpg_index_close, sift_cpg_log_maint, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
-    sift_cpg_now_ts, sift_cpg_palloc, sift_cpg_rel_indrelid, sift_cpg_table_close,
+    sift_cpg_now_ts, sift_cpg_rel_indrelid, sift_cpg_table_close,
     sift_cpg_table_open, sift_cpg_wt_finish, sift_host_pg_mcxt_delete,
 };
 pub(super) use crate::col::track::hear::SHARE_ROW_EXCLUSIVE_LOCK;
@@ -277,8 +277,7 @@ pub(crate) unsafe fn maint_set_roots_rs(dir: *mut c_void, arg: *mut RootsG) -> S
 }
 pub(crate) unsafe fn maint_use_partitions_rs(
     snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+) {
     let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs(snap.cast(), &mut nsegs) };
     let qc = unsafe { pg::maintenance_settings(core::ptr::null_mut(), 1, 1) };
@@ -293,14 +292,8 @@ pub(crate) unsafe fn maint_use_partitions_rs(
             budget,
         );
     }
-    let _ = eb;
-    SiftStatus::Ok
 }
-pub(crate) unsafe fn maint_floor_rows_rs(
-    index: *mut HostRel,
-    out: &mut u32,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn maint_floor_rows_rs(index: *mut HostRel) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let floor = SIFT_COL_UNIT_FLOOR.load(core::sync::atomic::Ordering::Relaxed);
         let qc = crate::leaf::helpers::maintenance_index_info(index);
@@ -310,73 +303,55 @@ pub(crate) unsafe fn maint_floor_rows_rs(
             || sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
                 < c_int::from(SIFT_COL_FORMAT_PRESENCE)
         {
-            *out = 0;
-            return SiftStatus::Ok;
+            return Ok(0);
         }
-        let ac = crate::pg_value!(pg::raw::colk_aim_rows(index.cast(), eb));
+        let ac = pg::run(|eb| pg::raw::colk_aim_rows(index.cast(), eb))?;
         let (aim, fl) = (ac as u32, floor as u32);
-        *out = (if aim > 0 { aim.min(fl) } else { fl }).max(64);
-        SiftStatus::Ok
+        Ok((if aim > 0 { aim.min(fl) } else { fl }).max(64))
     }
 }
 pub(crate) unsafe fn dv_settle_begin_rs(
     index: *mut HostRel,
-    out: *mut *mut DvSettleC,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut DvSettleC, sift_host::SiftError> {
     unsafe {
         let cur = sift_cpg_mcxt_current();
-        let mut cxt = ptr::null_mut();
-        crate::try_status!(sift_cpg_mcxt_create(
-            cur,
-            c"sift deletion records".as_ptr(),
-            false,
-            &mut cxt,
-            eb
-        ));
-        let mut raw = ptr::null_mut();
-        crate::try_status!(sift_cpg_palloc(
-            cxt,
-            size_of::<DvSettleC>(),
-            true,
-            &mut raw,
-            eb
-        ));
-        let st_p = raw.cast::<DvSettleC>();
-        let mut segcx = ptr::null_mut();
-        crate::try_status!(sift_cpg_mcxt_create(
-            cxt,
-            c"sift deletion records segment".as_ptr(),
-            false,
-            &mut segcx,
-            eb,
-        ));
+        let cxt = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
+            sift_cpg_mcxt_create(cur, c"sift deletion records".as_ptr(), false, out, eb)
+        })?;
+        let st_p = crate::common::pg_alloc_aligned(cxt, size_of::<DvSettleC>(), 8, true)?
+            .cast::<DvSettleC>();
+        let segcx = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
+            sift_cpg_mcxt_create(
+                cxt,
+                c"sift deletion records segment".as_ptr(),
+                false,
+                out,
+                eb,
+            )
+        })?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cxt);
-        let dir = cpg_dir_read(index, eb);
+        let mut eb = SiftErrBuf::default();
+        let dir = cpg_dir_read(index, &mut eb);
         drop(_old_mcxt);
-        let CpgDirRead { segs, nsegs, .. } = match dir {
-            Ok(d) => d,
-            Err(st) => return st,
-        };
+        let CpgDirRead { segs, nsegs, .. } =
+            dir.map_err(|st| crate::guard::err_from_buf(st, &eb))?;
         let rs = sift_rs_dv_settle_new(index, cxt, segcx, segs, nsegs);
-        let mut rec = ptr::null_mut();
-        crate::try_status!(sift_cpg_palloc(cxt, SIFT_DV_REC_BYTES, false, &mut rec, eb));
+        let rec = crate::common::pg_alloc_aligned(cxt, SIFT_DV_REC_BYTES, 8, false)?;
         *st_p = DvSettleC {
             index,
             cxt,
             segcx,
             rs,
-            rec: rec.cast(),
+            rec,
         };
-        *out = st_p;
-        SiftStatus::Ok
+        Ok(st_p)
     }
 }
-pub(crate) unsafe fn dv_settle_end_rs(st_p: *mut DvSettleC, eb: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn dv_settle_end_rs(st_p: *mut DvSettleC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (rs, cxt) = ((*st_p).rs, (*st_p).cxt);
-        crate::try_status!(sift_rs_dv_settle_free(rs.cast(), &mut *eb));
-        sift_host_pg_mcxt_delete(cxt, eb)
+        sift_pg_base::host_result!(sift_rs_dv_settle_free(rs.cast()))?;
+        sift_pg_base::host_result!(sift_host_pg_mcxt_delete(cxt))
     }
 }
 pub(crate) unsafe fn col_net_write_rs(
@@ -385,54 +360,45 @@ pub(crate) unsafe fn col_net_write_rs(
     entry: *const SiftSegEntry,
     net: *mut StringInfoDataC,
     nextents: *mut c_int,
-    out_blocks: *mut u64,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<u64, sift_host::SiftError> {
     unsafe {
         let mut at = 0u64;
         let mut net_pages = 0u32;
-        crate::try_status!(crate::guard::run_ffi(eb, || sift_rs_cseg_net_pages(
-            seg,
-            &mut at,
-            &mut net_pages
-        )));
+        sift_rs_cseg_net_pages(seg, &mut at, &mut net_pages)?;
         let sr_npages = (*seg).sr.npages;
         let keep_pages = sr_npages - net_pages;
-        crate::try_status!(sift_rs_cseg_net_finish(net, at, eb));
-        let mut sw = ptr::null_mut();
-        crate::try_status!(sift_r3_sw_begin(wt, (*entry).seg_gen, &mut sw, eb));
-        crate::try_status!(crate::host::sift_rs_r3_sw_write(
+        sift_pg_base::host_result!(sift_rs_cseg_net_finish(net, at))?;
+        let sw = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
+            sift_r3_sw_begin(wt, (*entry).seg_gen, out, eb)
+        })?;
+        sift_pg_base::host_result!(crate::host::sift_rs_r3_sw_write(
             sw.cast(),
             (*net).data.cast(),
-            (*net).len as usize,
-            eb
-        ));
+            (*net).len as usize
+        ))?;
         let (mut nadd, mut add) = (0, ptr::null_mut());
-        crate::try_status!(sift_r3_sw_finish(sw, &mut nadd, &mut add, eb));
+        sift_pg_base::host_result!(sift_r3_sw_finish(sw, &mut nadd, &mut add))?;
         let old_hdr = (*seg).hdr;
         let old_next = (*old_hdr).nextents as usize;
         const _: () = assert!(
             core::mem::offset_of!(sift_pg_col::host::types::SiftSegHeaderDataC, _flex_pad) == 132
         );
         let old_exts = (&raw const (*old_hdr)._flex_pad).cast::<SiftExtent>();
-        let (mut list_p, mut rel_p) = (ptr::null_mut(), ptr::null_mut());
-        crate::try_status!(sift_cpg_palloc(
+        let list_p = crate::common::pg_alloc_aligned(
             ptr::null_mut(),
             (old_next + nadd as usize) * size_of::<SiftExtent>(),
+            8,
             false,
-            &mut list_p,
-            eb,
-        ));
-        crate::try_status!(sift_cpg_palloc(
+        )?;
+        let rel_p = crate::common::pg_alloc_aligned(
             ptr::null_mut(),
             (old_next + 1) * size_of::<SiftExtent>(),
+            8,
             false,
-            &mut rel_p,
-            eb,
-        ));
+        )?;
         let (mut nlist, mut nrel, mut blocks) = (0, 0, 0u64);
         let ok = sift_rs_net_split_extents(
-            opt_slice(old_exts.cast(), (old_next as u32) as usize),
+            opt_slice(old_exts.cast(), old_next),
             keep_pages,
             add.cast(),
             nadd,
@@ -444,23 +410,14 @@ pub(crate) unsafe fn col_net_write_rs(
         );
         if !ok {
             *nextents = nlist;
-            *out_blocks = 0;
-            return SiftStatus::Ok;
+            return Ok(0);
         }
-        let mc = crate::pg_value!(pg::raw::cseg_mirror_for(seg.cast(), i64::from(nlist), eb));
+        let mc = pg::run(|eb| pg::raw::cseg_mirror_for(seg.cast(), i64::from(nlist), eb))?;
         let mir = core::ptr::with_exposed_provenance(mc.0 as usize);
         let mlen = mc.1 as u32;
-        let mut hdr_blk = 0u32;
-        crate::try_status!(sift_r3_wt_write_seghdr(
-            wt,
-            old_hdr,
-            list_p.cast(),
-            nlist as u32,
-            mir,
-            mlen,
-            &mut hdr_blk,
-            eb
-        ));
+        let hdr_blk = sift_pg_base::guard::host_out(0u32, |out, eb| {
+            sift_r3_wt_write_seghdr(wt, old_hdr, list_p.cast(), nlist as u32, mir, mlen, out, eb)
+        })?;
         let mut fresh = *entry;
         fresh.header_blk = hdr_blk;
         fresh.flags |= SIFT_SEG_NET;
@@ -472,17 +429,19 @@ pub(crate) unsafe fn col_net_write_rs(
             nblocks: 1,
         };
         nrel += 1;
-        crate::try_status!(sift_cpg_wt_finish(wt, eb));
+        sift_pg_base::host_result!(sift_cpg_wt_finish(wt))?;
         let old_gen = (*entry).seg_gen;
-        let call = pg::raw::wt_publish(
-            (&raw const old_gen).cast_mut().cast(),
-            (&raw mut fresh).cast(),
-            wt.cast(),
-            rel_p.cast(),
-            i64::from(nrel),
-            eb,
-        );
-        cpg_out(call, out_blocks, |_| blocks + 1)
+        pg::run(|eb| {
+            pg::raw::wt_publish(
+                (&raw const old_gen).cast_mut().cast(),
+                (&raw mut fresh).cast(),
+                wt.cast(),
+                rel_p.cast(),
+                i64::from(nrel),
+                eb,
+            )
+        })?;
+        Ok(blocks + 1)
     }
 }
 pub(crate) unsafe fn sift_cpg_mnt_seg_bound_cb(

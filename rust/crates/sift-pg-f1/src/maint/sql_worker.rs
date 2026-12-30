@@ -80,14 +80,10 @@ fn init_srf(fcinfo: *mut HostCallInfo) -> Result<*mut sift_abi::handles::ReturnS
     })
 }
 fn open_inspect(relid: u32, usage: *const c_char) -> Result<*mut HostRel, SiftError> {
-    host_out(ptr::null_mut(), |out, err| unsafe {
-        worker::open_inspect(relid, usage, out, err)
-    })
+    unsafe { worker::open_inspect(relid, usage) }
 }
 fn dir_read(index: *mut HostRel, col_dir: bool) -> Result<worker::Directory, SiftError> {
-    host_out(worker::Directory::default(), |out, err| unsafe {
-        worker::read_directory(index, col_dir, out, err)
-    })
+    unsafe { worker::read_directory(index, col_dir) }
 }
 pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<usize, SiftError> {
     unsafe {
@@ -441,13 +437,7 @@ pub(crate) fn promote_next_impl(index: *mut HostRel) -> Result<c_int, SiftError>
         }
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let mut p = <PromotePrepC as sift_pg_base::zero::FromZeros>::new_zeroed();
-        let prep_res = host_result!(worker::prepare_promotion(
-            index,
-            snap.cast(),
-            &xpend,
-            sealed_idx,
-            &mut p
-        ));
+        let prep_res = worker::prepare_promotion(index, snap.cast(), &xpend, sealed_idx, &mut p);
         if prep_res.is_err() || sealed_idx.is_none() {
             sift_cpg_dir_free(snap);
             prep_res?;
@@ -462,15 +452,11 @@ pub(crate) fn promote_next_impl(index: *mut HostRel) -> Result<c_int, SiftError>
                 rows = r_out;
                 fmt = f_out;
                 idx_rows = ir_out;
-                host_result!(worker::finish_write(p.ctx_state.cast(), fmt, idx_rows))?;
+                worker::finish_write(p.ctx_state.cast(), fmt, idx_rows)?;
             }
             Ok(())
         })();
-        let commit_res = sift_pg_base::host_result!(worker::commit_promotion(
-            p.ctx_state.cast(),
-            rows,
-            write_res.is_ok()
-        ));
+        let commit_res = worker::commit_promotion(p.ctx_state.cast(), rows, write_res.is_ok());
         drop(_mcxt);
         sift_cpg_dir_free(snap);
         let _ = host_mcxt_delete(p.cx);
@@ -553,16 +539,16 @@ pub(crate) fn build_merge_impl(
     gapn: u32,
     workers: c_int,
 ) -> Result<(), SiftError> {
-    let res = unsafe { host_result!(worker::build_merge(index, gap, gapn, workers)) };
+    let res = unsafe { worker::build_merge(index, gap, gapn, workers) };
     maint_merge_workers.store(0, Ordering::Relaxed);
     maint_after_build.store(false, Ordering::Relaxed);
     res
 }
 pub(crate) fn track_step_impl(index: *mut HostRel) -> Result<c_int, SiftError> {
-    host_out(0, |out, err| unsafe { worker::track_step(index, out, err) })
+    unsafe { worker::track_step(index) }
 }
 pub(crate) fn worker_main_impl(main_arg: usize, kind: c_int) -> Result<(), SiftError> {
-    unsafe { host_result!(worker::run_worker(main_arg, kind)) }
+    unsafe { worker::run_worker(main_arg, kind) }
 }
 pub(crate) fn worker_step_impl(indexoid: u32, last: bool) -> Result<c_int, SiftError> {
     let r = unsafe {

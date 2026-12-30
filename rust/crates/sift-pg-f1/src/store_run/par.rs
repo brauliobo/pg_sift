@@ -124,7 +124,7 @@ pub(crate) unsafe fn f1_par_plan_impl(
             true,
         )? as *mut u64;
         if bytes > 0 {
-            crate::leaf::pg::reader_view_export(rd.cast_mut().cast(), src, out.staged_dead.cast())?;
+            crate::leaf::pg::reader_view_export(rd.cast(), src, out.staged_dead.cast())?;
         }
         rd_close_try(rd, src.cast())
     }

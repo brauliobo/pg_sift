@@ -224,10 +224,7 @@ pub(crate) unsafe fn lane_npages_try(
 ) -> Result<u64, SiftError> {
     // SAFETY: caller passes valid index and entry pointers.
     unsafe {
-        let mut hdr = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_pg_base::guard::call_host(|err| {
-            crate::lane::ops::lane_read_header_rs(index, &*entry.cast(), &mut hdr, err)
-        })?;
+        let hdr = crate::lane::ops::lane_read_header_rs(index, &*entry.cast())?;
         Ok(u64::from(sift_lane_npages(&hdr)))
     }
 }
@@ -335,13 +332,7 @@ pub(crate) unsafe fn lane_flag_sealed_try(
     entry: *const SiftSegEntryC,
 ) -> Result<(), SiftError> {
     // SAFETY: caller passes valid index and entry pointers.
-    unsafe {
-        sift_pg_base::host_result!(crate::lane::lane::sift_rs_f1_lane_flag_chains(
-            index,
-            entry.cast(),
-            false
-        ))
-    }
+    unsafe { crate::lane::lane::sift_rs_f1_lane_flag_chains(index, entry.cast(), false) }
 }
 #[inline]
 pub(crate) unsafe fn page_lsn(page: *const u8) -> u64 {

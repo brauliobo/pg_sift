@@ -15,13 +15,12 @@ use core::sync::atomic::{AtomicI32, Ordering};
 use sift_abi::HostRel;
 use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f1_store::dir_substrate::wire::{
     SIFT_CHAIN_LEAF_CAP, SIFT_CHAIN_ROOT_CAP, SIFT_DIR_FLAT_MAX, SIFT_DIR_WIDE_MAX, SiftPageType,
 };
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 const SIFT_CHAIN_LEVELS_MAX: u32 = 2;
 use crate::abi::consts::BUFFER_LOCK_SHARE;
 #[cfg(feature = "testing")]
@@ -133,9 +132,7 @@ fn read_chain_page(
     page: &mut [u8; SIFT_BLCKSZ],
 ) -> Result<(), SiftError> {
     unsafe {
-        let buf = sift_pg_base::guard::host_out(INVALID_BUFFER, |output, eb| {
-            sift_f1c_read_locked_try(index, blk, BUFFER_LOCK_SHARE, output, eb)
-        })?;
+        let buf = sift_f1c_read_locked_try(index, blk, BUFFER_LOCK_SHARE)?;
         sift_f1c_buf_copy_page(buf, page.as_mut_ptr());
         sift_f1c_unlock_release_buf(buf);
         check_chain_page(index, blk, page, ptype, generation)
@@ -245,16 +242,14 @@ fn chain_read_rs(
         };
         let (mut pages_from, mut pages_to) = (0u32, ntop);
         if !keys.is_null() && level > 1 && ntop > z {
-            host_result!(sift_f1c_ref_span_try(
+            let (pf, pt) = sift_f1c_ref_span_try(
                 index,
                 opt_slice(top.as_ptr().add(z as usize), (ntop - z) as usize),
                 ntop - z,
                 keys,
-                &mut pages_from,
-                &mut pages_to
-            ))?;
-            pages_from += z;
-            pages_to += z;
+            )?;
+            pages_from = pf + z;
+            pages_to = pt + z;
         }
         let refs_cap = if level == 1 {
             ntop
@@ -363,17 +358,16 @@ fn chain_read_rs(
         }
         let nrefs = refs.len() as u32;
         let k0 = refs.iter().take_while(|r| r.lineage == 0).count() as u32;
-        let (mut from, mut to) = (0u32, nrefs - k0);
-        if !keys.is_null() && nrefs > k0 {
-            host_result!(sift_f1c_ref_span_try(
+        let (from, to) = if !keys.is_null() && nrefs > k0 {
+            sift_f1c_ref_span_try(
                 index,
                 opt_slice(refs.as_ptr().add(k0 as usize), (nrefs - k0) as usize),
                 nrefs - k0,
                 keys,
-                &mut from,
-                &mut to
-            ))?;
-        }
+            )?
+        } else {
+            (0u32, nrefs - k0)
+        };
         let mut segs = Vec::with_capacity(nsegs as usize);
         let mut leaves = Vec::with_capacity(refs.len());
         let (mut in_partitions, mut cur_leaf_blk) = (false, INVALID_BLOCK_NUMBER);

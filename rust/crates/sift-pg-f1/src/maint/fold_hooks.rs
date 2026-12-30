@@ -5,7 +5,7 @@ use crate::col::pg_prim::{
     sift_cpg_buffile_close, sift_cpg_buffile_create, sift_cpg_buffile_read_exact,
     sift_cpg_buffile_seek, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_maint_lock,
     sift_cpg_maint_unlock, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mem_budget,
-    sift_cpg_palloc, sift_cpg_rel_indrelid, sift_cpg_rel_nblocks, sift_cpg_table_close,
+    sift_cpg_rel_indrelid, sift_cpg_rel_nblocks, sift_cpg_table_close,
     sift_cpg_table_open, sift_cpg_xid_state, sift_host_buffile_write, sift_host_pg_mcxt_delete,
     sift_host_pg_mcxt_reset,
 };
@@ -36,8 +36,7 @@ use sift_f1_col::fold_marks::LogMark;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_rs_call;
-use sift_pg_base::pg::frame::{pg_result, pg_rs_call_out};
+use sift_pg_base::pg::frame::pg_result;
 const SIFT_TOMB_DVEC: u16 = 6;
 const B2_SEG_TOMB: u8 = 4;
 #[repr(C)]
@@ -493,15 +492,16 @@ pub(crate) unsafe fn sift_r3_fold_due_set(
 }
 pub unsafe extern "C" fn sift_col_dv_settle_begin(index: *mut HostRel) -> *mut DvSettleC {
     unsafe {
-        pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
-            dv_settle_begin_rs(index, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, ptr::null_mut(), |out| {
+            *out = dv_settle_begin_rs(index)?;
+            Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_col_dv_settle_end(st: *mut DvSettleC) {
     unsafe {
         let idx = (*st).index;
-        pg_rs_call(idx, |eb| dv_settle_end_rs(st, eb));
+        pg_result(idx, || dv_settle_end_rs(st));
     }
 }
 pub unsafe extern "C" fn sift_col_dv_settled(
@@ -552,34 +552,28 @@ pub unsafe extern "C" fn sift_col_dv_record_keys(
             r.desc.span,
             r.desc.count,
         );
-        let mut nk = 0u32;
-        pg_rs_call(idx, |eb| {
-            let mut raw = ptr::null_mut();
-            crate::try_status!(sift_cpg_palloc(
+        sift_pg_base::pg::frame::pg_result_out(idx, 0u32, |nk| {
+            let raw = crate::common::pg_alloc_aligned(
                 ptr::null_mut(),
                 (cnt.max(1) as usize) * 8,
+                8,
                 false,
-                &mut raw,
-                eb,
-            ));
+            )?;
             *keys = raw.cast();
-            crate::guard::run_ffi(eb, || {
-                sift_rs_dv_settle_rec_keys(
-                    rs,
-                    gen_v,
-                    part,
-                    rlo,
-                    span,
-                    cnt,
-                    false,
-                    sift_cpg_mnt_dv_rows_cb,
-                    rec.cast(),
-                    raw.cast(),
-                    &mut nk,
-                )
-            })
-        });
-        nk
+            sift_rs_dv_settle_rec_keys(
+                rs,
+                gen_v,
+                part,
+                rlo,
+                span,
+                cnt,
+                false,
+                sift_cpg_mnt_dv_rows_cb,
+                rec.cast(),
+                raw.cast(),
+                nk,
+            )
+        })
     }
 }
 pub unsafe extern "C" fn sift_col_net_write(
@@ -590,10 +584,10 @@ pub unsafe extern "C" fn sift_col_net_write(
     nextents: *mut c_int,
 ) -> u64 {
     unsafe {
-        pg_global::call_out(0u64, |out, eb| {
-            crate::maint::maintenance_hooks::col_net_write_rs(
-                wt, seg, entry, net, nextents, out, eb,
-            )
+        pg_global::result_out(0u64, |out| {
+            *out =
+                crate::maint::maintenance_hooks::col_net_write_rs(wt, seg, entry, net, nextents)?;
+            Ok(())
         })
     }
 }

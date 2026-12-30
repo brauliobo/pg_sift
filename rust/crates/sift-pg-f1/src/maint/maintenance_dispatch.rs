@@ -42,7 +42,7 @@ unsafe fn open_dv_walk_state(
     hz: u32,
 ) -> Result<(*mut DvWalkState, *mut c_void), SiftError> {
     unsafe {
-        let dv_st = host_out(ptr::null_mut(), |o, eb| dv_settle_begin_rs(index, o, eb))?;
+        let dv_st = dv_settle_begin_rs(index)?;
         let ws = Box::into_raw(Box::new(DvWalkState {
             index,
             log,
@@ -56,7 +56,7 @@ unsafe fn open_dv_walk_state(
         if let Err(e) =
             pg::run(|eb| pg::raw::tomb_walk_begin((&raw mut (*ws).walk).cast(), log, eb))
         {
-            let _ = host_result!(dv_settle_end_rs(dv_st));
+            let _ = dv_settle_end_rs(dv_st);
             sift_pg_base::guard::drop_raw_box(ws);
             return Err(e);
         }
@@ -106,7 +106,7 @@ pub(crate) unsafe fn adopt_prep(
             let snap = host_out(ptr::null_mut(), |o, eb| {
                 sift_rs_col_dir_read(index, 0, false, ptr::null(), o, eb)
             })?;
-            host_result!(maint_use_partitions_rs(snap.cast()))?;
+            maint_use_partitions_rs(snap.cast());
             let ver = (*snap.cast::<crate::store::ops::CSiftDirSnapshot>()).version;
             let myoid = sift_cpg_rel_oid(index);
             if MAINT_PART_KB.load(core::sync::atomic::Ordering::Relaxed) != 0
@@ -242,7 +242,7 @@ pub(crate) unsafe fn end_dv_walk(
         };
         let end_r =
             pg::run(|eb| pg::raw::tomb_walk_end((&raw const ws.walk).cast_mut().cast(), eb));
-        let _ = host_result!(dv_settle_end_rs(ws.st));
+        let _ = dv_settle_end_rs(ws.st);
         end_r?;
         if fold && cleared > 0 {
             pg::run(|eb| {

@@ -103,13 +103,13 @@ pub unsafe fn sift_r3_cseg_super_meta(
         sift_rs_cseg_super_count, sift_rs_cseg_super_fan, sift_rs_cseg_super_keyed,
     };
     unsafe {
-        crate::try_status!(sift_rs_cseg_super_fan(seg, fan, err));
-        if *fan == 0 {
-            *count = 0;
-            *keyed = false;
-            return SiftStatus::Ok;
-        }
         crate::guard::run_ffi(err, || {
+            sift_pg_base::host_result!(sift_rs_cseg_super_fan(seg, fan))?;
+            if *fan == 0 {
+                *count = 0;
+                *keyed = false;
+                return Ok(());
+            }
             sift_rs_cseg_super_count(seg, count)?;
             sift_rs_cseg_super_keyed(seg, keyed)
         })

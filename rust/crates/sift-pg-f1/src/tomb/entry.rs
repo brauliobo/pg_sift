@@ -94,8 +94,8 @@ pub unsafe extern "C" fn sift_lane_bulkdelete(
 }
 pub unsafe fn sift_lane_flag_sealed(index: *mut sift_abi::HostRel, entry: *const CSiftSegEntry) {
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_f1_lane_flag_chains(index, entry, false, eb)
+        sift_pg_base::pg::frame::pg_result(index, || {
+            sift_rs_f1_lane_flag_chains(index, entry, false)
         })
     };
 }
@@ -104,8 +104,8 @@ pub unsafe fn sift_lane_flag_sealed_pages(
     entry: *const CSiftSegEntry,
 ) {
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_f1_lane_flag_chains(index, entry, true, eb)
+        sift_pg_base::pg::frame::pg_result(index, || {
+            sift_rs_f1_lane_flag_chains(index, entry, true)
         })
     };
 }

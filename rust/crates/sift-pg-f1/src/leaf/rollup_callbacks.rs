@@ -71,40 +71,32 @@ pub(crate) unsafe fn b3_spin(lock_ptr: *mut c_void, acquire: bool) {
         }
     };
 }
-unsafe fn rollup_shared_ptr(eb: *mut SiftErrBuf) -> Result<*mut RollupSharedC, SiftStatus> {
+unsafe fn rollup_shared_ptr() -> Result<*mut RollupSharedC, SiftError> {
     unsafe {
         let p = pg::rollup_shared_ptr() as usize as *mut RollupSharedC;
         if !p.is_null() {
             return Ok(p);
         }
-        let (st, c) = pg::raw::dsm_join(size_of::<RollupSharedC>() as u64, eb);
-        st.into_result()?;
+        let c = pg::run(|eb| pg::raw::dsm_join(size_of::<RollupSharedC>() as u64, eb))?;
         Ok(c as *mut RollupSharedC)
     }
 }
-unsafe fn rollup_remember_done(
-    index: u32,
-    seg_gen: u64,
-    hash: u32,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn rollup_remember_done(index: u32, seg_gen: u64, hash: u32) -> Result<(), SiftError> {
     unsafe {
-        let sh = sift_pg_base::try_status!(value, rollup_shared_ptr(eb));
-        {
-            b3_spin(sh.cast(), true);
-            let pos = (*sh).donepos as usize;
-            (*sh).done[pos] = RollupDoneC {
-                index,
-                _pad0: 0,
-                seg_gen,
-                hash,
-                _pad1: 0,
-            };
-            (*sh).donepos = ((pos + 1) % ROLLUP_DONE) as i32;
-            (*sh).ndone = ((*sh).ndone + 1).min(ROLLUP_DONE as i32);
-            b3_spin(sh.cast(), false);
-        }
-        SiftStatus::Ok
+        let sh = rollup_shared_ptr()?;
+        b3_spin(sh.cast(), true);
+        let pos = (*sh).donepos as usize;
+        (*sh).done[pos] = RollupDoneC {
+            index,
+            _pad0: 0,
+            seg_gen,
+            hash,
+            _pad1: 0,
+        };
+        (*sh).donepos = ((pos + 1) % ROLLUP_DONE) as i32;
+        (*sh).ndone = ((*sh).ndone + 1).min(ROLLUP_DONE as i32);
+        b3_spin(sh.cast(), false);
+        Ok(())
     }
 }
 pub unsafe extern "C" fn sift_rs_b3_cb_void(
@@ -165,19 +157,18 @@ pub unsafe extern "C" fn sift_rs_b3_cb_u64(
                 b as usize as *mut bool,
             )),
             5 => {
-                let mut done = false;
-                pg_global::call(|eb| {
-                    let sh = sift_pg_base::try_status!(value, rollup_shared_ptr(eb));
+                let done = pg_global::result_out(false, |out| {
+                    let sh = rollup_shared_ptr()?;
                     let idx_oid = sift_cpg_rel_oid(p0.cast());
                     b3_spin(sh.cast(), true);
-                    done = sift_rs_col_rollup_is_done(
+                    *out = sift_rs_col_rollup_is_done(
                         opt_slice((*sh).done.as_ptr(), (*sh).ndone.max(0) as usize),
                         idx_oid,
                         a,
                         b as u32,
                     );
                     b3_spin(sh.cast(), false);
-                    SiftStatus::Ok
+                    Ok(())
                 });
                 u64::from(done)
             }
@@ -203,9 +194,7 @@ pub(crate) unsafe fn register_rollup() -> Result<Option<u32>, SiftError> {
     Ok((!rc.0.is_null()).then_some(rc.1 as u32))
 }
 pub(crate) unsafe fn pop_request(db: u32, index: u32) -> Result<Option<RollupReqC>, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let sh =
-        unsafe { rollup_shared_ptr(&mut eb) }.map_err(|st| crate::guard::err_from_buf(st, &eb))?;
+    let sh = unsafe { rollup_shared_ptr()? };
     unsafe {
         b3_spin(sh.cast(), true);
         let idx = sift_rs_col_rollup_find_pop((*sh).req.as_ptr(), (*sh).nreq, db, index);
@@ -224,9 +213,7 @@ pub(crate) unsafe fn finish_request(
     done: bool,
     newgen: u64,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let sh =
-        unsafe { rollup_shared_ptr(&mut eb) }.map_err(|st| crate::guard::err_from_buf(st, &eb))?;
+    let sh = unsafe { rollup_shared_ptr()? };
     unsafe {
         b3_spin(sh.cast(), true);
         let idx = sift_rs_col_rollup_find_finish(
@@ -249,7 +236,7 @@ pub(crate) unsafe fn finish_request(
         b3_spin(sh.cast(), false);
     }
     if done && newgen != 0 {
-        return unsafe { host_result!(rollup_remember_done(r.index, newgen, r.hash)) };
+        return unsafe { rollup_remember_done(r.index, newgen, r.hash) };
     }
     Ok(())
 }
@@ -258,7 +245,7 @@ pub(crate) unsafe fn remember_done_req(
     seg_gen: u64,
     hash: u32,
 ) -> Result<(), SiftError> {
-    unsafe { host_result!(rollup_remember_done(index, seg_gen, hash)) }
+    unsafe { rollup_remember_done(index, seg_gen, hash) }
 }
 pub(crate) unsafe fn run_request(r: &RollupReqC) -> Result<(bool, bool, u64), SiftError> {
     let rc = unsafe {
@@ -465,41 +452,41 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_counters_sql(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let sh = sift_pg_base::try_status!(value, rollup_shared_ptr(eb));
-        let db = pg::worker_env().0 as u32;
-        let (mut waiting, mut busy) = (0, 0);
-        let (req, refr, skip, drop) = {
-            b3_spin(sh.cast(), true);
-            sift_rs_col_rollup_count_db(
-                opt_slice((*sh).req.as_ptr(), (*sh).nreq.max(0) as usize),
-                db,
-                &mut waiting,
-                &mut busy,
-            );
-            let t = (
-                (*sh).requested,
-                (*sh).refreshed,
-                (*sh).skipped,
-                (*sh).dropped,
-            );
-            b3_spin(sh.cast(), false);
-            t
-        };
-        let v: [usize; 6] = [
-            req as usize,
-            refr as usize,
-            skip as usize,
-            drop as usize,
-            waiting as u32 as usize,
-            busy as u32 as usize,
-        ];
-        let nulls = [false; 6];
-        let mut out = 0usize;
-        let st = sift_cpg_result_row(fcinfo, v.as_ptr(), nulls.as_ptr(), &mut out, eb);
-        if st == SiftStatus::Ok {
-            *out_datum = out;
-        }
-        st
+        crate::guard::run_ffi(eb, || {
+            let sh = rollup_shared_ptr()?;
+            let db = pg::worker_env().0 as u32;
+            let (mut waiting, mut busy) = (0, 0);
+            let (req, refr, skip, drop) = {
+                b3_spin(sh.cast(), true);
+                sift_rs_col_rollup_count_db(
+                    opt_slice((*sh).req.as_ptr(), (*sh).nreq.max(0) as usize),
+                    db,
+                    &mut waiting,
+                    &mut busy,
+                );
+                let t = (
+                    (*sh).requested,
+                    (*sh).refreshed,
+                    (*sh).skipped,
+                    (*sh).dropped,
+                );
+                b3_spin(sh.cast(), false);
+                t
+            };
+            let v: [usize; 6] = [
+                req as usize,
+                refr as usize,
+                skip as usize,
+                drop as usize,
+                waiting as u32 as usize,
+                busy as u32 as usize,
+            ];
+            let nulls = [false; 6];
+            *out_datum = host_out(0usize, |out, err| {
+                sift_cpg_result_row(fcinfo, v.as_ptr(), nulls.as_ptr(), out, err)
+            })?;
+            Ok(())
+        })
     }
 }
 pub unsafe extern "C" fn sift_rs_b3_rollup_queue_sql(
@@ -508,61 +495,53 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_queue_sql(
 ) -> SiftStatus {
     sift_pg_base::ffi_catch_or!(sift_abi::SiftStatus::ErrPanic, {
     unsafe {
-        let sh = sift_pg_base::try_status!(value, rollup_shared_ptr(eb));
-        let db = pg::worker_env().0 as u32;
-        let (mut lim, mut rsi) = (ROLLUP_QUEUE, ptr::null_mut());
-        crate::try_status!(sift_cpg_srf_init(fcinfo, &mut rsi, eb));
-        let mut copy = [RollupReqC {
-            db: 0,
-            index: 0,
-            seg_gen: 0,
-            hash: 0,
-            units: 0,
-            busy: false,
-            _pad: [0; 7],
-            at: 0,
-        }; ROLLUP_QUEUE];
-        let mut n = 0usize;
-        {
-            b3_spin(sh.cast(), true);
-            let nreq = ((*sh).nreq.max(0) as usize).min(ROLLUP_QUEUE);
-            for i in 0..nreq {
-                if n >= lim {
-                    break;
+        crate::guard::run_ffi(eb, || {
+            let sh = rollup_shared_ptr()?;
+            let db = pg::worker_env().0 as u32;
+            let rsi = host_out(ptr::null_mut(), |out, err| {
+                sift_cpg_srf_init(fcinfo, out, err)
+            })?;
+            let mut copy = [RollupReqC {
+                db: 0,
+                index: 0,
+                seg_gen: 0,
+                hash: 0,
+                units: 0,
+                busy: false,
+                _pad: [0; 7],
+                at: 0,
+            }; ROLLUP_QUEUE];
+            let mut n = 0usize;
+            {
+                b3_spin(sh.cast(), true);
+                let nreq = ((*sh).nreq.max(0) as usize).min(ROLLUP_QUEUE);
+                for i in 0..nreq {
+                    if n >= ROLLUP_QUEUE {
+                        break;
+                    }
+                    if (*sh).req[i].db == db {
+                        copy[n] = (*sh).req[i];
+                        n += 1;
+                    }
                 }
-                if (*sh).req[i].db == db {
-                    copy[n] = (*sh).req[i];
-                    n += 1;
-                }
+                b3_spin(sh.cast(), false);
             }
-            b3_spin(sh.cast(), false);
-        }
-        let _ = &mut lim;
-        for r in copy.iter().take(n) {
-            let tc;
-            crate::try_status!({
-                let (status, value) = pg::raw::cstring_to_text(
-                    if r.busy {
-                        c"refreshing".as_ptr().cast_mut().cast()
-                    } else {
-                        c"queued".as_ptr().cast_mut().cast()
-                    },
-                    eb,
-                );
-                tc = value;
-                status
-            });
-            let v: [usize; 5] = [
-                r.index as usize,
-                r.seg_gen as usize,
-                r.units as usize,
-                r.at as usize,
-                tc as usize,
-            ];
-            let nulls = [false; 5];
-            crate::try_status!(sift_cpg_srf_put(rsi, v.as_ptr(), nulls.as_ptr(), eb));
-        }
-        SiftStatus::Ok
+            for r in copy.iter().take(n) {
+                let s = if r.busy { c"refreshing" } else { c"queued" };
+                let tc =
+                    pg::run(|err| pg::raw::cstring_to_text(s.as_ptr().cast_mut().cast(), err))?;
+                let v: [usize; 5] = [
+                    r.index as usize,
+                    r.seg_gen as usize,
+                    r.units as usize,
+                    r.at as usize,
+                    tc as usize,
+                ];
+                let nulls = [false; 5];
+                host_result!(sift_cpg_srf_put(rsi, v.as_ptr(), nulls.as_ptr()))?;
+            }
+            Ok(())
+        })
     }
 })
 }
@@ -573,26 +552,26 @@ pub unsafe extern "C" fn sift_rs_b3_arena_status_sql(
 ) -> SiftStatus {
     sift_pg_base::ffi_catch_or!(sift_abi::SiftStatus::ErrPanic, {
     unsafe {
-        let mut vals = [0i64; 9];
-        crate::try_status!(sift_rs_col_arena_status_vals(vals.as_mut_ptr(), &mut *eb));
-        let v: [usize; 9] = [
-            vals[0] as i32 as u32 as usize,
-            vals[1] as i32 as u32 as usize,
-            vals[2] as usize,
-            vals[3] as usize,
-            vals[4] as usize,
-            vals[5] as usize,
-            vals[6] as usize,
-            vals[7] as i32 as u32 as usize,
-            vals[8] as usize,
-        ];
-        let nulls = [false; 9];
-        let mut out = 0usize;
-        let st = sift_cpg_result_row(fcinfo, v.as_ptr(), nulls.as_ptr(), &mut out, eb);
-        if st == SiftStatus::Ok {
-            *out_datum = out;
-        }
-        st
+        crate::guard::run_ffi(eb, || {
+            let mut vals = [0i64; 9];
+            host_result!(sift_rs_col_arena_status_vals(vals.as_mut_ptr()))?;
+            let v: [usize; 9] = [
+                vals[0] as i32 as u32 as usize,
+                vals[1] as i32 as u32 as usize,
+                vals[2] as usize,
+                vals[3] as usize,
+                vals[4] as usize,
+                vals[5] as usize,
+                vals[6] as usize,
+                vals[7] as i32 as u32 as usize,
+                vals[8] as usize,
+            ];
+            let nulls = [false; 9];
+            *out_datum = host_out(0usize, |out, err| {
+                sift_cpg_result_row(fcinfo, v.as_ptr(), nulls.as_ptr(), out, err)
+            })?;
+            Ok(())
+        })
     }
 })
 }
@@ -634,9 +613,8 @@ pub unsafe extern "C" fn sift_col_caps(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_refresh(fcinfo: *mut HostCallInfo) -> usize {
-    let mut out = 0usize;
     unsafe {
-        pg_global::call(|eb| {
+        pg_global::result_out(0usize, |out| {
             let oid = sift_cpg_arg_oid(fcinfo, 0);
             let max_s = if sift_cpg_arg_isnull(fcinfo, 1) {
                 i32::MAX
@@ -644,13 +622,13 @@ pub unsafe extern "C" fn sift_col_f1_refresh(fcinfo: *mut HostCallInfo) -> usize
                 sift_cpg_arg_i32(fcinfo, 1)
             };
             let (mut done, mut left) = (0, 0);
-            crate::try_status!(crate::guard::run_ffi(eb, || {
-                sift_rs_col_f1_refresh(oid, max_s, rollup_is_done_rs_cb, &mut done, &mut left)
-            }));
+            sift_rs_col_f1_refresh(oid, max_s, rollup_is_done_rs_cb, &mut done, &mut left)?;
             let v: [usize; 2] = [done as u32 as usize, left as u32 as usize];
             let nulls = [false; 2];
-            sift_cpg_result_row(fcinfo, v.as_ptr(), nulls.as_ptr(), &mut out, eb)
-        });
+            *out = host_out(0usize, |d, eb| {
+                sift_cpg_result_row(fcinfo, v.as_ptr(), nulls.as_ptr(), d, eb)
+            })?;
+            Ok(())
+        })
     }
-    out
 }

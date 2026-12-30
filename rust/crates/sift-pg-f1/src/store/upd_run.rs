@@ -6,7 +6,7 @@ use crate::store::ops::{
     SIFT_FORMAT_MINOR_BASE, SIFT_FORMAT_MINOR_DIRCHAIN, SIFT_FORMAT_MINOR_VERS,
     SIFT_FORMAT_MINOR_WBUFKEY, SIFT_META_BASE_SIZE, SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_HWM,
     SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN, SIFT_META_SIZE, SIFT_SEG_VERS, dir_is_chained,
-    dir_ptr, dir_used, inval_mapping_rs, lock_dir_rs, lock_meta_rs, meta_extended, meta_ptr,
+    dir_ptr, dir_used, meta_extended, meta_ptr, try_inval_mapping, try_lock_dir, try_lock_meta,
 };
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
@@ -20,19 +20,14 @@ fn meta_check_fields(m: &[u8; SIFT_META_SIZE]) -> (u32, u32, u32, u64) {
         u64_at(SIFT_META_OFF_NEXT_GEN),
     )
 }
-pub fn store_update_rs(
+pub(crate) fn try_store_update(
     index: *mut sift_abi::HostRel,
     chg: &CSiftDirChange,
     publish: bool,
     published: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        let (pin, pin_p) =
-            match crate::store::host::read_buf_mode(index, SIFT_DIRECTORY_BLKNO, 3, 0, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+        let (pin, pin_p) = try_read_buf(index, SIFT_DIRECTORY_BLKNO, 3, 0)?;
         let mut ba = pg_leaf!(InspectRuntime; n0: 2);
         ba.read();
         let peek_chained = dir_is_chained(dir_ptr(pin_p));
@@ -47,38 +42,21 @@ pub fn store_update_rs(
         let xid_ok = !in_vac && (top_fxid != 0 || !in_par);
         let mut safexid = 0u64;
         if pending && xid_ok {
-            let mut xa = pg_leaf!(StoreLock; n0: 14);
-            crate::try_status!(xa.call(err));
-            safexid = xa.u0;
+            safexid = pg_leaf!(StoreLock; n0: 14).try_run()?.u0;
         }
-        let mut ga = pg_leaf!(StoreGate; n0: 1, b0: pending);
-        crate::try_status!(ga.call(err));
+        pg_leaf!(StoreGate; n0: 1, b0: pending).try_call()?;
         #[cfg(feature = "testing")]
-        {
-            let mut da = pg_leaf!(StoreGate; n0: 4);
-            crate::try_status!(da.call(err));
-        }
-        let (mut mb, mut db) = (INVALID_BUFFER, INVALID_BUFFER);
-        crate::try_status!(lock_meta_rs(index, PG_BUF_EXCL as i32, &mut mb, err));
-        if publish {
-            let st = lock_dir_rs(index, PG_BUF_EXCL as i32, &mut db, err);
-            if !st.is_ok() {
-                UnlockReleaseBuffer(mb);
-                return st;
-            }
-        }
+        pg_leaf!(StoreGate; n0: 4).try_call()?;
+        let mb_guard = LockedBuf::new(try_lock_meta(index, PG_BUF_EXCL as i32)?, ptr::null_mut());
+        let mb = mb_guard.buf;
+        let db_guard = if publish {
+            LockedBuf::new(try_lock_dir(index, PG_BUF_EXCL as i32)?, ptr::null_mut())
+        } else {
+            LockedBuf::invalid()
+        };
+        let db = db_guard.buf;
         #[cfg(feature = "testing")]
-        {
-            let mut da = pg_leaf!(StoreGate; n0: 5, b0: false);
-            let st = da.call(err);
-            if !st.is_ok() {
-                if publish {
-                    UnlockReleaseBuffer(db);
-                }
-                UnlockReleaseBuffer(mb);
-                return st;
-            }
-        }
+        pg_leaf!(StoreGate; n0: 5, b0: false).try_call()?;
         let db_chained = publish && dir_is_chained(dir_ptr(buf_page_info(db).page));
         if (pending || (db_chained && !chg.immediate && !sp_excl)) && safexid == 0 {
             safexid = crate::store::host::ReadNextFullTransactionId();
@@ -91,46 +69,32 @@ pub fn store_update_rs(
             _pad: 0,
         };
         if !publish && chg.nrelease > 0 {
-            let st = crate::guard::run_ffi(err, || {
-                sift_rs_f1_prepare_free(
-                    index,
-                    mb,
-                    opt_slice(chg.release, chg.nrelease.max(0) as usize),
-                    safexid,
-                    &mut plan,
-                )
-            });
-            if !st.is_ok() {
-                UnlockReleaseBuffer(mb);
-                return st;
-            }
+            sift_rs_f1_prepare_free(
+                index,
+                mb,
+                opt_slice(chg.release, chg.nrelease.max(0) as usize),
+                safexid,
+                &mut plan,
+            )?;
         }
-        let mut xs = CSiftXlog::default();
-        let (mut mp, mut dp, mut fp) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        let mut xp = ptr::null_mut();
-        let mut st = xlog_start(index, &mut xs, err);
-        if st.is_ok() {
-            st = xlog_register(&mut xs, mb, 0, &mut mp, err);
-        }
-        if st.is_ok() && publish {
-            st = xlog_register(&mut xs, db, 0, &mut dp, err);
-        }
-        if st.is_ok() && plan.flbuf != INVALID_BUFFER {
-            st = xlog_register(&mut xs, plan.flbuf, 0, &mut fp, err);
-        }
-        if st.is_ok() && chg.extra != INVALID_BUFFER {
-            st = xlog_register(&mut xs, chg.extra, 0, &mut xp, err);
-        }
-        if !st.is_ok() {
-            if plan.flbuf != INVALID_BUFFER {
-                UnlockReleaseBuffer(plan.flbuf);
-            }
-            if publish {
-                UnlockReleaseBuffer(db);
-            }
-            UnlockReleaseBuffer(mb);
-            return st;
-        }
+        let mut fl_guard = LockedBuf::new(plan.flbuf, ptr::null_mut());
+        let mut xs = try_xlog_start(index)?;
+        let mp = try_xlog_register(&mut xs, mb, 0)?;
+        let dp = if publish {
+            try_xlog_register(&mut xs, db, 0)?
+        } else {
+            ptr::null_mut()
+        };
+        let mut fp = if plan.flbuf != INVALID_BUFFER {
+            try_xlog_register(&mut xs, plan.flbuf, 0)?
+        } else {
+            ptr::null_mut()
+        };
+        let xp = if chg.extra != INVALID_BUFFER {
+            try_xlog_register(&mut xs, chg.extra, 0)?
+        } else {
+            ptr::null_mut()
+        };
         let mb_used = buf_page_info(mb).used as usize;
         if mb_used < SIFT_META_SIZE {
             sift_pg_base::zero::zero_slice(
@@ -171,21 +135,16 @@ pub fn store_update_rs(
             let (enold, oldp) = if echained {
                 let root = ptr::read_unaligned(dpage.add(8).cast::<u32>());
                 let (mut op, mut n) = (ptr::null_mut(), 0i32);
-                let st = crate::guard::run_ffi(err, || {
-                    sift_rs_f1_dirchain_load(
-                        index,
-                        root,
-                        u64::from(d_ver),
-                        &mut op,
-                        &mut echain,
-                        &mut n,
-                    )
-                });
-                if !st.is_ok() {
-                    let _ = xlog_abort(&mut xs, err);
-                    UnlockReleaseBuffer(db);
-                    UnlockReleaseBuffer(mb);
-                    return st;
+                if let Err(e) = sift_rs_f1_dirchain_load(
+                    index,
+                    root,
+                    u64::from(d_ver),
+                    &mut op,
+                    &mut echain,
+                    &mut n,
+                ) {
+                    let _ = try_xlog_abort(&mut xs);
+                    return Err(e);
                 }
                 (n, op)
             } else {
@@ -193,30 +152,32 @@ pub fn store_update_rs(
                 (n, dpage.add(8).cast::<CSiftSegEntry>())
             };
             let ecap = enold + chg.nadd;
-            edir = sift_host_alloc(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                dir_used(ecap.max(0) as usize),
-                8,
-                false,
-                err,
-            )
-            .cast();
-            eold = sift_host_alloc(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                enold.max(1) as usize * size_of::<CSiftSegEntry>(),
-                8,
-                false,
-                err,
-            )
-            .cast();
-            if edir.is_null() || eold.is_null() {
-                let _ = xlog_abort(&mut xs, err);
-                cleanup_scratch(&mut parts, edir, eold, erel, &echain);
-                UnlockReleaseBuffer(db);
-                UnlockReleaseBuffer(mb);
-                return SiftStatus::ErrOom;
+            let alloc_res = (|| -> Result<(*mut u8, *mut CSiftSegEntry), SiftError> {
+                let p1 = crate::common::pg_alloc_aligned(
+                    ptr::null_mut(),
+                    dir_used(ecap.max(0) as usize),
+                    8,
+                    false,
+                )?;
+                let p2 = crate::common::pg_alloc_aligned(
+                    ptr::null_mut(),
+                    enold.max(1) as usize * size_of::<CSiftSegEntry>(),
+                    8,
+                    false,
+                )
+                .inspect_err(|_| sift_host_free(p1))?;
+                Ok((p1, p2.cast()))
+            })();
+            match alloc_res {
+                Ok((p1, p2)) => {
+                    edir = p1;
+                    eold = p2;
+                }
+                Err(e) => {
+                    let _ = try_xlog_abort(&mut xs);
+                    cleanup_scratch(&mut parts, edir, eold, erel, &echain);
+                    return Err(e);
+                }
             }
             ptr::write_unaligned(edir.cast::<u32>(), d_ver);
             ptr::write_unaligned(edir.add(4).cast::<u16>(), enold as u16);
@@ -237,52 +198,51 @@ pub fn store_update_rs(
                 );
                 sift_host_free(oldp);
             }
-            if chg.fn_cb.is_some() {
-                let mut ma = pg_leaf!(StoreCallback; n0: 11, p0: ptr::from_mut(&mut parts), p1: ptr::from_ref(chg).cast_mut());
-                ma.p2 = meta_ptr(mp).cast();
-                ma.p3 = edir.cast();
-                ma.p4 = xp.cast();
-                let st = ma.call(err);
-                if !st.is_ok() {
-                    let _ = xlog_abort(&mut xs, err);
-                    cleanup_scratch(&mut parts, edir, eold, erel, &echain);
-                    UnlockReleaseBuffer(db);
-                    UnlockReleaseBuffer(mb);
-                    return st;
-                }
+            if chg.fn_cb.is_some()
+                && let Err(e) = pg_leaf!(
+                    StoreCallback;
+                    n0: 11,
+                    p0: ptr::from_mut(&mut parts),
+                    p1: ptr::from_ref(chg).cast_mut(),
+                    p2: meta_ptr(mp),
+                    p3: edir,
+                    p4: xp
+                )
+                .try_call()
+            {
+                let _ = try_xlog_abort(&mut xs);
+                cleanup_scratch(&mut parts, edir, eold, erel, &echain);
+                return Err(e);
             }
             let edir_nsegs = i32::from(ptr::read_unaligned(edir.add(4).cast::<u16>()));
             let edir_segs = edir.add(8).cast::<CSiftSegEntry>();
             if edir_nsegs > ecap {
-                let _ = xlog_abort(&mut xs, err);
+                let _ = try_xlog_abort(&mut xs);
                 cleanup_scratch(&mut parts, edir, eold, erel, &echain);
-                UnlockReleaseBuffer(db);
-                UnlockReleaseBuffer(mb);
                 let msg = format!(
                     "sift: a directory mutator added {} entries, its bound (SiftDirChange.nadd) is {}",
                     edir_nsegs - enold,
                     chg.nadd
                 );
-                return raise_ereport(PG_ELEVEL_ERROR, 0, &msg, None, None, err);
+                return try_raise_ereport(PG_ELEVEL_ERROR, 0, &msg, None, None);
             }
             let (ver, mut dparts) = (u64::from(d_ver) + 1, ptr::null_mut());
             let ndparts = if parts.n > 0 {
                 let mut nd = 0i32;
-                let st = dirpart_arrange_rs(
-                    index,
-                    ptr::from_ref(&parts).cast(),
-                    edir_segs,
-                    edir_nsegs,
-                    &mut dparts,
-                    &mut nd,
-                    &mut *err,
-                );
-                if !st.is_ok() {
-                    let _ = xlog_abort(&mut xs, err);
+                if let Err(e) = crate::guard::call_host(|eb| {
+                    dirpart_arrange_rs(
+                        index,
+                        ptr::from_ref(&parts).cast(),
+                        edir_segs,
+                        edir_nsegs,
+                        &mut dparts,
+                        &mut nd,
+                        eb,
+                    )
+                }) {
+                    let _ = try_xlog_abort(&mut xs);
                     cleanup_scratch(&mut parts, edir, eold, erel, &echain);
-                    UnlockReleaseBuffer(db);
-                    UnlockReleaseBuffer(mb);
-                    return st;
+                    return Err(e);
                 }
                 nd
             } else {
@@ -299,74 +259,46 @@ pub fn store_update_rs(
                              edir: *mut u8,
                              eold: *mut CSiftSegEntry,
                              erel: *mut CSiftExtent,
-                             echain: &CSiftDirChain,
-                             flbuf: i32| {
+                             echain: &CSiftDirChain| {
                 sift_pg_base::guard::free_opt(dparts);
-                let _ = xlog_abort(xs, err);
+                let _ = try_xlog_abort(xs);
                 cleanup_scratch(parts, edir, eold, erel, echain);
-                if flbuf != INVALID_BUFFER {
-                    UnlockReleaseBuffer(flbuf);
-                }
-                UnlockReleaseBuffer(db);
-                UnlockReleaseBuffer(mb);
             };
-            let cst = crate::guard::run_ffi(err, || {
-                sift_rs_f1_check_dir_result(
-                    index,
-                    b_magic,
-                    b_hwm,
-                    b_fl,
-                    b_ng,
-                    a_magic,
-                    a_hwm,
-                    a_fl,
-                    a_ng,
-                    edir_segs,
-                    edir_nsegs,
-                    SIFT_DIR_WIDE_MAX as i32,
-                    max_fmt,
-                )
-            });
-            if !cst.is_ok() {
-                abort_pub(
-                    dparts,
-                    &mut xs,
-                    &mut parts,
-                    edir,
-                    eold,
-                    erel,
-                    &echain,
-                    INVALID_BUFFER,
-                );
-                return cst;
+            if let Err(e) = sift_rs_f1_check_dir_result(
+                index,
+                b_magic,
+                b_hwm,
+                b_fl,
+                b_ng,
+                a_magic,
+                a_hwm,
+                a_fl,
+                a_ng,
+                edir_segs,
+                edir_nsegs,
+                SIFT_DIR_WIDE_MAX as i32,
+                max_fmt,
+            ) {
+                abort_pub(dparts, &mut xs, &mut parts, edir, eold, erel, &echain);
+                return Err(e);
             }
             let rel_cap = chg.nrelease.max(0) as usize
                 + echain.nleaves as usize
                 + echain.ninner as usize
                 + 2
                 + edir_nsegs.max(0) as usize;
-            erel = sift_host_alloc(
-                ptr::null_mut(),
+            erel = match crate::common::pg_alloc_aligned(
                 ptr::null_mut(),
                 rel_cap * size_of::<CSiftExtent>(),
                 8,
                 false,
-                err,
-            )
-            .cast();
-            if erel.is_null() {
-                abort_pub(
-                    dparts,
-                    &mut xs,
-                    &mut parts,
-                    edir,
-                    eold,
-                    erel,
-                    &echain,
-                    INVALID_BUFFER,
-                );
-                return SiftStatus::ErrOom;
-            }
+            ) {
+                Ok(p) => p.cast(),
+                Err(e) => {
+                    abort_pub(dparts, &mut xs, &mut parts, edir, eold, erel, &echain);
+                    return Err(e);
+                }
+            };
             if chg.nrelease > 0 {
                 sift_pg_base::guard::copy_opt(chg.release, erel, chg.nrelease.max(0) as usize);
             }
@@ -389,107 +321,62 @@ pub fn store_update_rs(
                 } else {
                     INVALID_BLOCK_NUMBER
                 };
-                let st = crate::guard::run_ffi(err, || {
-                    sift_rs_f1_dirchain_write(
-                        index,
-                        mb,
-                        ver,
-                        if echained { &echain } else { ptr::null() },
-                        eold,
-                        opt_slice(edir_segs, edir_nsegs.max(0) as usize),
-                        opt_slice(dparts, ndparts.max(0) as usize),
-                        below,
-                        chg.chain_below_mode as i32,
-                        erel,
-                        &mut enrel,
-                        &mut root,
-                    )
-                });
-                if !st.is_ok() {
-                    abort_pub(
-                        dparts,
-                        &mut xs,
-                        &mut parts,
-                        edir,
-                        eold,
-                        erel,
-                        &echain,
-                        INVALID_BUFFER,
-                    );
-                    return st;
+                if let Err(e) = sift_rs_f1_dirchain_write(
+                    index,
+                    mb,
+                    ver,
+                    if echained { &echain } else { ptr::null() },
+                    eold,
+                    opt_slice(edir_segs, edir_nsegs.max(0) as usize),
+                    opt_slice(dparts, ndparts.max(0) as usize),
+                    below,
+                    chg.chain_below_mode as i32,
+                    erel,
+                    &mut enrel,
+                    &mut root,
+                ) {
+                    abort_pub(dparts, &mut xs, &mut parts, edir, eold, erel, &echain);
+                    return Err(e);
                 }
                 if root == INVALID_BLOCK_NUMBER {
                     if !chg.chain_deferred.is_null() {
                         *chg.chain_deferred = true;
                     }
-                    abort_pub(
-                        dparts,
-                        &mut xs,
-                        &mut parts,
-                        edir,
-                        eold,
-                        erel,
-                        &echain,
-                        INVALID_BUFFER,
-                    );
+                    abort_pub(dparts, &mut xs, &mut parts, edir, eold, erel, &echain);
+                    drop(fl_guard);
+                    drop(db_guard);
+                    drop(mb_guard);
                     #[cfg(feature = "testing")]
-                    {
-                        let _ = crate::store::host::dir_test_op(7, false, err);
-                    }
-                    return SiftStatus::Ok;
+                    let _ = pg_leaf!(StoreGate; n0: 7, b0: false).try_call();
+                    return Ok(());
                 }
                 #[cfg(feature = "testing")]
-                {
-                    let st = crate::store::host::dir_test_op(6, false, err);
-                    if !st.is_ok() {
-                        abort_pub(
-                            dparts,
-                            &mut xs,
-                            &mut parts,
-                            edir,
-                            eold,
-                            erel,
-                            &echain,
-                            INVALID_BUFFER,
-                        );
-                        return st;
-                    }
+                if let Err(e) = pg_leaf!(StoreGate; n0: 6, b0: false).try_call() {
+                    abort_pub(dparts, &mut xs, &mut parts, edir, eold, erel, &echain);
+                    return Err(e);
                 }
-                {
-                    ptr::write_unaligned(dpage.add(4).cast::<u16>(), 0u16);
-                    ptr::write_unaligned(dpage.add(6).cast::<u16>(), SIFT_DIR_CHAINED);
-                    ptr::write_unaligned(dpage.add(8).cast::<u32>(), root);
-                    page_set_used(dp, SIFT_DIR_CHAINED_USED);
-                    let mp_minor = meta_ptr(mp).add(SIFT_META_OFF_MINOR).cast::<u16>();
-                    let cur_m = ptr::read_unaligned(mp_minor);
-                    ptr::write_unaligned(mp_minor, cur_m.max(SIFT_FORMAT_MINOR_DIRCHAIN));
-                }
+                ptr::write_unaligned(dpage.add(4).cast::<u16>(), 0u16);
+                ptr::write_unaligned(dpage.add(6).cast::<u16>(), SIFT_DIR_CHAINED);
+                ptr::write_unaligned(dpage.add(8).cast::<u32>(), root);
+                page_set_used(dp, SIFT_DIR_CHAINED_USED);
+                let mp_minor = meta_ptr(mp).add(SIFT_META_OFF_MINOR).cast::<u16>();
+                let cur_m = ptr::read_unaligned(mp_minor);
+                ptr::write_unaligned(mp_minor, cur_m.max(SIFT_FORMAT_MINOR_DIRCHAIN));
             }
             ptr::write_unaligned(dpage.cast::<u32>(), ver as u32);
-            if enrel > 0 {
-                let st = crate::guard::run_ffi(err, || {
-                    sift_rs_f1_prepare_free(
-                        index,
-                        mb,
-                        opt_slice(erel, enrel.max(0) as usize),
-                        safexid,
-                        &mut plan,
-                    )
-                });
-                if !st.is_ok() {
-                    abort_pub(
-                        dparts,
-                        &mut xs,
-                        &mut parts,
-                        edir,
-                        eold,
-                        erel,
-                        &echain,
-                        INVALID_BUFFER,
-                    );
-                    return st;
-                }
+            if enrel > 0
+                && let Err(e) = sift_rs_f1_prepare_free(
+                    index,
+                    mb,
+                    opt_slice(erel, enrel.max(0) as usize),
+                    safexid,
+                    &mut plan,
+                )
+            {
+                abort_pub(dparts, &mut xs, &mut parts, edir, eold, erel, &echain);
+                return Err(e);
             }
+            fl_guard.buf = plan.flbuf;
             let live_m = meta_ptr(buf_page_info(mb).page);
             sift_pg_base::guard::copy_opt(
                 live_m.add(SIFT_META_OFF_HWM),
@@ -503,20 +390,21 @@ pub fn store_update_rs(
             );
             sift_pg_base::guard::free_opt(dparts);
             if plan.flbuf != INVALID_BUFFER {
-                let st = xlog_register(&mut xs, plan.flbuf, 0, &mut fp, err);
-                if !st.is_ok() {
-                    abort_pub(
-                        ptr::null_mut(),
-                        &mut xs,
-                        &mut parts,
-                        edir,
-                        eold,
-                        erel,
-                        &echain,
-                        plan.flbuf,
-                    );
-                    return st;
-                }
+                fp = match try_xlog_register(&mut xs, plan.flbuf, 0) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        abort_pub(
+                            ptr::null_mut(),
+                            &mut xs,
+                            &mut parts,
+                            edir,
+                            eold,
+                            erel,
+                            &echain,
+                        );
+                        return Err(e);
+                    }
+                };
             }
             let m_now = &*(meta_ptr(mp).cast::<[u8; SIFT_META_SIZE]>());
             if meta_extended(m_now) {
@@ -536,11 +424,9 @@ pub fn store_update_rs(
                     SIFT_FORMAT_MINOR_VERS,
                     SIFT_FORMAT_MINOR_BASE,
                 );
-                {
-                    let mp_minor = meta_ptr(mp).add(SIFT_META_OFF_MINOR).cast::<u16>();
-                    let cur_m = ptr::read_unaligned(mp_minor);
-                    ptr::write_unaligned(mp_minor, cur_m.max(m));
-                }
+                let mp_minor = meta_ptr(mp).add(SIFT_META_OFF_MINOR).cast::<u16>();
+                let cur_m = ptr::read_unaligned(mp_minor);
+                ptr::write_unaligned(mp_minor, cur_m.max(m));
             }
         }
         apply_free(meta_ptr(mp).cast(), fp.cast(), &plan);
@@ -549,59 +435,48 @@ pub fn store_update_rs(
             let mut ha = pg_leaf!(InspectRuntime; n0: 0);
             ha.read();
         }
-        let st = xlog_finish(&mut xs, err);
+        let finish_res = try_xlog_finish(&mut xs);
         if publish {
             cleanup_scratch(&mut parts, edir, eold, erel, &echain);
         }
-        if !st.is_ok() {
+        if let Err(e) = finish_res {
             if hold_inval {
                 let mut ra = pg_leaf!(InspectRuntime; n0: 1);
                 ra.read();
             }
-            if plan.flbuf != INVALID_BUFFER {
-                UnlockReleaseBuffer(plan.flbuf);
-            }
-            if publish {
-                UnlockReleaseBuffer(db);
-            }
-            UnlockReleaseBuffer(mb);
-            return st;
+            return Err(e);
         }
         #[cfg(feature = "testing")]
-        {
-            let mut da = pg_leaf!(StoreGate; n0: 5, b0: true);
-            let _ = da.call(err);
-        }
+        let _ = pg_leaf!(StoreGate; n0: 5, b0: true).try_call();
         if !published.is_null() {
             let wt = published.cast::<crate::store::types::CSiftF1WriteTarget>();
             ptr::write_unaligned(&raw mut (*wt).nspare, 0);
             ptr::write_unaligned(&raw mut (*wt).ntaken, 0);
         }
-        if plan.flbuf != INVALID_BUFFER {
-            UnlockReleaseBuffer(plan.flbuf);
-        }
-        if publish {
-            UnlockReleaseBuffer(db);
-        }
-        UnlockReleaseBuffer(mb);
+        drop(fl_guard);
+        drop(db_guard);
+        drop(mb_guard);
         if hold_inval {
-            let _ = inval_mapping_rs(index, &mut *err);
+            let _ = try_inval_mapping(index);
             let mut ra = pg_leaf!(InspectRuntime; n0: 1);
             ra.read();
         }
         #[cfg(feature = "testing")]
-        {
-            let mut da = pg_leaf!(StoreGate; n0: 7, b0: publish);
-            crate::try_status!(da.call(err));
-        }
-        SiftStatus::Ok
+        pg_leaf!(StoreGate; n0: 7, b0: publish).try_call()?;
+        Ok(())
     }
+}
+pub(crate) fn try_dir_update(
+    index: *mut sift_abi::HostRel,
+    chg: &CSiftDirChange,
+) -> Result<(), SiftError> {
+    try_store_update(index, chg, true, ptr::null_mut())
 }
 pub fn dir_update_rs(
     index: *mut sift_abi::HostRel,
     chg: &CSiftDirChange,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    store_update_rs(index, chg, true, ptr::null_mut(), err)
+    unsafe { crate::guard::run_ffi(err, || try_dir_update(index, chg)) }
 }
 /* ---- Freelist walk, stats, below, profile (`f1_pg.c` section 4) ---- */

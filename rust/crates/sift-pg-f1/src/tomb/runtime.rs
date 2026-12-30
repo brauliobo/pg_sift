@@ -25,12 +25,8 @@ use sift_maint::tomb_alg::{
     drop_spent_locks, find_tomb_run, merge_tombs_in_place, tomb_gallop, tomb_radix_sort,
     tomb_run_in_range,
 };
-use sift_pg_base::host_result;
 pub(crate) fn tomb_corrupt(rel: *mut HostRel, detail: &str) -> SiftError {
-    let mut cbuf = Vec::with_capacity(detail.len() + 1);
-    cbuf.extend_from_slice(detail.as_bytes());
-    cbuf.push(0);
-    if let Err(e) = host_result!(sift_f1lt_tomb_corrupt_try(rel, cbuf.as_ptr().cast())) {
+    if let Err(e) = crate::tomb::ops::tomb_corrupt_rs(rel, detail) {
         return e;
     }
     let mut name_buf = [0u8; 128];
@@ -177,7 +173,7 @@ fn tomb_spill_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> {
         t.nents = 0;
         t.capents = 0;
         if !t.hotm.is_null() {
-            host_result!(sift_f1lt_hotm_spill_try(&mut t.hotm, &mut t.hotspilled))?;
+            sift_f1lt_hotm_spill_try(&mut t.hotm, &mut t.hotspilled)?;
         }
         Ok(())
     }
@@ -192,12 +188,7 @@ fn tomb_add_inner(
         let (dvecs, dv_oldest) =
             scan_tomb_batch(as_tomb_slice(batch), t.dv_oldest, |succ, pred| {
                 if hot_err.is_none()
-                    && let Err(e) = sift_pg_base::host_result!(sift_f1lt_hotm_enter_try(
-                        &mut t.hotm,
-                        t.cxt,
-                        succ,
-                        pred
-                    ))
+                    && let Err(e) = sift_f1lt_hotm_enter_try(&mut t.hotm, t.cxt, succ, pred)
                 {
                     hot_err = Some(e);
                 }
@@ -258,18 +249,10 @@ unsafe fn tomb_sync_hdr_inner(
                 t.lastcnt = 0;
                 t.followed = true;
             }
-        } else {
-            let mut n = 0u64;
-            let pub_ok = host_out(false, |output, err| {
-                sift_f1lt_tomb_table_count_try(rel, e_ptr, t, &mut n, output, err)
-            })?;
-            if pub_ok {
-                return Ok(Some((e_ptr, n, t.last, true)));
-            }
+        } else if let Some(n) = sift_f1lt_tomb_table_count_try(rel, e_ptr, t)? {
+            return Ok(Some((e_ptr, n, t.last, true)));
         }
-        let info = host_out(CTombHdrInfo::default(), |output, err| {
-            sift_f1lt_read_tomb_hdr_try(rel, e_ptr, output, err)
-        })?;
+        let info = sift_f1lt_read_tomb_hdr_try(rel, e_ptr)?;
         t.published = info.nentries;
         t.head = info.head;
         t.dir_head = info.dir_head;
@@ -446,18 +429,15 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
         };
         while blk != INVALID_BLOCK_NUMBER {
             let from = if blk == last { lc } else { 0 };
-            sift_pg_base::guard::call_host(|__err| {
-                sift_f1lt_read_tomb_page_try(
-                    rel,
-                    seg.generation,
-                    blk,
-                    from,
-                    pub_mode && !maint,
-                    n - synced,
-                    &mut rd,
-                    __err,
-                )
-            })?;
+            sift_f1lt_read_tomb_page_try(
+                rel,
+                seg.generation,
+                blk,
+                from,
+                pub_mode && !maint,
+                n - synced,
+                &mut rd,
+            )?;
             vis = vis.saturating_add(1);
             if vis > 4096 {
                 let nblks = host_out(0u32, |output, err| {

@@ -46,7 +46,12 @@ pub(crate) unsafe fn sift_rs_f1_orphan_sweep(
     freed_out: *mut i64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_host_try(err, |eb| sift_f1s_orphan_sweep_try(index, freed_out, eb)) }
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            *freed_out = sift_f1s_orphan_sweep_try(index)?;
+            Ok(())
+        })
+    }
 }
 pub(crate) fn sift_rs_f1_report_fallback(
     index: *mut HostRel,

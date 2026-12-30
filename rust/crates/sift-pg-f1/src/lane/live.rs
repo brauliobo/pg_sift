@@ -3,19 +3,21 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) mod prelude {
     pub(crate) use crate::bm25::bmw128::sift_live2_bounds_checksum;
-    pub(crate) use crate::c::{sift_host_alloc, sift_host_free};
+    pub(crate) use crate::c::sift_host_free;
+    pub(crate) use crate::common::LockedBuf;
     pub(crate) use crate::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET};
     pub(crate) use crate::store::host::{
         CSiftXlog, LockBuffer, MAX_GENERIC_XLOG_PAGES, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR,
-        PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, ReadBufOpArgs, ReleaseBuffer, SIFT_PT_LIVE,
-        SIFT_PT_SEGHEADER, UnlockReleaseBuffer, buf_page_info, check_page_rs, page_init_img,
-        page_set_used, raise_ereport, raise_seg_corrupt, read_buf_op, sift_spool_close,
-        sift_spool_len, xlog_abort, xlog_finish, xlog_register, xlog_start,
+        PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, ReleaseBuffer, SIFT_PT_LIVE, SIFT_PT_SEGHEADER,
+        UnlockReleaseBuffer, buf_page_info, page_init_img, page_set_used, sift_spool_close,
+        sift_spool_len, try_check_page, try_lock_buf, try_raise_ereport, try_raise_seg_corrupt,
+        try_read_buf, try_read_checked_buf, try_xlog_abort, try_xlog_finish, try_xlog_register,
+        try_xlog_start,
     };
     pub(crate) use crate::store::ops::CSiftDirChange;
     pub(crate) use crate::store::ops::CSiftDirSnapshot;
-    pub(crate) use crate::store::ops::dir_update_rs;
     pub(crate) use crate::store::types::{CSiftExtent, CSiftSegEntry};
+    pub(crate) use crate::store::upd_run::try_dir_update;
     pub(crate) use crate::table::col::live::{
         SiftLive2BoundsHdrC, SiftLive2HeaderDataC, SiftSegEntryC, dir_clear_order_rs,
         live_bits_unpack_rs, live_check_rs, live_fill_page_rs, live2_bounds_cap_rs,
@@ -24,12 +26,13 @@ pub(crate) mod prelude {
     pub(crate) use core::ffi::{c_int, c_void};
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
+    pub(crate) use sift_abi::SiftErrBuf;
     pub(crate) use sift_abi::align::align8_u64;
     pub(crate) use sift_abi::format::SIFT_PAGE_PAYLOAD;
-    pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-    pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
+    pub(crate) use sift_abi::pg::INVALID_BUFFER;
     pub(crate) use sift_f1_store::live::SIFT_LIVE2_BOUNDS_MAGIC;
-    pub(crate) use sift_pg_base::pg::frame::pg_rs_call;
+    pub(crate) use sift_host::SiftError;
+    pub(crate) use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 }
 use self::prelude::*;
 pub(crate) use crate::bm25::consts::SIFT_SEG_DIRTY;
@@ -84,29 +87,16 @@ pub(crate) use crate::common::eb_msg;
 pub(crate) fn seg_read_header_used_rs(
     index: *mut sift_abi::HostRel,
     entry: &CSiftSegEntry,
-    used_out: &mut u32,
-    copy_out: &mut *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(u32, *mut u8), SiftError> {
     unsafe {
-        let (buf, page) = match crate::store::host::read_buf_mode(
+        let (buf, page) = try_read_checked_buf(
             index,
             entry.header_blk,
-            0,
             PG_BUF_SHARE,
-            err,
-        ) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        let guard = crate::common::LockedBuf::new(buf, page);
-        crate::try_status!(check_page_rs(
-            index,
-            guard.buf,
-            SIFT_PT_SEGHEADER,
+            SIFT_PT_SEGHEADER as u32,
             entry.generation,
-            err
-        ));
+        )?;
+        let guard = LockedBuf::new(buf, page);
         let used = buf_page_info(guard.buf).used;
         let h = guard.page.add(SIFT_PAGE_DATA_OFFSET);
         let nextents = if (used as usize) >= SIFT_SEGHEADER_EXTENTS_OFF {
@@ -120,59 +110,37 @@ pub(crate) fn seg_read_header_used_rs(
         {
             drop(guard);
             let msg = format!("Header block {} holds {used} bytes.", entry.header_blk);
-            return raise_seg_corrupt(index, entry.generation, &msg, err);
+            try_raise_seg_corrupt(index, entry.generation, &msg)?;
         }
-        let copy = sift_host_alloc(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            used as usize,
-            8,
-            false,
-            err,
-        )
-        .cast::<u8>();
-        if copy.is_null() {
-            return SiftStatus::ErrOom;
-        }
+        let copy = crate::common::pg_alloc_aligned(ptr::null_mut(), used as usize, 8, false)?;
         sift_pg_base::guard::copy_opt(h, copy, used as usize);
-        *used_out = used;
-        *copy_out = copy;
-        SiftStatus::Ok
+        Ok((used, copy))
     }
 }
-fn live_blk_for_byte(l: &CSiftLiveBridge, b: u64, err: &mut SiftErrBuf) -> Result<u32, SiftStatus> {
+fn live_blk_for_byte(l: &CSiftLiveBridge, b: u64) -> Result<u32, SiftError> {
     let pg_idx = payload_page(b);
     if pg_idx >= l.npages {
         let msg = format!("Liveness byte {b} lies past {} LIVE pages.", l.npages);
-        return Err(raise_seg_corrupt(l.index, l.generation, &msg, err));
+        try_raise_seg_corrupt(l.index, l.generation, &msg)?;
     }
     Ok(l.first + pg_idx)
 }
-fn live_read_byte_at(
-    l: &CSiftLiveBridge,
-    b: u64,
-    blk: u32,
-    buf: i32,
-    out: &mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+fn live_read_byte_at(l: &CSiftLiveBridge, b: u64, blk: u32, buf: i32) -> Result<u8, SiftError> {
     let info = buf_page_info(buf);
     let off = payload_off(b);
     if off >= info.used as usize {
         let msg = format!("Liveness byte {b} lies past the written bytes of block {blk}.");
-        return raise_seg_corrupt(l.index, l.generation, &msg, err);
+        try_raise_seg_corrupt(l.index, l.generation, &msg)?;
     }
-    *out = unsafe { *info.page.add(SIFT_PAGE_DATA_OFFSET + off) };
-    SiftStatus::Ok
+    Ok(unsafe { *info.page.add(SIFT_PAGE_DATA_OFFSET + off) })
 }
 fn live_ensure_buf(
     l: &CSiftLiveBridge,
     b: u64,
     slot: &mut i32,
     lock_share: bool,
-    err: &mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
-    let blk = live_blk_for_byte(l, b, err)?;
+) -> Result<u32, SiftError> {
+    let blk = live_blk_for_byte(l, b)?;
     if *slot == INVALID_BUFFER || buf_page_info(*slot).blk != blk {
         if *slot != INVALID_BUFFER {
             unsafe {
@@ -185,93 +153,61 @@ fn live_ensure_buf(
             *slot = INVALID_BUFFER;
         }
         let (nb, _) = if lock_share {
-            crate::store::host::read_checked_buf(
-                l.index,
-                blk,
-                PG_BUF_SHARE,
-                SIFT_PT_LIVE,
-                l.generation,
-                err,
-            )?
+            try_read_checked_buf(l.index, blk, PG_BUF_SHARE, SIFT_PT_LIVE, l.generation)?
         } else {
-            crate::store::host::read_buf_mode(l.index, blk, 0, 0, err)?
+            try_read_buf(l.index, blk, 0, 0)?
         };
         *slot = nb;
     }
     Ok(blk)
 }
-pub(crate) fn live_byte_rs(
-    l: &CSiftLiveBridge,
-    b: u64,
-    buf: &mut i32,
-    out: &mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let blk = sift_pg_base::try_status!(value, live_ensure_buf(l, b, buf, true, err));
-    live_read_byte_at(l, b, blk, *buf, out, err)
+pub(crate) fn live_byte_rs(l: &CSiftLiveBridge, b: u64, buf: &mut i32) -> Result<u8, SiftError> {
+    let blk = live_ensure_buf(l, b, buf, true)?;
+    live_read_byte_at(l, b, blk, *buf)
 }
 pub(crate) fn live_byte_kept_rs(
     l: &CSiftLiveBridge,
     b: u64,
     pin: &mut i32,
-    out: &mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let blk = sift_pg_base::try_status!(value, live_ensure_buf(l, b, pin, false, err));
-        let mut cond = false;
-        crate::try_status!(crate::store::host::lock_buf_op(
-            *pin,
-            PG_BUF_SHARE,
-            &mut cond,
-            err
-        ));
-        let st = check_page_rs(l.index, *pin, SIFT_PT_LIVE, l.generation, err);
-        if !st.is_ok() {
-            LockBuffer(*pin, sift_pg_base::pg::BufferLock::UNLOCK.as_raw());
-            return st;
-        }
-        let st = live_read_byte_at(l, b, blk, *pin, out, err);
-        LockBuffer(*pin, sift_pg_base::pg::BufferLock::UNLOCK.as_raw());
-        st
-    }
+) -> Result<u8, SiftError> {
+    let blk = live_ensure_buf(l, b, pin, false)?;
+    try_lock_buf(*pin, PG_BUF_SHARE)?;
+    let res = try_check_page(l.index, *pin, SIFT_PT_LIVE, l.generation)
+        .and_then(|()| live_read_byte_at(l, b, blk, *pin));
+    unsafe { LockBuffer(*pin, sift_pg_base::pg::BufferLock::UNLOCK.as_raw()) };
+    res
 }
 pub(crate) fn live_copy_rs(
     l: &CSiftLiveBridge,
     mut b: u64,
     mut len: u64,
     mut out: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         while len > 0 {
             let off = payload_off(b);
             let n = (len as usize).min(SIFT_PAGE_PAYLOAD - off);
-            let (mut buf, mut _byte) = (INVALID_BUFFER, 0u8);
-            let st = live_byte_rs(l, b, &mut buf, &mut _byte, err);
-            if !st.is_ok() {
-                if buf != INVALID_BUFFER {
-                    UnlockReleaseBuffer(buf);
-                }
-                return st;
-            }
+            let mut buf = INVALID_BUFFER;
+            let res = live_byte_rs(l, b, &mut buf);
+            let guard = LockedBuf::new(buf, ptr::null_mut());
+            res?;
             let info = buf_page_info(buf);
             if off + n > info.used as usize {
                 let bno = info.blk;
-                UnlockReleaseBuffer(buf);
+                drop(guard);
                 let msg = format!(
                     "Liveness bytes {b}..{} lie past the written bytes of block {bno}.",
                     b + n as u64
                 );
-                return raise_seg_corrupt(l.index, l.generation, &msg, err);
+                return try_raise_seg_corrupt(l.index, l.generation, &msg);
             }
             sift_pg_base::guard::copy_opt(info.page.add(SIFT_PAGE_DATA_OFFSET + off), out, n);
-            UnlockReleaseBuffer(buf);
+            drop(guard);
             out = out.add(n);
             b += n as u64;
             len -= n as u64;
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(crate) struct LiveEdit {
@@ -284,13 +220,12 @@ impl LiveEdit {
         lo: u64,
         hi: u64,
         header: bool,
-        err: *mut SiftErrBuf,
-    ) -> Result<Self, SiftStatus> {
+    ) -> Result<Self, SiftError> {
         let first = payload_page(lo);
         let last = payload_page(hi);
         if last >= l.npages {
             let msg = format!("Liveness byte {hi} lies past {} LIVE pages.", l.npages);
-            return Err(raise_seg_corrupt(l.index, l.generation, &msg, err));
+            try_raise_seg_corrupt(l.index, l.generation, &msg)?;
         }
         let need = (last - first + 1) as usize + usize::from(header && first > 0);
         if need > MAX_GENERIC_XLOG_PAGES {
@@ -300,14 +235,13 @@ impl LiveEdit {
             );
             let hint =
                 "Run sift.merge() on the index to rewrite the segment without its dead documents.";
-            return Err(raise_ereport(
+            try_raise_ereport(
                 PG_ELEVEL_ERROR,
                 PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
                 &msg,
                 None,
                 Some(hint),
-                err,
-            ));
+            )?;
         }
         let mut pg = [0u32; MAX_GENERIC_XLOG_PAGES];
         let mut n = 0usize;
@@ -319,49 +253,31 @@ impl LiveEdit {
             pg[n] = p;
             n += 1;
         }
-        let mut x = CSiftXlog::default();
-        let st = xlog_start(l.index, &mut x, err);
-        st.into_result()?;
+        let mut x = try_xlog_start(l.index)?;
+        let abort_all = |x: &mut CSiftXlog| {
+            let _ = try_xlog_abort(x);
+            for i in 0..x.n.max(0) as usize {
+                unsafe { UnlockReleaseBuffer(x.buf[i]) };
+            }
+        };
         for &pno in &pg[..n] {
-            let mut buf = INVALID_BUFFER;
-            let mut _page = ptr::null_mut();
-            let mut cond = false;
-            let st = read_buf_op(ReadBufOpArgs {
-                rel: l.index,
-                blk: l.first + pno,
-                read_kind: 0,
-                old_buf: INVALID_BUFFER,
-                lock_mode: PG_BUF_EXCL,
-                buf_out: &mut buf,
-                page_out: &mut _page,
-                cond_ok: &mut cond,
-                err,
-            });
-            if !st.is_ok() {
-                let _ = xlog_abort(&mut x, err);
-                for i in 0..x.n.max(0) as usize {
-                    unsafe { UnlockReleaseBuffer(x.buf[i]) };
+            let (buf, _) = match try_read_checked_buf(
+                l.index,
+                l.first + pno,
+                PG_BUF_EXCL,
+                SIFT_PT_LIVE,
+                l.generation,
+            ) {
+                Ok(v) => v,
+                Err(e) => {
+                    abort_all(&mut x);
+                    return Err(e);
                 }
-                return Err(st);
-            }
-            let st = check_page_rs(l.index, buf, SIFT_PT_LIVE, l.generation, err);
-            if !st.is_ok() {
-                let _ = xlog_abort(&mut x, err);
+            };
+            if let Err(e) = try_xlog_register(&mut x, buf, 0) {
                 unsafe { UnlockReleaseBuffer(buf) };
-                for i in 0..x.n.max(0) as usize {
-                    unsafe { UnlockReleaseBuffer(x.buf[i]) };
-                }
-                return Err(st);
-            }
-            let mut _wp = ptr::null_mut();
-            let st = xlog_register(&mut x, buf, 0, &mut _wp, err);
-            if !st.is_ok() {
-                let _ = xlog_abort(&mut x, err);
-                unsafe { UnlockReleaseBuffer(buf) };
-                for i in 0..x.n.max(0) as usize {
-                    unsafe { UnlockReleaseBuffer(x.buf[i]) };
-                }
-                return Err(st);
+                abort_all(&mut x);
+                return Err(e);
             }
         }
         Ok(Self { x, pg })
@@ -376,16 +292,16 @@ impl LiveEdit {
         }
         ptr::null_mut()
     }
-    pub(crate) fn end(mut self, changed: bool, err: *mut SiftErrBuf) -> SiftStatus {
-        let st = if changed {
-            xlog_finish(&mut self.x, err)
+    pub(crate) fn end(mut self, changed: bool) -> Result<(), SiftError> {
+        let res = if changed {
+            try_xlog_finish(&mut self.x)
         } else {
-            xlog_abort(&mut self.x, err)
+            try_xlog_abort(&mut self.x)
         };
         for i in 0..self.x.n.max(0) as usize {
             unsafe { UnlockReleaseBuffer(self.x.buf[i]) };
         }
-        st
+        res
     }
 }
 pub(crate) fn live_clear_rs(
@@ -395,44 +311,41 @@ pub(crate) fn live_clear_rs(
     bit0: u64,
     bits: &[u64],
     dead: Option<&CSiftLive2Dead>,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let fused = payload_page(dirty) == 0;
         if !fused {
-            let e = sift_pg_base::try_status!(value, LiveEdit::begin(l, dirty, dirty, false, err));
+            let e = LiveEdit::begin(l, dirty, dirty, false)?;
             let at = e.at(dirty);
             let already = (*at & mask) != 0;
             *at |= mask;
-            crate::try_status!(e.end(!already, err));
+            e.end(!already)?;
         }
         let lo = (bit0 + bits[0]) / 8;
         let hi = (bit0 + bits[bits.len() - 1]) / 8;
-        let e = sift_pg_base::try_status!(value, LiveEdit::begin(l, lo, hi, true, err));
-        {
-            if fused {
-                *e.at(dirty) |= mask;
-            }
-            for &bit in bits {
-                let pos = bit0 + bit;
-                *e.at(pos / 8) &= !(1u8 << (pos % 8));
-            }
-            let h0 = e.at(0);
-            let nd_p = h0.add(4).cast::<u32>();
-            ptr::write_unaligned(nd_p, ptr::read_unaligned(nd_p) + bits.len() as u32);
-            if let Some(d) = dead {
-                let h = &mut *(h0.cast::<SiftLive2HeaderDataC>());
-                h.dead_dl += d.dl;
-                if live2_dirty_start(h) != size_of::<SiftLive2HeaderDataC>() as u64 {
-                    let fp = h0.add(size_of::<SiftLive2HeaderDataC>()).cast::<u64>();
-                    for f in 0..SIFT_MAX_FIELDS {
-                        let cur = ptr::read_unaligned(fp.add(f));
-                        ptr::write_unaligned(fp.add(f), cur + d.fdl[f]);
-                    }
+        let e = LiveEdit::begin(l, lo, hi, true)?;
+        if fused {
+            *e.at(dirty) |= mask;
+        }
+        for &bit in bits {
+            let pos = bit0 + bit;
+            *e.at(pos / 8) &= !(1u8 << (pos % 8));
+        }
+        let h0 = e.at(0);
+        let nd_p = h0.add(4).cast::<u32>();
+        ptr::write_unaligned(nd_p, ptr::read_unaligned(nd_p) + bits.len() as u32);
+        if let Some(d) = dead {
+            let h = &mut *(h0.cast::<SiftLive2HeaderDataC>());
+            h.dead_dl += d.dl;
+            if live2_dirty_start(h) != size_of::<SiftLive2HeaderDataC>() as u64 {
+                let fp = h0.add(size_of::<SiftLive2HeaderDataC>()).cast::<u64>();
+                for f in 0..SIFT_MAX_FIELDS {
+                    let cur = ptr::read_unaligned(fp.add(f));
+                    ptr::write_unaligned(fp.add(f), cur + d.fdl[f]);
                 }
             }
         }
-        e.end(true, err)
+        e.end(true)
     }
 }
 pub(crate) struct LiveEmit {
@@ -444,14 +357,16 @@ pub(crate) struct LiveEmit {
     pub(crate) page: Vec<u8>,
 }
 impl LiveEmit {
-    pub(crate) fn flush(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
+    pub(crate) fn flush(&mut self) -> Result<(), SiftError> {
         page_set_used(self.page.as_mut_ptr(), self.used as u32);
-        let mut a = pg_leaf!(StoreLock; n0: 8, p0: self.wt, n1: self.first + self.next, p1: self.page.as_mut_ptr());
+        let blk = self.first + self.next;
         self.next += 1;
         self.used = 0;
-        unsafe { a.call(err) }
+        unsafe {
+            pg_leaf!(StoreLock; n0: 8, p0: self.wt, n1: blk, p1: self.page.as_mut_ptr()).try_call()
+        }
     }
-    pub(crate) fn emit(&mut self, mut data: &[u8], err: *mut SiftErrBuf) -> SiftStatus {
+    pub(crate) fn emit(&mut self, mut data: &[u8]) -> Result<(), SiftError> {
         while !data.is_empty() {
             if self.used == 0 {
                 page_init_img(self.page.as_mut_ptr(), SIFT_PT_LIVE as u16, self.generation);
@@ -462,84 +377,61 @@ impl LiveEmit {
             self.used += n;
             data = &data[n..];
             if self.used == SIFT_PAGE_PAYLOAD {
-                crate::try_status!(self.flush(err));
+                self.flush()?;
             }
         }
-        SiftStatus::Ok
+        Ok(())
     }
-    pub(crate) fn emit_zeros(&mut self, mut len: u64, err: &mut SiftErrBuf) -> SiftStatus {
+    pub(crate) fn emit_zeros(&mut self, mut len: u64) -> Result<(), SiftError> {
         const EMPTY_LIVE_BITMAP: [u8; 256] = [0; 256];
         while len > 0 {
             let n = (len as usize).min(EMPTY_LIVE_BITMAP.len());
-            crate::try_status!(self.emit(&EMPTY_LIVE_BITMAP[..n], err));
+            self.emit(&EMPTY_LIVE_BITMAP[..n])?;
             len -= n as u64;
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
-pub(crate) fn live_written_bytes_rs(
-    l: &CSiftLiveBridge,
-    out: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        if l.npages == 0 {
-            *out = 0;
-            return SiftStatus::Ok;
-        }
-        let (buf, _p) = match crate::store::host::read_buf_mode(
-            l.index,
-            l.first + l.npages - 1,
-            0,
-            PG_BUF_SHARE,
-            err,
-        ) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        let st = check_page_rs(l.index, buf, SIFT_PT_LIVE, l.generation, err);
-        if !st.is_ok() {
-            UnlockReleaseBuffer(buf);
-            return st;
-        }
-        let used = buf_page_info(buf).used;
-        UnlockReleaseBuffer(buf);
-        *out = payload_bytes(l.npages - 1) + u64::from(used);
-        SiftStatus::Ok
+pub(crate) fn live_written_bytes_rs(l: &CSiftLiveBridge) -> Result<u64, SiftError> {
+    if l.npages == 0 {
+        return Ok(0);
     }
+    let (buf, _) = try_read_checked_buf(
+        l.index,
+        l.first + l.npages - 1,
+        PG_BUF_SHARE,
+        SIFT_PT_LIVE,
+        l.generation,
+    )?;
+    let used = buf_page_info(buf).used;
+    unsafe { UnlockReleaseBuffer(buf) };
+    Ok(payload_bytes(l.npages - 1) + u64::from(used))
 }
 pub(crate) fn live2_bounds_header_rs(
     l: &CSiftLiveBridge,
     h: &SiftLive2HeaderDataC,
     bh: &mut SiftLive2BoundsHdrC,
-    has_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     if h.nsb == 0 || h.nslots == 0 {
-        *has_out = false;
-        return SiftStatus::Ok;
+        return Ok(false);
     }
     let off = live2_bounds_off(h);
-    let mut written = 0u64;
-    crate::try_status!(live_written_bytes_rs(l, &mut written, err));
+    let written = live_written_bytes_rs(l)?;
     if off + size_of::<SiftLive2BoundsHdrC>() as u64 > written {
-        *has_out = false;
-        return SiftStatus::Ok;
+        return Ok(false);
     }
-    crate::try_status!(live_copy_rs(
+    live_copy_rs(
         l,
         off,
         size_of::<SiftLive2BoundsHdrC>() as u64,
         ptr::from_mut(bh).cast(),
-        err,
-    ));
+    )?;
     let mut local_eb = SiftErrBuf::default();
     let rc = live2_bounds_hdr_check_rs(bh, off, written, l.npages, &mut local_eb);
     if rc < 0 {
-        return raise_seg_corrupt(l.index, l.generation, eb_msg(&local_eb), err);
+        try_raise_seg_corrupt(l.index, l.generation, eb_msg(&local_eb))?;
     }
-    *has_out = rc > 0;
-    SiftStatus::Ok
+    Ok(rc > 0)
 }
 pub(crate) fn live2_changed_pages_rs(
     l: &CSiftLiveBridge,
@@ -547,19 +439,18 @@ pub(crate) fn live2_changed_pages_rs(
     hi: u64,
     src: &[u8],
     changed: &mut [bool],
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut cur = [0u8; SIFT_PAGE_PAYLOAD];
     let p0 = payload_page(lo);
     let mut b = lo;
     while b < hi {
         let n = ((hi - b) as usize).min(SIFT_PAGE_PAYLOAD - payload_off(b));
-        crate::try_status!(live_copy_rs(l, b, n as u64, cur.as_mut_ptr(), err));
+        live_copy_rs(l, b, n as u64, cur.as_mut_ptr())?;
         let s_off = (b - lo) as usize;
         changed[(payload_page(b) - p0) as usize] = cur[..n] != src[s_off..s_off + n];
         b += n as u64;
     }
-    SiftStatus::Ok
+    Ok(())
 }
 pub(crate) fn live2_copy_into_edit(e: &LiveEdit, lo: u64, src: &[u8]) {
     let (end, mut at) = (lo + src.len() as u64, lo);
@@ -570,7 +461,6 @@ pub(crate) fn live2_copy_into_edit(e: &LiveEdit, lo: u64, src: &[u8]) {
         at += n as u64;
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn live2_write_run_rs(
     l: &CSiftLiveBridge,
     lo: u64,
@@ -579,11 +469,10 @@ pub(crate) fn live2_write_run_rs(
     first: u32,
     last: u32,
     tail: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let b0 = lo.max(payload_bytes(first));
     let end = hi.min(payload_bytes(last + 1));
-    let e = sift_pg_base::try_status!(value, LiveEdit::begin(l, b0, end - 1, tail, err));
+    let e = LiveEdit::begin(l, b0, end - 1, tail)?;
     let s0 = (b0 - lo) as usize;
     let s1 = (end - lo) as usize;
     live2_copy_into_edit(&e, b0, &src[s0..s1]);
@@ -593,7 +482,7 @@ pub(crate) fn live2_write_run_rs(
             h.tbl_ndead = h.ndead;
         }
     }
-    e.end(true, err)
+    e.end(true)
 }
 pub(crate) unsafe extern "C" fn live_set_dirty_cb(
     _m: *mut sift_abi::handles::SiftMetaPageData,
@@ -619,16 +508,15 @@ pub unsafe fn sift_seg_read_header_used(
     entry: *const CSiftSegEntry,
     usedp: &mut u32,
 ) -> *mut SiftSegHeaderData {
-    let mut used = 0u32;
-    let mut copy = ptr::null_mut();
     unsafe {
         let e = *entry;
-        pg_rs_call(index, |eb| {
-            seg_read_header_used_rs(index, &e, &mut used, &mut copy, eb)
+        let (used, copy) = pg_result_out(index, (0u32, ptr::null_mut()), |out| {
+            *out = seg_read_header_used_rs(index, &e)?;
+            Ok(())
         });
         *usedp = used;
+        copy.cast()
     }
-    copy.cast()
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_read_header(
@@ -662,14 +550,14 @@ pub unsafe extern "C" fn sift_seg_mark_dirty(
             return;
         }
         let mut g = e.generation;
-        pg_rs_call(index, |eb| {
+        pg_result(index, || {
             let chg = CSiftDirChange {
                 fn_cb: Some(live_set_dirty_cb),
                 arg: ptr::from_mut(&mut g).cast(),
                 extra: INVALID_BUFFER,
                 ..CSiftDirChange::default()
             };
-            dir_update_rs(index, &chg, eb)
+            try_dir_update(index, &chg)
         });
         e.flags |= SIFT_SEG_DIRTY;
     }
@@ -687,11 +575,8 @@ pub unsafe extern "C" fn sift_live_write(
         let total = live_start(nsb) + nbits.div_ceil(8);
         let np = payload_pages(total);
         *npages = np;
-        let mut fst = INVALID_BLOCK_NUMBER;
-        pg_global::call(|eb| {
-            let mut ra = pg_leaf!(StoreLock; n0: 5, p0: wt, n2: np);
-            crate::try_status!(ra.call(eb));
-            fst = ra.n1;
+        pg_global::result(|| {
+            let fst = pg_leaf!(StoreLock; n0: 5, p0: wt, n2: np).try_run()?.n1;
             *first = fst;
             let mut page = vec![0u8; SIFT_BLCKSZ];
             for i in 0..np {
@@ -705,10 +590,10 @@ pub unsafe extern "C" fn sift_live_write(
                     &mut used,
                 );
                 page_set_used(page.as_mut_ptr(), used);
-                let mut pa = pg_leaf!(StoreLock; n0: 8, p0: wt, n1: fst + i, p1: page.as_mut_ptr());
-                crate::try_status!(pa.call(eb));
+                pg_leaf!(StoreLock; n0: 8, p0: wt, n1: fst + i, p1: page.as_mut_ptr())
+                    .try_call()?;
             }
-            SiftStatus::Ok
+            Ok(())
         });
     }
 }

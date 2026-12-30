@@ -17,7 +17,7 @@ use crate::leaf::segment_callbacks::*;
 use crate::seg::core::SiftSrRangeC;
 use crate::seg::{DictLookC, SiftColSegmentC, SiftLiveAuditC, SiftLiveUnitC};
 use crate::store::abi::dir_read_segs_rs;
-use crate::store::ops::{CSiftDirSnapshot, dir_read_rs};
+use crate::store::ops::{CSiftDirSnapshot, try_dir_read};
 use crate::table::col::dict::SiftCDictC;
 use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_char, c_int, c_void};
@@ -344,13 +344,7 @@ pub(crate) unsafe fn sift_r3_seg_read_header_used(
     index: *mut HostRel,
     entry: *const SiftSegEntry,
 ) -> Result<(*mut SiftSegHeaderDataC, u32), sift_host::SiftError> {
-    let (mut h, mut u) = (ptr::null_mut(), 0u32);
-    // SAFETY: caller passes valid index and entry pointers.
-    unsafe {
-        sift_pg_base::guard::call_host(|err| {
-            seg_read_header_used_rs(index, &*entry.cast(), &mut u, &mut h, err)
-        })?;
-    }
+    let (u, h) = unsafe { seg_read_header_used_rs(index, &*entry.cast())? };
     Ok((h.cast(), u))
 }
 pub(crate) unsafe fn sift_r3_set_unit_view_fill(
@@ -366,21 +360,15 @@ pub(crate) unsafe fn sift_r3_live_byte_kept(
     byte_off: u32,
 ) -> Result<u8, sift_host::SiftError> {
     // SAFETY: caller passes valid segment with initialized `priv_ptr`.
-    let mut out = 0u8;
     unsafe {
         let pv = &mut *(*seg).priv_ptr;
         let l = &*(pv.live.as_ptr().cast::<CSiftLiveBridge>());
-        sift_pg_base::guard::call_host(|err| {
-            live_byte_kept_rs(
-                l,
-                SIFT_LIVE_HDR_BYTES + u64::from(byte_off),
-                &mut pv.live_pin,
-                &mut out,
-                err,
-            )
-        })?;
+        live_byte_kept_rs(
+            l,
+            SIFT_LIVE_HDR_BYTES + u64::from(byte_off),
+            &mut pv.live_pin,
+        )
     }
-    Ok(out)
 }
 pub(crate) unsafe fn sift_r3_live_dirty_scan(
     seg: *mut SiftColSegmentC,
@@ -408,22 +396,16 @@ pub(crate) unsafe fn sift_r3_live_dirty_scan(
             let i = (*sbdir.add(u as usize)).id - sb_lo;
             let mut d = !sift_r3_dv_bits(seg, u).is_null();
             if !d {
-                let mut byte = 0u8;
-                let res = sift_pg_base::guard::call_host(|err| {
-                    live_byte_rs(
-                        &live,
-                        SIFT_LIVE_HDR_BYTES + u64::from(i / 8),
-                        &mut buf,
-                        &mut byte,
-                        err,
-                    )
-                });
-                if let Err(e) = res {
-                    if buf != 0 {
-                        let _ = pg::unlock_release_buffer(i64::from(buf));
-                    }
-                    return Err(e);
-                }
+                let byte =
+                    match live_byte_rs(&live, SIFT_LIVE_HDR_BYTES + u64::from(i / 8), &mut buf) {
+                        Ok(b) => b,
+                        Err(e) => {
+                            if buf != 0 {
+                                let _ = pg::unlock_release_buffer(i64::from(buf));
+                            }
+                            return Err(e);
+                        }
+                    };
                 d = ((byte >> (i % 8)) & 1) != 0;
             }
             if d {
@@ -463,12 +445,11 @@ pub(crate) fn sift_r3_dir_read(
     kind: c_int,
     keys: *const c_void,
 ) -> Result<*mut c_void, sift_host::SiftError> {
-    let mut snap = ptr::null_mut();
-    sift_pg_base::guard::call_host(|err| match kind {
-        0 => dir_read_rs(index, true, ptr::null(), &mut snap, err),
-        1 => dir_read_segs_rs(index, &mut snap, err),
-        _ => dir_read_rs(index, true, keys, &mut snap, err),
-    })?;
+    let snap = match kind {
+        0 => try_dir_read(index, true, ptr::null())?,
+        1 => dir_read_segs_rs(index)?,
+        _ => try_dir_read(index, true, keys)?,
+    };
     Ok(snap.cast())
 }
 pub(crate) unsafe fn sift_r3_dir_copy(
@@ -557,17 +538,14 @@ pub(crate) unsafe fn sift_r3_mark_dirty_clear(
         pg::seg_mark_dirty(seg.cast())?;
         let l = &*((*(*seg).priv_ptr).live.as_ptr().cast::<CSiftLiveBridge>());
         let bits = crate::guard::opt_slice(gone, nd.max(0) as usize);
-        sift_pg_base::guard::call_host(|err| {
-            live_clear_rs(
-                l,
-                SIFT_LIVE_HDR_BYTES + u64::from(sbidx / 8),
-                1u8 << (sbidx % 8),
-                live_start(l.nsb) * 8,
-                bits,
-                None,
-                err,
-            )
-        })
+        live_clear_rs(
+            l,
+            SIFT_LIVE_HDR_BYTES + u64::from(sbidx / 8),
+            1u8 << (sbidx % 8),
+            live_start(l.nsb) * 8,
+            bits,
+            None,
+        )
     }
 }
 #[inline]

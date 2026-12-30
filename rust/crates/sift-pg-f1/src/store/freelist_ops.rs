@@ -1,4 +1,3 @@
-use crate::common::host_out;
 use crate::common::invariant_err;
 use crate::store::freelist::{
     BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, CFreePlan, CUT_ONLINE, alloc_blocks_below_rs,
@@ -67,10 +66,7 @@ pub(crate) fn with_locked_meta<T>(
     lock_mode: i32,
     f: impl FnOnce(i32, u32, u32) -> Result<T, sift_host::SiftError>,
 ) -> Result<T, sift_host::SiftError> {
-    let (mut metabuf, mut hwm) = (INVALID_BUFFER, 0u32);
-    let fl_head = host_out(0u32, |output, err| unsafe {
-        sift_f1c_lock_meta_try(index, lock_mode, &mut metabuf, &mut hwm, output, err)
-    })?;
+    let (metabuf, hwm, fl_head) = unsafe { sift_f1c_lock_meta_try(index, lock_mode)? };
     let res = f(metabuf, hwm, fl_head);
     sift_f1c_unlock_release_buf(metabuf);
     res
@@ -93,14 +89,32 @@ pub unsafe fn sift_rs_f1_alloc_extent(
             let mut got = 0u32;
             let first = alloc_blocks_rs(index, metabuf, nblocks, nblocks, &mut got)?;
             if !bufs.is_null() {
-                sift_pg_base::host_result!(sift_f1c_init_new_pages_try(
-                    index, first, nblocks, ptype, generation, bufs
-                ))?;
+                sift_f1c_init_new_pages_try(index, first, nblocks, ptype, generation, bufs)?;
             }
             Ok(first)
         })?;
         *first_out = first;
         Ok(())
+    }
+}
+pub(crate) unsafe fn try_alloc_page(
+    index: *mut HostRel,
+    ptype: u16,
+    generation: u64,
+) -> Result<i32, sift_host::SiftError> {
+    unsafe {
+        with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, _, _| {
+            let mut got = 0u32;
+            let first = reuse_blocks(index, metabuf, 1, 1, &mut got)?;
+            if first != INVALID_BLOCK_NUMBER {
+                let mut buf = INVALID_BUFFER;
+                sift_f1c_init_new_pages_try(index, first, 1, ptype, generation, &mut buf)?;
+                Ok(buf)
+            } else {
+                let (_first, buf) = extend_rel(index, metabuf, 1, ptype, generation)?;
+                Ok(buf)
+            }
+        })
     }
 }
 pub(crate) unsafe fn sift_rs_f1_alloc_page(
@@ -111,23 +125,10 @@ pub(crate) unsafe fn sift_rs_f1_alloc_page(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
-            let buf = with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, _, _| {
-                let mut got = 0u32;
-                let first = reuse_blocks(index, metabuf, 1, 1, &mut got)?;
-                if first != INVALID_BLOCK_NUMBER {
-                    host_out(INVALID_BUFFER, |output, eb2| {
-                        sift_f1c_init_new_pages_try(index, first, 1, ptype, generation, output, eb2)
-                    })
-                } else {
-                    let (_first, buf) = extend_rel(index, metabuf, 1, ptype, generation)?;
-                    Ok(buf)
-                }
-            })?;
-            *buf_out = buf;
+        sift_pg_base::guard::run_ffi(err, || {
+            *buf_out = try_alloc_page(index, ptype, generation)?;
             Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
+        })
     }
 }
 pub(crate) unsafe fn sift_rs_f1_prepare_free(
@@ -163,52 +164,43 @@ pub(crate) unsafe fn sift_rs_f1_store_tail_blocks(
     index: *mut HostRel,
     tail_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let tail = with_locked_meta(index, BUFFER_LOCK_SHARE, |metabuf, hwm, _| {
-            let mut c = read_chain_rs(index, metabuf, cut_horizon())?;
-            Ok(if !c.pages.is_empty() {
-                coalesce_exts(&mut c.ext);
-                free_own_pages(&mut c);
-                free_tail(&c, hwm)
-            } else {
-                hwm
-            })
-        })?;
-        let nblocks = host_out(0u32, |output, err| {
-            sift_f1c_rel_nblocks_try(index, output, err)
-        })?;
-        *tail_out = nblocks.saturating_sub(tail);
-        Ok(())
-    }
+    let tail = with_locked_meta(index, BUFFER_LOCK_SHARE, |metabuf, hwm, _| {
+        let mut c = read_chain_rs(index, metabuf, cut_horizon())?;
+        Ok(if !c.pages.is_empty() {
+            coalesce_exts(&mut c.ext);
+            free_own_pages(&mut c);
+            free_tail(&c, hwm)
+        } else {
+            hwm
+        })
+    })?;
+    let nblocks = sift_f1c_rel_nblocks_try(index)?;
+    *tail_out = nblocks.saturating_sub(tail);
+    Ok(())
 }
 pub(crate) unsafe fn sift_rs_f1_store_truncate(
     index: *mut HostRel,
     freed_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (hwm, mut newhwm) =
-            with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, hwm, _| {
-                let mut c = read_chain_rs(index, metabuf, cut_horizon())?;
-                let nh = if !c.pages.is_empty() {
-                    rewrite_chain(index, metabuf, &mut c, true)?
-                } else {
-                    INVALID_BLOCK_NUMBER
-                };
-                Ok((hwm, nh))
-            })?;
-        if newhwm == INVALID_BLOCK_NUMBER {
-            newhwm = hwm;
-        }
-        let nblocks = host_out(0u32, |output, err| {
-            sift_f1c_rel_nblocks_try(index, output, err)
-        })?;
-        if nblocks <= newhwm {
-            *freed_out = 0;
-            return Ok(());
-        }
-        let test_pt = is_space_exclusive() || CUT_ONLINE.with(Cell::get);
-        sift_f1c_rel_truncate_inval_try(index, newhwm, test_pt)?;
-        *freed_out = nblocks - newhwm;
-        Ok(())
+    let (hwm, mut newhwm) = with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, hwm, _| {
+        let mut c = read_chain_rs(index, metabuf, cut_horizon())?;
+        let nh = if !c.pages.is_empty() {
+            rewrite_chain(index, metabuf, &mut c, true)?
+        } else {
+            INVALID_BLOCK_NUMBER
+        };
+        Ok((hwm, nh))
+    })?;
+    if newhwm == INVALID_BLOCK_NUMBER {
+        newhwm = hwm;
     }
+    let nblocks = sift_f1c_rel_nblocks_try(index)?;
+    if nblocks <= newhwm {
+        *freed_out = 0;
+        return Ok(());
+    }
+    let test_pt = is_space_exclusive() || CUT_ONLINE.with(Cell::get);
+    sift_f1c_rel_truncate_inval_try(index, newhwm, test_pt)?;
+    *freed_out = nblocks - newhwm;
+    Ok(())
 }

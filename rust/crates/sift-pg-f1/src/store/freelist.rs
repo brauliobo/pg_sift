@@ -17,9 +17,8 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f1_store::dir_substrate::wire::{SIFT_FREELIST_CAP, SiftPageType};
-use sift_pg_base::host_result;
 sift_pg_base::pg_backend_local! {
     pub(crate) static CUT_ONLINE: Cell<bool> = const { Cell::new(false) };
 }
@@ -78,9 +77,7 @@ fn take_free(
     idx: i32,
     n: u32,
 ) -> Result<u32, sift_host::SiftError> {
-    sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| unsafe {
-        sift_f1c_take_free_try(index, blk, idx, n, output, eb)
-    })
+    unsafe { sift_f1c_take_free_try(index, blk, idx, n) }
 }
 pub(crate) fn extend_rel(
     index: *mut sift_abi::HostRel,
@@ -101,11 +98,7 @@ pub(crate) fn extend_rel(
             "A relation holds at most 32 TB with 8 kB blocks: partition the table so that each index stays below it.",
         ));
     }
-    let mut first = INVALID_BLOCK_NUMBER;
-    let buf = sift_pg_base::guard::host_out(INVALID_BUFFER, |output, eb| unsafe {
-        sift_f1c_extend_try(index, metabuf, n, ptype, generation, &mut first, output, eb)
-    })?;
-    Ok((first, buf))
+    unsafe { sift_f1c_extend_try(index, metabuf, n, ptype, generation) }
 }
 fn extend_free(
     index: *mut sift_abi::HostRel,
@@ -193,12 +186,12 @@ fn fl_walk<T>(
     cb: extern "C" fn(*const CFreePageView, *mut c_void) -> bool,
     ctx: &mut T,
 ) -> Result<(), sift_host::SiftError> {
-    host_result!(sift_f1c_fl_walk_try(
+    sift_f1c_fl_walk_try(
         index,
         metabuf,
         cb,
-        core::ptr::from_mut(ctx).cast::<c_void>()
-    ))
+        core::ptr::from_mut(ctx).cast::<c_void>(),
+    )
 }
 fn pick_and_take_free(
     index: *mut sift_abi::HostRel,
@@ -338,14 +331,14 @@ fn write_free_pages(
         }
         let (mut hwm, mut fl_head) = (0u32, INVALID_BLOCK_NUMBER);
         sift_f1c_meta_hwm_head(metabuf, &mut hwm, &mut fl_head);
-        host_result!(sift_f1c_write_fl_chain_try(
+        sift_f1c_write_fl_chain_try(
             index,
             blks.as_ptr(),
             k as i32,
             ext.as_ptr(),
             ext.len() as i32,
-            fl_head
-        ))?;
+            fl_head,
+        )?;
         Ok(blks[0])
     }
 }
@@ -425,12 +418,7 @@ pub(crate) fn prepare_free_rs(
             room: INVALID_BLOCK_NUMBER,
             need: coalesced.len(),
         };
-        host_result!(sift_f1c_fl_walk_try(
-            index,
-            metabuf,
-            scan_free_cb,
-            (&raw mut scan).cast()
-        ))?;
+        sift_f1c_fl_walk_try(index, metabuf, scan_free_cb, (&raw mut scan).cast())?;
         let n = coalesced.len();
         for h in &scan.have {
             let hend = h.start + h.nblocks;
@@ -455,10 +443,7 @@ pub(crate) fn prepare_free_rs(
         plan.ext = dst;
         plan.n = n as i32;
         if scan.room != INVALID_BLOCK_NUMBER {
-            let flbuf = sift_pg_base::guard::host_out(INVALID_BUFFER, |output, eb2| {
-                sift_f1c_read_locked_try(index, scan.room, BUFFER_LOCK_EXCLUSIVE, output, eb2)
-            })?;
-            plan.flbuf = flbuf;
+            plan.flbuf = sift_f1c_read_locked_try(index, scan.room, BUFFER_LOCK_EXCLUSIVE)?;
         } else {
             plan.newhead = write_free_pages(index, metabuf, &coalesced)?;
         }
@@ -605,17 +590,15 @@ pub(crate) fn rewrite_chain(
         if c.cleared > 0 && !is_space_exclusive() {
             sift_f1c_wal_conflict_try(index, INVALID_BLOCK_NUMBER, c.newest)?;
         }
-        host_result!(sift_f1c_write_fl_chain_try(
+        sift_f1c_write_fl_chain_try(
             index,
             blks.as_ptr(),
             k as i32,
             c.ext.as_ptr(),
             c.ext.len() as i32,
-            INVALID_BLOCK_NUMBER
-        ))?;
-        sift_pg_base::host_result!(sift_f1c_meta_set_fl_hwm_try(
-            index, metabuf, blks[0], trim, newhwm
-        ))?;
+            INVALID_BLOCK_NUMBER,
+        )?;
+        sift_f1c_meta_set_fl_hwm_try(index, metabuf, blks[0], trim, newhwm)?;
         Ok(newhwm)
     }
 }

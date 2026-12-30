@@ -562,7 +562,7 @@ pub(crate) unsafe fn sift_rs_f1_store_shift(
         )?;
         let mut rel_nblks = 0u32;
         if !hdrfirst {
-            host_result!(sift_f1c_rel_nblocks_try(rel, &mut rel_nblks))?;
+            rel_nblks = sift_f1c_rel_nblocks_try(rel)?;
             if !parts.is_empty()
                 && let Some(hb) = relocation_pick(&free, 1, rel_nblks)
             {

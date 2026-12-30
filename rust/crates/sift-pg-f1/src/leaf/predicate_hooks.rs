@@ -68,11 +68,11 @@ pub(crate) unsafe fn rd_begin_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         pg::reader_begin(
-            rd.cast_mut().cast(),
-            src.cast(),
+            rd.cast(),
+            src,
             u64::from(sb_lo),
             u64::from(sb_hi),
-            prune.cast_mut().cast(),
+            prune.cast(),
             i64::from(nprune),
         )
     }
@@ -88,9 +88,9 @@ pub(crate) unsafe fn rd_filter_types_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         pg::reader_filter_types(
-            rd.cast_mut().cast(),
-            src.cast(),
-            unit.cast_mut().cast(),
+            rd.cast(),
+            src,
+            unit.cast(),
             i64::from(leaf),
             u64::from(types),
             bits.cast(),
@@ -115,7 +115,7 @@ pub(crate) unsafe fn list_path_prefix_eq_try(
     path: *const sift_abi::PgList,
     lpath: *const sift_abi::PgList,
 ) -> Result<bool, sift_host::SiftError> {
-    let c = unsafe { pg::equal(path.cast_mut().cast(), lpath.cast_mut().cast()) }?;
+    let c = unsafe { pg::equal(path, lpath.cast()) }?;
     Ok(c != 0)
 }
 #[inline]
@@ -124,7 +124,7 @@ pub(crate) unsafe fn list_last_str(path: *const sift_abi::PgList) -> *const c_ch
 }
 #[inline]
 pub(crate) unsafe fn const_val(c_ptr: *const c_void) -> usize {
-    unsafe { pg::constvalue(c_ptr.cast_mut().cast()) as usize }
+    unsafe { pg::constvalue(c_ptr.cast()) as usize }
 }
 #[inline]
 pub(crate) fn f8_exact_int(f: f64) -> bool {
@@ -208,15 +208,7 @@ pub(crate) unsafe fn rd_open_try(
     view: *const c_void,
 ) -> Result<*mut c_void, SiftError> {
     pg::run(|err| unsafe {
-        pg::raw::reader_open(
-            rd.cast_mut().cast(),
-            heap,
-            index.cast(),
-            snap,
-            cx.cast(),
-            view.cast_mut(),
-            err,
-        )
+        pg::raw::reader_open(rd.cast(), heap, index.cast(), snap, cx.cast(), view, err)
     })
 }
 #[inline]
@@ -228,7 +220,7 @@ pub(crate) unsafe fn rd_close_try(
     rd: *const c_void,
     src: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::reader_close(rd.cast_mut().cast(), src.cast()) }
+    unsafe { pg::reader_close(rd.cast(), src) }
 }
 #[inline]
 pub(crate) unsafe fn rd_has_zone(rd: *const SiftF1ReaderOpsC) -> bool {
@@ -240,7 +232,7 @@ pub(crate) unsafe fn rd_next_try(
     src: *mut u8,
     unit: *mut SiftSrcUnitC,
 ) -> Result<bool, sift_host::SiftError> {
-    let c = unsafe { pg::reader_next(rd.cast_mut().cast(), src.cast(), unit.cast()) }?;
+    let c = unsafe { pg::reader_next(rd.cast(), src, unit.cast()) }?;
     Ok(c != 0)
 }
 pub(crate) unsafe fn rd_zone_try(
@@ -251,21 +243,14 @@ pub(crate) unsafe fn rd_zone_try(
     z: *mut SiftSrcZoneC,
 ) -> Result<(), SiftError> {
     pg::run(|err| unsafe {
-        pg::raw::reader_zone(
-            rd.cast_mut().cast(),
-            src.cast(),
-            unit.cast_mut().cast(),
-            i64::from(leaf),
-            z.cast(),
-            err,
-        )
+        pg::raw::reader_zone(rd.cast(), src, unit.cast(), i64::from(leaf), z.cast(), err)
     })
 }
 pub(crate) unsafe fn rd_layout_try(
     rd: *const c_void,
     rel: *mut HostRel,
 ) -> Result<*const SiftSrcLayoutC, sift_host::SiftError> {
-    let c = unsafe { pg::reader_layout(rd.cast_mut().cast(), rel) }?;
+    let c = unsafe { pg::reader_layout(rd.cast(), rel) }?;
     Ok(c as *const SiftSrcLayoutC)
 }
 pub(crate) unsafe fn rd_stats_try(
@@ -273,7 +258,7 @@ pub(crate) unsafe fn rd_stats_try(
     rel: *mut HostRel,
     st_out: *mut SiftSrcStatsC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::reader_stats(rd.cast_mut().cast(), rel, st_out.cast()) }
+    unsafe { pg::reader_stats(rd.cast(), rel, st_out.cast()) }
 }
 #[inline]
 pub(crate) unsafe fn rd_super(rd: *const SiftF1ReaderOpsC, src: *mut u8, on: bool) {
@@ -287,15 +272,14 @@ pub(crate) unsafe fn rd_split_try(
     src: *mut u8,
     unit: *const SiftSrcUnitC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::reader_split(rd.cast_mut().cast(), src.cast(), unit.cast_mut().cast()) }
+    unsafe { pg::reader_split(rd.cast(), src, unit.cast()) }
 }
 pub(crate) unsafe fn rd_vet_needed_try(
     rd: *const c_void,
     src: *mut u8,
     unit: *const SiftSrcUnitC,
 ) -> Result<bool, sift_host::SiftError> {
-    let c =
-        unsafe { pg::reader_vet_needed(rd.cast_mut().cast(), src.cast(), unit.cast_mut().cast()) }?;
+    let c = unsafe { pg::reader_vet_needed(rd.cast(), src, unit.cast()) }?;
     Ok(c != 0)
 }
 pub(crate) unsafe fn rd_read_try(
@@ -307,9 +291,9 @@ pub(crate) unsafe fn rd_read_try(
 ) -> Result<(), SiftError> {
     pg::run(|err| unsafe {
         pg::raw::reader_read(
-            rd.cast_mut().cast(),
-            src.cast(),
-            unit.cast_mut().cast(),
+            rd.cast(),
+            src,
+            unit.cast(),
             i64::from(leaf),
             vec.cast(),
             err,
@@ -324,16 +308,7 @@ pub(crate) unsafe fn rd_tids_try(
     n: c_int,
     tids: *mut CItemPointerData,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        pg::reader_tids(
-            rd.cast_mut().cast(),
-            src.cast(),
-            unit.cast_mut().cast(),
-            ords.cast_mut().cast(),
-            i64::from(n),
-            tids.cast(),
-        )
-    }
+    unsafe { pg::reader_tids(rd.cast(), src, unit.cast(), ords, i64::from(n), tids.cast()) }
 }
 #[inline]
 pub(crate) unsafe fn rd_select(rd: *const SiftF1ReaderOpsC, src: *mut u8, keep: *const c_void) {

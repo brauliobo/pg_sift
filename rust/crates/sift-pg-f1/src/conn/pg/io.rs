@@ -224,8 +224,7 @@ pub(crate) unsafe fn journal_make(
         } else {
             SIFT_COL_FORMAT_V43
         };
-        let mut eb = SiftErrBuf::default();
-        check_host_st(tomb_set_format_rs(index, fmt, &mut eb), &eb)?;
+        tomb_set_format_rs(index, fmt)?;
         let _rinv =
             pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 3, p0: index).try_run()?;
         Ok(lineage)
@@ -723,14 +722,11 @@ pub(crate) unsafe fn peek_keys(
 ) -> Result<(CSiftTombKeys, u64, bool), SiftError> {
     let (snap, _, _, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 0, false, false)? };
     let mut k = CSiftTombKeys::default();
-    let mut n = 0u64;
-    let mut cov = false;
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { tomb_peek_keys_rs(index, snap.cast(), &mut k, &mut n, &mut cov, &mut eb) };
+    let res = unsafe { tomb_peek_keys_rs(index, snap.cast(), &mut k) };
     if !snap.is_null() {
         unsafe { crate::execution_kernels::sift_dir_free(snap.cast()) };
     }
-    check_host_st(st, &eb)?;
+    let (n, cov) = res?;
     Ok((k, n, cov))
 }
 impl SiftDependScanC {

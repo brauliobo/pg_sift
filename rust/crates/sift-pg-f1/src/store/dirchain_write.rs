@@ -1,4 +1,4 @@
-use crate::common::{err_from_buf, limit_err};
+use crate::common::limit_err;
 use crate::consts::MAX_GENERIC_XLOG_PAGES;
 use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use crate::guard::opt_slice;
@@ -13,18 +13,16 @@ use crate::store::types::{
     CSiftChainRef, CSiftDirChain, CSiftDirInner, CSiftDirPart, CSiftExtent, CSiftSegEntry,
 };
 use core::mem::size_of;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f1_store::dir_substrate::wire::SiftPageType;
 use sift_host::SiftError;
 use std::collections::HashMap;
 const BELOW_STRICT: i32 = 0;
 const BELOW_DEFER: i32 = 2;
 fn no_free_below_err(index: *mut HostRel, below: u32) -> SiftError {
-    let mut eb = SiftErrBuf::default();
-    let st = sift_f1c_err_no_free_below_try(index, below, &mut eb);
-    err_from_buf(st, &eb)
+    sift_f1c_err_no_free_below_try(index, below).unwrap_err()
 }
 #[derive(Copy, Clone)]
 struct GenPos {
@@ -60,19 +58,16 @@ impl ChainOut {
         if self.npending == 0 {
             return Ok(());
         }
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe {
+        let n = self.npending as i32;
+        self.npending = 0;
+        unsafe {
             sift_f1c_write_new_pages_try(
                 self.index,
                 self.pending_blks.as_ptr(),
                 self.pending_imgs.as_ptr().cast::<u8>(),
-                self.npending as i32,
-                &mut eb,
+                n,
             )
-        };
-        self.npending = 0;
-        sift_pg_base::pg::error::check_status(st, &eb)?;
-        Ok(())
+        }
     }
     fn alloc_page(&mut self, ptype: SiftPageType) -> Result<(u32, usize), SiftError> {
         if self.npending == MAX_GENERIC_XLOG_PAGES {
