@@ -15,7 +15,7 @@ use super::super::derived_ledger_api::{
     record_granule_span, record_is_slice, record_slice_offset, sift_derived_lower, sift_derived_next_record,
 };
 use super::super::distinct::SiftDictEnc;
-use super::super::merge::{SiftCompactLineageSrcC, SiftPreaggMergeDictsC};
+use super::super::merge::SiftPreaggMergeDictsC;
 use super::delta_merge::{sift_preagg_merge_parts, sift_preagg_section_open};
 use super::{CPreaggMergePart, CPreaggSectionOpener};
 use crate::c::sift_host_free;
@@ -36,6 +36,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
+use sift_f2_wire::abi_structs_abi_types::CSiftCompactLineageSrc;
 const SIFT_GSTATE_HDR_APPLIED: u16 = 1u16 << 1;
 use crate::f2::preagg::api::build_read::sift_part_dict_load;
 use crate::f2::preagg::common::{
@@ -152,7 +153,7 @@ pub(crate) unsafe fn sift_preagg_cd_serialize(
 pub(crate) unsafe fn sift_preagg_dv_source_aligned(
     index: *mut sift_abi::HostRel,
     previous: *const SiftDerivedLedger,
-    s: *const SiftCompactLineageSrcC,
+    s: *const CSiftCompactLineageSrc,
 ) -> bool {
     unsafe {
         if previous.is_null()
@@ -237,7 +238,7 @@ pub(crate) unsafe fn sift_preagg_dv_source_aligned(
 pub(crate) unsafe fn sift_preagg_cd_folded_matches(
     index: *mut sift_abi::HostRel,
     r: *const SiftDerivedRecord,
-    s: *const SiftCompactLineageSrcC,
+    s: *const CSiftCompactLineageSrc,
     src_gran_base: u32,
     start_g: u32,
     span: u32,

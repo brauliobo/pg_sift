@@ -10,7 +10,6 @@ unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, p: *const CPart) -> *mut u16
     unsafe { crate::host::f2t_dir_rows(rel, p.cast()) }
 }
 use super::super::delta::SiftPreaggReadsC;
-use super::super::ops::SiftPartDictC;
 use super::abi::{CDv, CGranuleView, CPart, CStrCell};
 use super::delta_merge::sift_preagg_v2_subtract;
 use super::engine_v2::{sift_preagg_dist_read, sift_preagg_gran_read, sift_preagg_part_open};
@@ -38,6 +37,7 @@ use sift_abi::format::{
     SIFT_GRANULE_ROWS, SIFT_PART_EXT_PREAGG, SIFT_PCUBE_ELEMENTS, SIFT_PDIM_DICT32, SIFT_PDIM_NULLFLAG,
 };
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_pg_f2_storage::host::SiftPartDictC;
 const SIFT_PREAGG_SPARSE_PRED_MAX: u16 = 128;
 const ORACLE_MAX_GROUPS: usize = 8192;
 #[inline]

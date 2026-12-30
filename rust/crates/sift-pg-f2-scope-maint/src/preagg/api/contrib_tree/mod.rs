@@ -25,7 +25,7 @@ use super::super::derived_ledger_api::{
     sift_derived_record,
 };
 use super::super::distinct::SiftDictEnc;
-use super::super::merge::SiftPreaggMergeDictsC;
+use super::super::merge::{PartCodes, SiftPreaggMergeDictsC};
 #[cfg(feature = "testing")]
 use super::super::sift_preagg_refresh_stats;
 use super::delta_merge::{sift_preagg_contrib_patch_parts, sift_preagg_merge_parts, sift_preagg_union_part_dicts};
@@ -65,13 +65,6 @@ pub(crate) struct ContribNodeRef {
     _pad1: [u8; 7],
 }
 #[repr(C)]
-#[derive(Copy, Clone)]
-struct ContribDictInput {
-    part: *const sift_pg_col::host::types::CSiftPart,
-    codes: *mut *const u32,
-}
-sift_pg_base::from_zeros!(ContribDictInput);
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct CContribSpecInfo {
     ncols: c_int,
@@ -109,13 +102,6 @@ fn contrib_node_level(r: &SiftDerivedRecord) -> u32 {
 #[inline]
 fn contrib_node_nchildren(r: &SiftDerivedRecord) -> u32 {
     r.link.src_ndead & 0xffff
-}
-unsafe extern "C" fn contrib_remap_code(arg: *const c_void, leaf: u16, code: u32) -> u32 {
-    unsafe {
-        let inp = &*arg.cast::<ContribDictInput>();
-        let cp = *inp.codes.add(usize::from(leaf));
-        if !cp.is_null() { *cp.add(code as usize) } else { code }
-    }
 }
 unsafe fn extract_part_key_bounds(
     index: *mut sift_abi::HostRel,
@@ -163,42 +149,27 @@ unsafe fn merge_contrib_parts(
     unsafe {
         let sec_ref = &mut *sec;
         let ncols = si.ncols;
-        let mut inputs = <[ContribDictInput; SIFT_CONTRIB_FANOUT + 1] as FromZeros>::new_zeroed();
-        let mut parts = <[CPreaggMergePart; SIFT_CONTRIB_FANOUT + 1] as FromZeros>::new_zeroed();
+        let nmu = nm as usize;
+        let maps = host_alloc_array::<PartCodes>(nmu, false);
+        let parts = host_alloc_array::<CPreaggMergePart>(nmu, false);
         let dicts =
             host_alloc_bytes((ncols.max(1) as usize) * size_of::<*mut SiftDictEnc>(), true).cast::<*mut SiftDictEnc>();
-        let nmu = nm as usize;
         for (i, &sp) in opt_slice(src_parts, nmu).iter().enumerate() {
             let pp = sift_preagg_part_open(index, sp);
             if pp.is_null() {
                 return false;
             }
-            inputs[i] = ContribDictInput {
-                part: sp,
-                codes: host_alloc_bytes((ncols.max(1) as usize) * size_of::<*const u32>(), true).cast::<*const u32>(),
-            };
-            parts[i] = CPreaggMergePart {
-                rel: index,
-                part: pp,
-                cube: 0,
-                first_gran: 0,
-                ngrans: 0,
-                _pad0: 0,
-                remap: Some(contrib_remap_code),
-                remap_arg: (&raw const inputs[i]).cast(),
-            };
+            let base = host_alloc_array::<*const u32>(ncols.max(0) as usize, true);
+            maps.add(i).write(PartCodes { base, derived: [ptr::null(); 2] });
+            parts.add(i).write(CPreaggMergePart::whole(index, pp, maps.add(i)));
         }
         for leaf in sift_pg_base::pg::ast::bms_iter(si.dict_leaves.cast()) {
-            let mut pbuf = [ptr::null::<u8>(); SIFT_CONTRIB_FANOUT + 1];
             let mut codes = [ptr::null::<u32>(); SIFT_CONTRIB_FANOUT + 1];
-            for p in 0..nmu {
-                pbuf[p] = inputs[p].part.cast();
-            }
             let is_img = bms_is_member(leaf, si.image_leaves.cast());
             if !sift_preagg_union_part_dicts(
                 index,
                 leaf,
-                pbuf.as_ptr().cast(),
+                src_parts,
                 nm,
                 is_img,
                 dicts.add(leaf as usize),
@@ -207,13 +178,12 @@ unsafe fn merge_contrib_parts(
                 return false;
             }
             for p in 0..nmu {
-                *inputs[p].codes.add(leaf as usize) = codes[p];
+                *(*maps.add(p)).base.add(leaf as usize) = codes[p];
             }
         }
         let merge_dicts = SiftPreaggMergeDictsC { base: dicts.cast(), derived: ptr::null(), ncols, nderived: 0 };
         sec_ref.data =
-            sift_preagg_merge_parts(parts.as_ptr(), nm, SIFT_PREAGG_PART as i32, &merge_dicts, &raw mut sec_ref.len)
-                .cast();
+            sift_preagg_merge_parts(parts, nm, SIFT_PREAGG_PART as i32, &merge_dicts, &raw mut sec_ref.len).cast();
         if sec_ref.data.is_null() {
             return false;
         }
@@ -413,7 +383,7 @@ unsafe fn build_contrib_node(
         let mut ok = true;
         if !patched {
             let mut src_parts = [ptr::null::<u8>(); SIFT_CONTRIB_FANOUT];
-            let fixed = (size_of::<ContribDictInput>()
+            let fixed = (size_of::<PartCodes>()
                 + size_of::<CPreaggMergePart>()
                 + size_of::<CPreaggPart>()
                 + 256

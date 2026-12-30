@@ -2,18 +2,6 @@
 
 use core::mem::size_of;
 
-/// C-ABI mirror of `SiftCompactLineageGran` in `src/col/f2/f2.h` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCompactLineageGranC {
-    pub src_idx: u32,
-    pub src_granule: u32,
-    pub flags: u32,
-    pub reserved: u32,
-}
-
-const _: () = assert!(size_of::<SiftCompactLineageGranC>() == 16);
-
 /// One summarized granule range of a source part, as participants of a parallel build share it.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

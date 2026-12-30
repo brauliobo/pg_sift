@@ -1,10 +1,9 @@
 use super::super::range_finish_api::sift_preagg_spec_mark_inputs;
-use super::super::spec::{sift_rs_preagg_build_grouping_set_cubes, sift_rs_preagg_per_fact_rollups};
 use super::abi::{CColDef, CColSchema, CDerivedBase, CListLookupSource, CPreaggIndexSpec};
 use crate::f2::consts::{SIFT_PSTREAM_ADDITIVE, SIFT_PSTREAM_EXTREMA, SIFT_PSTREAM_MERGE_ONLY};
 use crate::f2::preagg::common::{
     SIFT_PMEAS_F4, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
-    SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_MAX_SKETCHES, SPM_COUNT, SPM_COUNT_DISTINCT, SPM_COUNT_STAR, SPM_MAX, SPM_MIN,
+    SIFT_PREAGG_MAX_MEAS, SPM_COUNT, SPM_COUNT_DISTINCT, SPM_COUNT_STAR, SPM_MAX, SPM_MIN,
 };
 use crate::f2::preagg::part::preagg_inputs_att_bloom as sift_preagg_inputs_att_bloom;
 use crate::f2::preagg::path::sift_preagg_dimension_kind;
@@ -19,11 +18,12 @@ use sift_abi::format::{
     SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_LIST, SIFT_PCUBE_PER_FACT,
     SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32, SIFT_PDIM_NULLFLAG,
 };
-use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
+use sift_f2_preagg::spec_parse::{build_grouping_set_cubes, build_per_fact_rollups};
+use sift_host::SiftError;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::shared::externs::bms_del_member;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::pg_try_call;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggPathMeasure {
@@ -344,12 +344,13 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
             && schema_v.col(usize::from(c0.meas_leaf[0])).is_some_and(|col| c_int::from(col.parent) == p.group)
         {
             let prev = s.plan.ncubes as usize;
-            pg_global::result(|| {
-                sift_rs_preagg_per_fact_rollups(s.plan.cube.as_mut_ptr(), &mut s.plan.ncubes, elem_slice)
-            });
-            for k in prev..(s.plan.ncubes as usize) {
-                s.plan.sketches[k] = s.plan.sketches[0];
-            }
+            let elem_leaves: Vec<u16> = elem_slice.iter().map(|&leaf| leaf as u16).collect();
+            let rollups = build_per_fact_rollups(&c0, &elem_leaves, prev);
+            let end = prev + rollups.len();
+            s.plan.cube[prev..end].copy_from_slice(&rollups);
+            let sketches = s.plan.sketches[0];
+            s.plan.sketches[prev..end].fill(sketches);
+            s.plan.ncubes = end as c_int;
         }
         ptr::null()
     }
@@ -359,68 +360,46 @@ pub unsafe fn sift_rs_preagg_spec_apply_grouping_sets(
     schema: *const CColSchema,
     d_paths: *const CPreaggPathSpec,
     paths: *const CPreaggPaths,
-    nbase_dims: c_int,
-    set_ndims: *const c_int,
-    set_idx: *const c_int,
-    nsets: c_int,
-) -> *const c_char {
+    nbase_dims: usize,
+    sets: &[Vec<usize>],
+) -> Result<Option<&'static str>, SiftError> {
     unsafe {
         let s = &mut *s;
         let (schema, dp, p) = (&*schema, &*d_paths, &*paths);
         let schema_v = crate::f2::preagg::views::PreaggSchemaView::new(schema);
         let tmpl: SiftPreaggCubeDesc = s.plan.cube[0];
         let tmpl_sketches = s.plan.sketches[0];
-        let mut dist_leaves = [0u16; SIFT_PREAGG_MAX_MEAS];
-        let mut dist_kinds = [0u8; SIFT_PREAGG_MAX_MEAS];
-        let mut ndist: c_int = 0;
-        let dp_measures = opt_slice(dp.measures, dp.nmeasures.max(0) as usize);
-        let p_measures = opt_slice(p.measure, dp.nmeasures.max(0) as usize);
-        for (dm, &lf) in dp_measures.iter().zip(p_measures.iter()) {
-            if dm.fn_kind == SPM_COUNT_DISTINCT {
-                dist_leaves[ndist as usize] = lf as u16;
-                dist_kinds[ndist as usize] = schema_v
-                    .col_i32(lf)
-                    .map_or(0, |col| sift_preagg_dimension_kind(core::ptr::from_ref(col).cast()) as u8);
-                ndist += 1;
-            }
-        }
-        let mut why = ptr::null();
-        pg_global::result(|| {
-            sift_rs_preagg_build_grouping_set_cubes(
-                &tmpl,
-                nbase_dims,
-                opt_slice(set_ndims, nsets.max(0) as usize),
-                set_idx,
-                nsets,
-                dist_leaves.as_ptr(),
-                dist_kinds.as_ptr(),
-                ndist,
-                s.plan.cube.as_mut_ptr(),
-                &mut why,
-            )
-        });
-        if !why.is_null() {
-            return why;
-        }
-        s.plan.ncubes = nsets;
+        let measures = opt_slice(dp.measures, dp.nmeasures.max(0) as usize);
+        let leaves = opt_slice(p.measure, dp.nmeasures.max(0) as usize);
+        let leaf_kind = |leaf: c_int| {
+            schema_v.col_i32(leaf).map_or(0, |col| sift_preagg_dimension_kind(core::ptr::from_ref(col).cast()) as u8)
+        };
+        let distinct: Vec<(u16, u8)> = measures
+            .iter()
+            .zip(leaves)
+            .filter(|(m, _)| m.fn_kind == SPM_COUNT_DISTINCT)
+            .map(|(_, &leaf)| (leaf as u16, leaf_kind(leaf)))
+            .collect();
+        let cubes = match build_grouping_set_cubes(&tmpl, nbase_dims, sets, &distinct) {
+            Ok(cubes) => cubes,
+            Err(why) => return Ok(Some(why)),
+        };
+        s.plan.cube[..cubes.len()].copy_from_slice(&cubes);
+        s.plan.sketches[..cubes.len()].fill(tmpl_sketches);
+        s.plan.ncubes = cubes.len() as c_int;
         s.dict_leaves = ptr::null_mut();
         s.image_leaves = ptr::null_mut();
-        for k in 0..(nsets as usize).min(SIFT_PREAGG_MAX_CUBES) {
-            s.plan.sketches[k] = tmpl_sketches;
-            let ck = s.plan.cube[k];
-            for j in 0..usize::from(ck.ndims) {
-                note_dict_leaf(s, c_int::from(ck.dim_leaf[j]), ck.dim_kind[j]);
+        pg_try_call(|| {
+            for ck in &cubes {
+                for j in 0..usize::from(ck.ndims) {
+                    note_dict_leaf(s, c_int::from(ck.dim_leaf[j]), ck.dim_kind[j]);
+                }
+                for &leaf in &ck.dist_leaf[..usize::from(ck.ndistinct)] {
+                    note_dict_leaf(s, c_int::from(leaf), leaf_kind(c_int::from(leaf)));
+                }
             }
-            for j in 0..usize::from(ck.ndistinct) {
-                let lf = c_int::from(ck.dist_leaf[j]);
-                let dk = schema_v
-                    .col_i32(lf)
-                    .map_or(0, |col| sift_preagg_dimension_kind(core::ptr::from_ref(col).cast()) as u8);
-                note_dict_leaf(s, lf, dk);
-            }
-        }
-        let _ = SIFT_PREAGG_MAX_SKETCHES;
-        ptr::null()
+        })?;
+        Ok(None)
     }
 }
 pub unsafe fn sift_rs_preagg_spec_prepare_finish(

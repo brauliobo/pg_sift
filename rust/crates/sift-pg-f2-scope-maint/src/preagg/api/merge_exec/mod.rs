@@ -1,11 +1,10 @@
-use super::super::corr::{SiftPreaggCorrFilterC, sift_preagg_apply_corrections};
+use super::super::corr::{SiftPreaggCorrFilterC, SiftTransformCorrectionC, sift_preagg_apply_corrections};
 use super::super::derived_ledger_api::sift_derived_append;
+use super::super::dict::dict_enc_strings;
 use super::super::distinct::SiftDictEnc;
-use super::super::merge::SiftPreaggMergeDictsC;
-use super::super::ops::sift_rs_preagg_compose_dict_remap;
+use super::super::merge::{PartCodes, SiftPreaggMergeDictsC};
 #[cfg(feature = "testing")]
 use super::super::sift_preagg_refresh_stats;
-use super::super::spec::{sift_rs_preagg_build_dict_remap, sift_rs_preagg_scan_corr_missing_dicts};
 use super::CPreaggMergePart;
 use super::abi::{
     CDerivedBase, CDerivedPredicate, CMergeLookupSources, CPart, CPreaggIndexSpec, CPreaggPartInput,
@@ -18,7 +17,7 @@ use super::stream_img::{
     sift_preagg_image_add_dict, sift_preagg_image_intern, sift_preagg_images_begin, sift_preagg_images_finish,
 };
 use crate::c::sift_host_free;
-use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_LEAF_BASE};
+use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
 use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::api::build_cube::sift_part_view_section;
 use crate::f2::preagg::api::build_idx::{sift_dicts_section, sift_part_write};
@@ -46,13 +45,22 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
+use sift_f2_preagg::merge_plan::compose_dict_remap;
+use sift_f2_preagg::spec_parse::{build_dict_remap, find_missing_corr_dict_strings};
+use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
-#[repr(C)]
+use sift_pg_base::pg::pg_try_call;
 pub(super) struct PreaggMergeInput {
     pub part: *const CPart,
-    pub codes: *mut *const u32,
-    pub derived_codes: [*const u32; 2],
+    pub codes: PartCodes,
+}
+impl PreaggMergeInput {
+    /// Starts with no code maps: every column keeps its codes.
+    pub(super) unsafe fn new(part: *const CPart, ncols: usize) -> Self {
+        let base = unsafe { host_alloc_array::<*const u32>(ncols, true) };
+        Self { part, codes: PartCodes { base, derived: [ptr::null(); 2] } }
+    }
 }
 #[repr(C)]
 struct CorrDictExtendCtx {
@@ -73,22 +81,6 @@ use crate::f2::preagg::common::{
 };
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use sift_pg_core::sys::runtime::spool::sift_spool_write;
-pub(super) unsafe extern "C" fn merge_remap_code(arg: *const c_void, leaf: u16, code: u32) -> u32 {
-    sift_pg_base::ffi_catch_keep!(0, {
-        unsafe {
-            let input = &*arg.cast::<PreaggMergeInput>();
-            if leaf >= SIFT_DERIVED_LEAF_BASE {
-                let idx = (leaf - SIFT_DERIVED_LEAF_BASE) as usize;
-                if idx < 2 && !input.derived_codes[idx].is_null() {
-                    return *input.derived_codes[idx].add(code as usize);
-                }
-                return code;
-            }
-            let m = *input.codes.add(leaf as usize);
-            if !m.is_null() { *m.add(code as usize) } else { code }
-        }
-    })
-}
 unsafe fn has_dict_distinct(pp: *const CPreaggPart, dict_leaves: *const sift_abi::PgBitmapset) -> bool {
     unsafe {
         let pp = &*pp;
@@ -169,10 +161,31 @@ unsafe fn union_dictionary(
         if !(*out).is_null() {
             let inputs_s = sift_pg_base::guard::opt_slice(inputs, n);
             for p in 0..n {
-                *inputs_s[p].codes.add(leaf as usize) = *codes.add(p);
+                *inputs_s[p].codes.base.add(leaf as usize) = *codes.add(p);
             }
         }
         true
+    }
+}
+/// Interns the strings of `corrs` that the dictionaries lack; returns false if one cannot be interned.
+unsafe fn intern_corr_strings(ctx: &mut CorrDictExtendCtx, corrs: &CTransformPreaggCorrs) -> Result<bool, SiftError> {
+    unsafe {
+        let spec = &*ctx.spec;
+        let mut strings: Vec<Option<Vec<&[u8]>>> = vec![None; spec.plan.ncols.max(0) as usize];
+        for leaf in sift_pg_base::pg::ast::bms_iter(spec.dict_leaves.cast()) {
+            if let Some(slot) = strings.get_mut(leaf as usize) {
+                *slot = (*ctx.dicts.add(leaf as usize)).as_ref().map(|d| dict_enc_strings(d));
+            }
+        }
+        let rows = opt_slice(corrs.corrs.cast::<SiftTransformCorrectionC>(), corrs.ncorrs as usize);
+        let spans: Vec<(u32, u32)> = rows.iter().map(|c| (c.payload_off, c.payload_len)).collect();
+        let payload = opt_slice(corrs.payload.cast_const(), corrs.payload_bytes as usize);
+        for (leaf, s) in find_missing_corr_dict_strings(&spans, payload, &strings) {
+            if !pg_try_call(|| corr_intern_one(ctx, leaf as c_int, s))? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 }
 unsafe fn extend_dicts_with_corrs(
@@ -196,26 +209,11 @@ unsafe fn extend_dicts_with_corrs(
             images: ptr::null_mut(),
             new_dicts: ptr::null_mut(),
         };
-        let is_dict = host_alloc_array::<bool>(ncols, true);
-        for leaf in sift_pg_base::pg::ast::bms_iter(spec_ref.dict_leaves.cast()) {
-            if (leaf as usize) < ncols {
-                *is_dict.add(leaf as usize) = true;
-            }
-        }
         let mut ok = false;
-        pg_global::result(|| {
-            ok = sift_rs_preagg_scan_corr_missing_dicts(
-                opt_slice((*corrs).corrs.cast(), (*corrs).ncorrs as usize),
-                (*corrs).payload,
-                (*corrs).payload_bytes,
-                opt_slice(dicts.cast(), spec_ref.plan.ncols.max(0) as usize),
-                opt_slice(is_dict, spec_ref.plan.ncols.max(0) as usize),
-                spec_ref.plan.ncols,
-                |leaf, s| sift_pg_base::pg::pg_try_call(|| corr_intern_one(&mut ctx, leaf, s)),
-            )?;
+        crate::pg_result(index, || {
+            ok = intern_corr_strings(&mut ctx, &*corrs)?;
             Ok(())
         });
-        sift_host_free(is_dict);
         if !ok {
             return false;
         }
@@ -229,9 +227,13 @@ unsafe fn extend_dicts_with_corrs(
             let ul = g_leaf as usize;
             let old_d = &*(*dicts.add(ul));
             let new_d = *ctx.new_dicts.add(ul);
-            let remap = host_alloc_bytes((old_d.n.max(1) as usize) * size_of::<u32>(), false).cast::<u32>();
+            let remap = host_alloc_array::<u32>(old_d.n as usize, false);
             pg_global::result(|| {
-                ok = sift_rs_preagg_build_dict_remap(&*old_d, &*new_d, remap)?;
+                let mapped = build_dict_remap(&dict_enc_strings(old_d), &dict_enc_strings(&*new_d));
+                ok = mapped.is_some_and(|m| {
+                    opt_slice_mut(remap, m.len()).copy_from_slice(&m);
+                    true
+                });
                 Ok(())
             });
             if !ok {
@@ -239,7 +241,7 @@ unsafe fn extend_dicts_with_corrs(
             }
             let inputs_s = sift_pg_base::guard::opt_slice(inputs, n);
             for i in 0..n {
-                let slot = inputs_s[i].codes.add(ul);
+                let slot = inputs_s[i].codes.base.add(ul);
                 if (*slot).is_null() {
                     *slot = remap;
                 } else {
@@ -247,17 +249,10 @@ unsafe fn extend_dicts_with_corrs(
                     if sd.is_null() {
                         return false;
                     }
-                    let sd = &*sd;
-                    let composed = host_alloc_bytes((sd.n.max(1) as usize) * size_of::<u32>(), false).cast::<u32>();
-                    pg_global::result(|| {
-                        sift_rs_preagg_compose_dict_remap(
-                            opt_slice(*slot, sd.n as usize),
-                            opt_slice(remap, old_d.n as usize),
-                            opt_slice_mut(composed, sd.n as usize),
-                            &mut ok,
-                        )
-                    });
-                    if !ok {
+                    let n = (*sd).n as usize;
+                    let composed = host_alloc_array::<u32>(n, true);
+                    let outer = opt_slice(remap, old_d.n as usize);
+                    if !compose_dict_remap(opt_slice(*slot, n), outer, opt_slice_mut(composed, n)) {
                         return false;
                     }
                     *slot = composed;
@@ -315,22 +310,12 @@ pub(super) unsafe fn merge_opened_parts(
         let src_parts_s = sift_pg_base::guard::opt_slice(src_parts, nu);
         let src_nrows_s = sift_pg_base::guard::opt_slice(src_nrows, nu);
         for i in 0..nu {
-            let codes = host_alloc_array::<*const u32>(ncols, true);
-            inputs.add(i).write(PreaggMergeInput {
-                part: src_parts_s[i].cast(),
-                codes,
-                derived_codes: [ptr::null(); 2],
-            });
-            parts.add(i).write(CPreaggMergePart {
-                rel: index,
-                part: sift_preagg_part_open(index, src_parts_s[i].cast_mut()),
-                cube: 0,
-                first_gran: 0,
-                ngrans: 0,
-                _pad0: 0,
-                remap: Some(merge_remap_code),
-                remap_arg: inputs.add(i).cast(),
-            });
+            inputs.add(i).write(PreaggMergeInput::new(src_parts_s[i].cast(), ncols));
+            parts.add(i).write(CPreaggMergePart::whole(
+                index,
+                sift_preagg_part_open(index, src_parts_s[i].cast_mut()),
+                &raw const (*inputs.add(i)).codes,
+            ));
             pin.nrows += src_nrows_s[i];
         }
         for leaf in sift_pg_base::pg::ast::bms_iter(spec_ref.dict_leaves.cast()) {
@@ -350,7 +335,7 @@ pub(super) unsafe fn merge_opened_parts(
                     leaf,
                     nu,
                     dicts.add(ul).cast(),
-                    |i, cm| *(*inputs.add(i)).codes.add(ul) = cm,
+                    |i, cm| *(*inputs.add(i)).codes.base.add(ul) = cm,
                 ) {
                     return false;
                 }
@@ -413,16 +398,7 @@ pub(super) unsafe fn merge_opened_parts(
                 if p.is_null() {
                     return false;
                 }
-                rparts.add(i).write(CPreaggMergePart {
-                    rel: index,
-                    part: p,
-                    cube: 0,
-                    first_gran: 0,
-                    ngrans: 0,
-                    _pad0: 0,
-                    remap: Some(merge_remap_code),
-                    remap_arg: inputs.add(i).cast(),
-                });
+                rparts.add(i).write(CPreaggMergePart::whole(index, p, &raw const (*inputs.add(i)).codes));
             }
             let mut rlen = 0u64;
             let mut rdata = sift_preagg_merge_parts(rparts, n, SIFT_PREAGG_GRANULE as i32, &dictionaries, &mut rlen);

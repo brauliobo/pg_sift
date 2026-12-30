@@ -208,57 +208,37 @@ pub(super) fn preagg_spec(
                     "grouping_sets is not supported with unnest, list_lookup, or element_enum.".to_owned(),
                 ));
             }
-            let mut dim_names = [ptr::null::<c_char>(); SIFT_PREAGG_MAX_CUBES * SIFT_PREAGG_MAX_DIMS];
-            let mut set_ndims = [0; SIFT_PREAGG_MAX_CUBES];
-            let mut set_idx = [0; SIFT_PREAGG_MAX_CUBES * SIFT_PREAGG_MAX_DIMS];
-            let (mut nsets, mut why_gs) = (0, ptr::null());
-            sift_rs_preagg_parse_grouping_sets(
-                grouping_sets,
-                dim_names.as_mut_ptr(),
-                set_ndims.as_mut_ptr(),
-                &mut nsets,
-                &mut why_gs,
-            )?;
-            if !why_gs.is_null() {
-                return Ok(Some(cstr_to_str(why_gs).to_owned()));
-            }
-            let tmpl = (*s).plan.cube[0];
-            for k in 0..(nsets as usize) {
-                for j in 0..(set_ndims[k] as usize) {
-                    let name = dim_names[k * SIFT_PREAGG_MAX_DIMS + j];
-                    let an = sift_pdl_pg_get_attnum(name.cast(), u64::from(heap_oid))?;
-                    let att = an as i16;
-                    let lf = if att > 0 { i32::from(*base_leaf.add(att as usize)) } else { -1 };
-                    let mut at = -1i32;
-                    if lf >= 0 {
-                        for idx in 0..(nbase_dims as usize) {
-                            if i32::from(tmpl.dim_leaf[idx]) == lf {
-                                at = idx as i32;
-                                break;
-                            }
-                        }
-                    }
-                    if at < 0 {
+            let sets = match parse_grouping_sets(sift_pg_base::guard::cstr_or_empty(grouping_sets)) {
+                Ok(sets) => sets,
+                Err(why) => return Ok(Some(why)),
+            };
+            let cube = &(*s).plan.cube[0];
+            let base_dims = &cube.dim_leaf[..usize::from(nbase_dims)];
+            let mut set_dims = Vec::with_capacity(sets.len());
+            for names in &sets {
+                let mut dims = Vec::with_capacity(names.len());
+                for name in names {
+                    let att = sift_pdl_pg_get_attnum(pstrdup_str(name)?.cast(), u64::from(heap_oid))? as i16;
+                    let leaf = if att > 0 { i32::from(*base_leaf.add(att as usize)) } else { -1 };
+                    let Some(at) = base_dims.iter().position(|&dim| i32::from(dim) == leaf) else {
                         return Ok(Some(format!(
-                            "grouping_sets dimension \"{}\" is not an index key or dims column.",
-                            cstr_to_str(name)
+                            "grouping_sets dimension \"{name}\" is not an index key or dims column."
                         )));
-                    }
-                    set_idx[k * SIFT_PREAGG_MAX_DIMS + j] = at;
+                    };
+                    dims.push(at);
                 }
+                set_dims.push(dims);
             }
-            let gs_why = sift_rs_preagg_spec_apply_grouping_sets(
+            let why = sift_rs_preagg_spec_apply_grouping_sets(
                 s,
                 schema,
                 (&raw const d.paths).cast(),
                 (&raw const paths).cast(),
-                c_int::from(nbase_dims),
-                set_ndims.as_ptr(),
-                set_idx.as_ptr(),
-                nsets,
-            );
-            if !gs_why.is_null() {
-                return Ok(Some(cstr_to_str(gs_why).to_owned()));
+                base_dims.len(),
+                &set_dims,
+            )?;
+            if let Some(why) = why {
+                return Ok(Some(why.to_owned()));
             }
         }
         Ok(None)
@@ -328,10 +308,8 @@ pub unsafe extern "C" fn sift_preagg_validate_grouping_sets(value: *const c_char
             return;
         }
         pg_call(|| {
-            let mut why = ptr::null();
-            (sift_rs_preagg_parse_grouping_sets(value, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), &mut why))?;
-            if !why.is_null() {
-                ereport_err(PDL_ERR_INVALID_PARAM, "invalid preaggregate grouping_sets", Some(cstr_to_str(why)), None)?;
+            if let Err(why) = parse_grouping_sets(sift_pg_base::guard::cstr_or_empty(value)) {
+                ereport_err(PDL_ERR_INVALID_PARAM, "invalid preaggregate grouping_sets", Some(&why), None)?;
             }
             Ok(())
         });

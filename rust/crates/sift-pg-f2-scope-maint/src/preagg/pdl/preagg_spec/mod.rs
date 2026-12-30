@@ -9,7 +9,6 @@ use crate::f2::preagg::overlay::SiftCondLiteral as SiftCondLiteralC;
 use crate::f2::preagg::path::{
     sift_preagg_dimension_kind, sift_preagg_filter_kind, sift_preagg_paths_validate, sift_preagg_sketch_path,
 };
-use crate::f2::preagg::spec::sift_rs_preagg_parse_grouping_sets;
 use crate::preagg::pdl::derived_run::sift_derived_predicate_ok;
 use crate::preagg::pdl::lookup::sift_list_lookup_ddl;
 use crate::preagg::pdl::lookup_ddl::list_lookup_parse_rs;
@@ -18,12 +17,12 @@ use crate::preagg::pdl::*;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_f2_preagg::spec_parse::parse_grouping_sets;
 use sift_host::SiftError;
 pub mod validate;
 pub(super) use crate::abi::consts::SIFT_KLL_K_DEFAULT;
 pub(super) use crate::f2::consts::{
-    SIFT_DATEBIN_DAY, SIFT_PREAGG_COND_COUNT_STAR, SIFT_PREAGG_COND_MAX_STREAMS, SIFT_PREAGG_MAX_CUBES,
-    SIFT_PSTREAM_MERGE_ONLY,
+    SIFT_DATEBIN_DAY, SIFT_PREAGG_COND_COUNT_STAR, SIFT_PREAGG_COND_MAX_STREAMS, SIFT_PSTREAM_MERGE_ONLY,
 };
 pub(super) use crate::f2::preagg::common::{SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_MAX_SKETCHES};
 pub use crate::preagg::pdl::preagg_spec::validate::*;

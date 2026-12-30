@@ -11,11 +11,11 @@ use super::build_idx::{sift_dicts_section, sift_preagg_build_range};
 use super::build_read::sift_preagg_index_dictionary;
 use super::cd_stamp::{sift_preagg_cd_folded_matches, sift_preagg_dv_source_aligned};
 use super::engine_v2::sift_preagg_part_open_section;
-use super::merge_exec::{PreaggMergeInput, merge_lookup_part_build_exec, merge_remap_code};
+use super::merge_exec::{PreaggMergeInput, merge_lookup_part_build_exec};
 use super::merge_parts::{sift_preagg_merge_parts, sift_preagg_union_part_dicts};
 use super::merge_runs::{
-    CMergeGranRun, CMergeLookupPlan, RunBuildCbCtx, sift_merge_build_gran_runs, sift_merge_emit_carried_run,
-    sift_merge_gran_clean, sift_merge_lineage_gmap, sift_merge_lookup_check_slot, sift_merge_lookup_headers_match,
+    CMergeGranRun, CMergeLookupPlan, plan_gran_runs, sift_merge_emit_carried_run, sift_merge_gran_clean,
+    sift_merge_lineage_gmap, sift_merge_lookup_check_slot, sift_merge_lookup_headers_match,
     sift_merge_lookup_plan_begin, sift_merge_lookup_plan_end,
 };
 use crate::f2::consts::{
@@ -67,52 +67,51 @@ use crate::f2::preagg::common::{
 use sift_f2_preagg::merge_runs_exec::{DerivedRecMeta, MergeRunHost};
 use sift_host::SiftError;
 use sift_pg_base::pg::pg_try_call;
-pub(super) struct RunBuildHost {
-    pub cb: RunBuildCbCtx,
-    pub recs: Vec<*const c_void>,
+/// Answers the questions of the run planner from the stored records of the merged sources.
+pub(super) struct RunBuildHost<'a> {
+    pub index: *mut HostRel,
+    pub spec: *const CPreaggIndexSpec,
+    pub lin: *const CSiftCompactLineageView,
+    pub folded_gs: *const c_void,
+    pub relevant_fold: bool,
+    pub previous: *const SiftDerivedLedger,
+    pub lplan: &'a mut CMergeLookupPlan,
+    pub recs: Vec<*const SiftDerivedRecord>,
 }
-impl MergeRunHost for RunBuildHost {
+impl MergeRunHost for RunBuildHost<'_> {
     fn find_record(&mut self, src_gen: u64, sg: u32) -> Result<Option<(usize, DerivedRecMeta)>, SiftError> {
-        let r = unsafe { pg_try_call(|| sift_derived_granule_record(self.cb.previous, src_gen, sg))? };
+        let r = unsafe { pg_try_call(|| sift_derived_granule_record(self.previous, src_gen, sg))? };
         if r.is_null() {
             return Ok(None);
         }
         let slot = self.recs.len();
-        self.recs.push(r.cast());
-        let (range, meta) = unsafe {
+        self.recs.push(r);
+        let meta = unsafe {
             let range = record_payload_range(&*r);
-            (
-                range,
-                DerivedRecMeta {
-                    flags: (*r).link.flags,
-                    src_dv_gen: (*r).link.src_dv_gen,
-                    src_ndead: (*r).link.src_ndead,
-                    part_ngranules: (*r).part.ngranules,
-                    is_slice: record_is_slice(&*r),
-                    payload_id: range.payload_id,
-                    logical_start: range.logical_start,
-                    physical_start: range.physical_start,
-                    range_len: range.len,
-                },
-            )
+            DerivedRecMeta {
+                flags: (*r).link.flags,
+                src_dv_gen: (*r).link.src_dv_gen,
+                src_ndead: (*r).link.src_ndead,
+                part_ngranules: (*r).part.ngranules,
+                is_slice: record_is_slice(&*r),
+                payload_id: range.payload_id,
+                logical_start: range.logical_start,
+                physical_start: range.physical_start,
+                range_len: range.len,
+            }
         };
-        let _ = range;
         Ok(Some((slot, meta)))
     }
     fn check_dv_aligned(&mut self, si: u32) -> Result<bool, SiftError> {
         unsafe {
             pg_try_call(|| {
-                sift_preagg_dv_source_aligned(
-                    self.cb.index,
-                    self.cb.previous,
-                    (*self.cb.lin).sources.add(si as usize).cast(),
-                )
+                sift_preagg_dv_source_aligned(self.index, self.previous, (*self.lin).sources.add(si as usize))
             })
         }
     }
     fn check_lookup_slot(&mut self, rec_slot: usize, phys_off: u32) -> Result<i32, SiftError> {
         let rec = self.recs[rec_slot];
-        unsafe { pg_try_call(|| sift_merge_lookup_check_slot(self.cb.lplan, rec.cast(), phys_off)) }
+        unsafe { pg_try_call(|| sift_merge_lookup_check_slot(self.lplan, rec, phys_off)) }
     }
     fn check_cd_folded(
         &mut self,
@@ -126,17 +125,16 @@ impl MergeRunHost for RunBuildHost {
         let rec = self.recs[rec_slot];
         unsafe {
             pg_try_call(|| {
-                let spec = self.cb.spec.cast::<CPreaggIndexSpec>();
                 sift_preagg_cd_folded_matches(
-                    self.cb.index,
-                    rec.cast(),
-                    (*self.cb.lin).sources.add(si as usize).cast(),
+                    self.index,
+                    rec,
+                    (*self.lin).sources.add(si as usize),
                     src_base,
                     sg,
                     span,
-                    self.cb.folded_gs,
-                    (*spec).att_bloom,
-                    self.cb.relevant_fold,
+                    self.folded_gs,
+                    (*self.spec).att_bloom,
+                    self.relevant_fold,
                     dv_aligned,
                 )
             })
@@ -145,11 +143,10 @@ impl MergeRunHost for RunBuildHost {
     fn check_dict_remap(&mut self, si: u32) -> Result<Option<bool>, SiftError> {
         unsafe {
             pg_try_call(|| {
-                let spec = self.cb.spec.cast::<CPreaggIndexSpec>();
                 let mut needs_remap = false;
-                for leaf in sift_pg_base::pg::ast::bms_iter((*spec).dict_leaves.cast()) {
+                for leaf in sift_pg_base::pg::ast::bms_iter((*self.spec).dict_leaves.cast()) {
                     let (mut unmapped, mut ncodes) = (false, 0u32);
-                    let cm = sift_compact_lineage_dict_map(self.cb.lin, si, leaf as u16, &mut unmapped, &mut ncodes);
+                    let cm = sift_compact_lineage_dict_map(self.lin, si, leaf as u16, &mut unmapped, &mut ncodes);
                     if unmapped {
                         return None;
                     }
@@ -201,8 +198,7 @@ unsafe fn open_list_merge_payload(
 unsafe fn open_list_merge_sources(
     index: *mut HostRel,
     lin: *const CSiftCompactLineageView,
-    lgmap: *const CSiftCompactLineageGran,
-    ng: u32,
+    lgmap: &[CSiftCompactLineageGran],
     folded_gs: *const c_void,
     att_bloom: u64,
     relevant_fold: bool,
@@ -230,16 +226,15 @@ unsafe fn open_list_merge_sources(
             src_gran_base_s[i] = at;
             at += sources_s[i].ngranules;
         }
-        let ngu = ng as usize;
+        let ngu = lgmap.len();
         let srcs_ref = &mut *srcs;
         srcs_ref.recs = host_alloc_array::<*const SiftDerivedRecord>(ngu, false);
         srcs_ref.lineage = host_alloc_array::<u32>(ngu, false);
         srcs_ref.parts = host_alloc_array::<*mut CPart>(ngu, false);
         srcs_ref.dlps = host_alloc_array::<*mut SiftDerivedListPart>(ngu, true);
         srcs_ref.gmap = host_alloc_array::<CSiftCompactLineageGran>(ngu, false);
-        let gstate_s = sift_pg_base::guard::opt_slice_mut(gstate, (ng) as usize);
-        for g in 0..ng {
-            let gm = &*lgmap.add(g as usize);
+        let gstate_s = sift_pg_base::guard::opt_slice_mut(gstate, ngu);
+        for (g, gm) in (0u32..).zip(lgmap) {
             let (si, sg) = (gm.src_idx, gm.src_granule);
             let src = &*lin.sources.add(si as usize);
             let last = (*srcs).n - 1;
@@ -266,7 +261,7 @@ unsafe fn open_list_merge_sources(
             if !sift_merge_gran_clean(
                 index,
                 r,
-                core::ptr::from_ref(src).cast(),
+                src,
                 lgmap,
                 g,
                 *src_gran_base.add(si as usize),
@@ -303,10 +298,9 @@ unsafe fn merge_lookup_parts(
     unsafe {
         sift_f2c_phase_visit(63);
         let ng = (*src).part.ngranules;
-        let gmap = sift_merge_lineage_gmap(lin, previous, ng);
-        if gmap.is_null() {
+        let Some(gmap) = sift_merge_lineage_gmap(lin, previous, ng) else {
             return false;
-        }
+        };
         let mut srcs = CMergeLookupSources::default();
         let gstate = host_alloc_array::<c_int>(ng as usize, false);
         let mut lplan = <CMergeLookupPlan as FromZeros>::new_zeroed();
@@ -316,7 +310,6 @@ unsafe fn merge_lookup_parts(
             index,
             lin,
             gmap,
-            ng,
             folded_gs,
             (*spec).att_bloom,
             relevant_fold,

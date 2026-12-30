@@ -1,7 +1,6 @@
 use super::distinct::SiftDictEnc;
 use super::format_24_ext_write_allowed;
 use super::meta::SiftPreaggFamilyMeta;
-use super::ops::SiftPartDictC;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::host_alloc_bytes;
 use crate::preagg::api::abi::CPreaggIndexSpec;
@@ -21,6 +20,7 @@ use sift_f2_preagg::delta::subtract_cell;
 use sift_f2_preagg::merge::merge_cell;
 use sift_f2_preagg::wire::{PreaggCell, SIFT_PREAGG_MAX_CUBES, WireLayout};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_f2_storage::host::SiftPartDictC;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftContribPatchInputC {

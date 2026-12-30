@@ -7,7 +7,6 @@ use core::ffi::{CStr, c_char, c_int};
 use sift_f2_preagg::cond_parse::{Literal, comparison, term_value};
 use sift_f2_preagg::cond_stream::{CondOp, CondValKind};
 use sift_f2_preagg::delta_rows::{PREAGG_DEAD_MAX, excluded_cap, mask_rows, merge_excluded};
-use sift_f2_preagg::global_finish::{RootState, SiftGlobalTally, carried_by_partial_step};
 use sift_f2_preagg::quantile_walk::{global_covers, is_global_member, record_exact, sketch_column};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -143,34 +142,4 @@ pub(crate) unsafe fn sift_preagg_quantile_global_covers(
     linked_rows: u64,
 ) -> bool {
     unsafe { global.as_ref() }.is_some_and(|g| global_covers(members, parts, g.part.nrows, linked_rows))
-}
-pub(crate) fn sift_preagg_global_partial_carries(record: &SiftDerivedRecord, keep: bool) -> bool {
-    let link = &record.link;
-    carried_by_partial_step(link.src_gen, link.flags, keep)
-}
-pub(crate) unsafe fn sift_preagg_global_tally_add(tally: *mut SiftGlobalTally, record: &SiftDerivedRecord) {
-    let (tally, r) = unsafe { (&mut *tally, record) };
-    tally.add(r.part.nrows, r.part.nbytes, is_global_member(r.link.flags));
-}
-pub(crate) fn sift_preagg_global_incremental(
-    tally: &SiftGlobalTally,
-    old_members: c_int,
-    repacked: c_int,
-    has_prior: bool,
-) -> bool {
-    tally.incremental(old_members, repacked, has_prior)
-}
-pub(crate) fn sift_preagg_global_step(
-    tally: &SiftGlobalTally,
-    incremental: bool,
-    has_prior: bool,
-    merge_only: bool,
-    old_members: c_int,
-    deltas: c_int,
-) -> c_int {
-    let state = RootState { incremental, has_prior, merge_only, old_members, deltas };
-    tally.step(state) as i32
-}
-pub(crate) fn sift_preagg_global_merge_inputs(tally: &SiftGlobalTally, incremental: bool) -> c_int {
-    tally.merge_inputs(incremental)
 }

@@ -9,8 +9,9 @@ use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::pdl::preagg::sift_host_preagg_check_interrupts;
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use sift_f2_preagg::merge_plan::{
-    COALESCE_MIN_GROUP_RUNS, COALESCE_RUN_MAX_BYTES, CarriedRunCandidate, SMALL_PAYLOAD_REPACK_MIN_COUNT,
-    carried_run_coalesce_allowed, carried_run_est_bytes, is_small_payload_fragmented, plan_carried_run_coalesce,
+    COALESCE_MIN_GROUP_RUNS, COALESCE_RUN_MAX_BYTES, CarriedRunCandidate, CoalesceGroup,
+    SMALL_PAYLOAD_REPACK_MIN_COUNT, carried_run_coalesce_allowed, carried_run_est_bytes, is_small_payload_fragmented,
+    plan_carried_run_coalesce,
 };
 use sift_pg_base::zero::FromZeros;
 unsafe fn rewrite_granule_run(
@@ -63,17 +64,13 @@ unsafe fn rewrite_granule_run(
             }
             let base_dicts = host_alloc_array::<*mut SiftDictEnc>(ncols, true);
             let mut derived_dicts: [*mut SiftDictEnc; 2] = [ptr::null_mut(); 2];
-            let codes = host_alloc_array::<*const u32>(ncols, true);
-            let input = PreaggMergeInput { part: sp, codes, derived_codes: [ptr::null(); 2] };
+            let input = PreaggMergeInput::new(sp, ncols);
             let mp = CPreaggMergePart {
                 rel: index,
                 part: pp,
-                cube: 0,
                 first_gran: run.slot_off,
                 ngrans: run.span,
-                _pad0: 0,
-                remap: Some(merge_remap_code),
-                remap_arg: (&raw const input).cast(),
+                codes: &raw const input.codes,
             };
             let mut dicts = SiftPreaggMergeDictsC {
                 base: base_dicts.cast(),
@@ -96,7 +93,7 @@ unsafe fn rewrite_granule_run(
                         break 'work;
                     }
                     let cm = sift_compact_lineage_dict_map(lin, run.src_idx, leaf as u16, &mut unmapped, &mut ncodes);
-                    *input.codes.add(ul) = cm;
+                    *input.codes.base.add(ul) = cm;
                     if unmapped {
                         break 'work;
                     }
@@ -318,7 +315,7 @@ unsafe fn fallback_corr_run(
     base_part: *const CPart,
     dir: *const CSiftGranuleDesc,
     lin: *const CSiftCompactLineageView,
-    gmap: *const CSiftCompactLineageGran,
+    gmap: &[CSiftCompactLineageGran],
     folded_gs: *const c_void,
     relevant_fold: bool,
     previous: *const SiftDerivedLedger,
@@ -327,7 +324,7 @@ unsafe fn fallback_corr_run(
 ) {
     unsafe {
         let run = &*run;
-        let gm0 = &*gmap.add(run.out_gran as usize);
+        let gm0 = &gmap[run.out_gran as usize];
         let (si, sg) = (gm0.src_idx, gm0.src_granule);
         let lin_ref = &*lin;
         let src = lin_ref.sources.add(si as usize);
@@ -441,8 +438,7 @@ struct RewriteStageCtx {
     previous: *const SiftDerivedLedger,
     corrs: *const CTransformPreaggCorrs,
     build: *mut SiftDerivedBuildPrefix,
-    runs: *mut CMergeGranRun,
-    nruns: c_int,
+    runs: *mut [CMergeGranRun],
 }
 unsafe extern "C" fn rewrite_stage_cb(stage_guard: *mut sift_abi::HostBuildGuard, arg: *mut c_void) -> bool {
     unsafe {
@@ -450,12 +446,11 @@ unsafe extern "C" fn rewrite_stage_cb(stage_guard: *mut sift_abi::HostBuildGuard
         let outer = sift_f2c_current_mem_ctx();
         let scratch = sift_mem_allocset_create(outer.cast(), c"sift preagg relink rewrite".as_ptr());
         let mut ok = true;
-        for i in 0..(ctx.nruns as usize) {
-            let r = ctx.runs.add(i);
-            if !(*r).dirty && (*r).needs_rewrite {
+        for r in &mut *ctx.runs {
+            if !r.dirty && r.needs_rewrite {
                 sift_host_preagg_check_interrupts();
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
-                let mut out_rec = (*r).out_rec;
+                let mut out_rec = r.out_rec;
                 let rw_ok = rewrite_granule_run(
                     ctx.index,
                     &*(ctx.base),
@@ -474,19 +469,51 @@ unsafe extern "C" fn rewrite_stage_cb(stage_guard: *mut sift_abi::HostBuildGuard
                 drop(_mcxt);
                 MemoryContextReset(scratch.cast());
                 if !rw_ok {
-                    let r_ref = &mut *r;
-                    if !r_ref.needs_corr {
+                    if !r.needs_corr {
                         ok = false;
                         break;
                     }
-                    r_ref.dirty = true;
+                    r.dirty = true;
                 } else {
-                    (*r).out_rec = out_rec;
+                    r.out_rec = out_rec;
                 }
             }
         }
         MemoryContextDelete(scratch.cast());
         ok
+    }
+}
+/// Chooses the neighboring small payloads to store together. The result lives in the current memory context.
+unsafe fn plan_coalesce_groups<'a>(runs: &[CMergeGranRun], target_bytes: u64) -> &'a [CoalesceGroup] {
+    unsafe {
+        crate::pg_result_val(ptr::null_mut(), || {
+            let candidates: Vec<CarriedRunCandidate> = runs.iter().map(carried_run_candidate).collect();
+            let tiny = candidates.iter().filter(|c| c.eligible && c.est_bytes < COALESCE_RUN_MAX_BYTES);
+            let (count, bytes) = tiny.fold((0usize, 0u64), |(n, sum), c| (n + 1, sum.saturating_add(c.est_bytes)));
+            if !is_small_payload_fragmented(count, bytes) {
+                return Ok(&[][..]);
+            }
+            let groups =
+                plan_carried_run_coalesce(&candidates, target_bytes, COALESCE_MIN_GROUP_RUNS, COALESCE_RUN_MAX_BYTES);
+            let stored = pg_try_call(|| host_alloc_array::<CoalesceGroup>(groups.len(), false))?;
+            for (i, &group) in groups.iter().enumerate() {
+                stored.add(i).write(group);
+            }
+            Ok(sift_pg_base::guard::opt_slice(stored, groups.len()))
+        })
+    }
+}
+fn carried_run_candidate(r: &CMergeGranRun) -> CarriedRunCandidate {
+    CarriedRunCandidate {
+        eligible: !r.dirty
+            && !r.needs_rewrite
+            && r.rec.link.derived_gen != 0
+            && r.rec.part.ngranules == 1
+            && r.span == 1
+            && (r.rec.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_HAS_WHERE_EXC)) == 0,
+        base_dict_ref: (r.rec.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0,
+        span: r.span,
+        est_bytes: carried_run_est_bytes(r.rec.part.nbytes, r.rec.part.ngranules, r.span),
     }
 }
 unsafe fn relink_granules(
@@ -508,41 +535,33 @@ unsafe fn relink_granules(
         let base_ref = &*base;
         sift_f2c_phase_visit(65);
         let desc = &(*src_part).part;
-        let (ng, ns) = (desc.ngranules, (*lin).hdr.nsources);
-        let gmap = sift_merge_lineage_gmap(lin, previous, ng);
-        if gmap.is_null() {
+        let Some(gmap) = sift_merge_lineage_gmap(lin, previous, desc.ngranules) else {
             return false;
-        }
+        };
         let mut lplan = <CMergeLookupPlan as FromZeros>::new_zeroed();
         if !spec_ref.lookup.decl.is_null() {
             sift_merge_lookup_plan_begin(&mut lplan, index, spec.cast(), previous, build);
         }
-        let runs = host_alloc_array::<CMergeGranRun>(ng as usize, false);
-        let mut any_rewrite = false;
-        let nruns = sift_merge_build_gran_runs(
+        let runs = plan_gran_runs(
             index,
             spec.cast(),
             lin,
             gmap,
-            ng,
-            ns,
             folded_gs.cast(),
             relevant_fold,
             corrs.cast(),
             previous,
             &mut lplan,
-            runs,
-            &mut any_rewrite,
         );
         sift_merge_lookup_plan_end(&mut lplan);
-        if nruns < 0 {
+        let Some(runs) = runs else {
             return false;
-        }
+        };
         let mut dir: *const CSiftGranuleDesc = ptr::null();
-        if any_rewrite {
+        if runs.iter().any(|r| r.needs_rewrite) {
             dir = sift_part_granule_dir(base_ref.rel, base_part.cast());
             let mut sctx =
-                RewriteStageCtx { index, base, spec, desc, base_part, dir, lin, previous, corrs, build, runs, nruns };
+                RewriteStageCtx { index, base, spec, desc, base_part, dir, lin, previous, corrs, build, runs };
             if !sift_host_with_stage_guard(
                 index,
                 derived_build_guard_ptr(build),
@@ -552,49 +571,16 @@ unsafe fn relink_granules(
                 return false;
             }
         }
-        let run_slice = sift_pg_base::guard::opt_slice(runs, nruns.max(0) as usize);
+        let run_slice = &*runs;
         let coalesce_groups = if carried_run_coalesce_allowed(
             spec_ref.ncond_streams.max(0) as usize,
             !spec_ref.lookup.decl.is_null(),
             !(*build).lookup_view.is_null(),
         ) && run_slice.len() >= SMALL_PAYLOAD_REPACK_MIN_COUNT
         {
-            let mut tiny_count = 0usize;
-            let mut tiny_bytes = 0u64;
-            let candidates: Vec<CarriedRunCandidate> = run_slice
-                .iter()
-                .map(|r| {
-                    let est_bytes = carried_run_est_bytes(r.rec.part.nbytes, r.rec.part.ngranules, r.span);
-                    let eligible = !r.dirty
-                        && !r.needs_rewrite
-                        && r.rec.link.derived_gen != 0
-                        && r.rec.part.ngranules == 1
-                        && r.span == 1
-                        && (r.rec.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_HAS_WHERE_EXC)) == 0;
-                    if eligible && est_bytes < COALESCE_RUN_MAX_BYTES {
-                        tiny_count += 1;
-                        tiny_bytes = tiny_bytes.saturating_add(est_bytes);
-                    }
-                    CarriedRunCandidate {
-                        eligible,
-                        base_dict_ref: (r.rec.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0,
-                        span: r.span,
-                        est_bytes,
-                    }
-                })
-                .collect();
-            if is_small_payload_fragmented(tiny_count, tiny_bytes) {
-                plan_carried_run_coalesce(
-                    &candidates,
-                    preagg_batch_target((*build).budget),
-                    COALESCE_MIN_GROUP_RUNS,
-                    COALESCE_RUN_MAX_BYTES,
-                )
-            } else {
-                Vec::new()
-            }
+            plan_coalesce_groups(run_slice, preagg_batch_target((*build).budget))
         } else {
-            Vec::new()
+            &[]
         };
         let outer = sift_f2c_current_mem_ctx();
         let coalesce_cx = if !coalesce_groups.is_empty() {

@@ -8,6 +8,7 @@ pub use crate::merge_plan::{
     SIFT_CLNG_GRAN_COL_LINEAGE, SIFT_CLNG_GRAN_DV_EXCISED, SIFT_CLNG_GRAN_EXACT, SIFT_DERIVED_BASE_DICT_REF,
     SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_UNSETTLED_DV,
 };
+use sift_f2_wire::abi_structs_abi_types::{CSiftCompactLineageGran, CSiftCompactLineageSrc};
 use sift_host::SiftError;
 
 use crate::merge_plan::{eval_merge_run_rewrite, is_gran_dv_clean, validate_relink_runs_contiguous};
@@ -17,23 +18,6 @@ pub(crate) const SIFT_CLNG_GRAN_FOLDED: u32 = 1 << 2;
 pub(crate) const SIFT_MLU_ROUTE_ONLY: i32 = 1;
 pub(crate) const SIFT_MLU_DIRTY: i32 = 2;
 pub(crate) const SIFT_MLU_UNUSABLE: i32 = 3;
-
-/// Compact source metadata (`SiftCompactLineageSrc` fields needed for run planning).
-#[derive(Copy, Clone, Debug, Default)]
-pub struct LineageSrcMeta {
-    pub src_gen: u64,
-    pub dv_gen: u64,
-    pub ndead: u32,
-    pub ngranules: u32,
-}
-
-/// Compact per-granule lineage entry (`SiftCompactLineageGran`).
-#[derive(Copy, Clone, Debug, Default)]
-pub struct LineageGranMeta {
-    pub src_idx: u32,
-    pub src_granule: u32,
-    pub flags: u32,
-}
 
 /// Extracted fields from a `SiftDerivedRecord` + its `SiftDerivedPayloadRange`.
 #[derive(Copy, Clone, Debug, Default)]
@@ -113,7 +97,7 @@ fn gran_clean<H: MergeRunHost>(
     rec_slot: usize,
     rec: &DerivedRecMeta,
     si: u32,
-    gmap: &[LineageGranMeta],
+    gmap: &[CSiftCompactLineageGran],
     out_gran: u32,
     src_base: u32,
     sg: u32,
@@ -131,8 +115,8 @@ fn gran_clean<H: MergeRunHost>(
 
 fn merge_dirty_span<H: MergeRunHost>(
     host: &mut H,
-    sources: &[LineageSrcMeta],
-    gmap: &[LineageGranMeta],
+    sources: &[CSiftCompactLineageSrc],
+    gmap: &[CSiftCompactLineageGran],
     g: u32,
     ng: u32,
     check_lookup: bool,
@@ -168,12 +152,12 @@ fn merge_dirty_span<H: MergeRunHost>(
 /// (`sift_merge_build_gran_runs` in `src/col/f2/preagg/merge_runs.c`).
 pub fn build_gran_runs<H: MergeRunHost>(
     host: &mut H,
-    sources: &[LineageSrcMeta],
-    gmap: &[LineageGranMeta],
+    sources: &[CSiftCompactLineageSrc],
+    gmap: &[CSiftCompactLineageGran],
     gran_att_bloom: Option<&[u64]>,
     folded_flags: Option<&[u16]>,
     opts: MergeRunPlanOpts,
-) -> Result<Option<(Vec<PlannedGranRun>, bool)>, SiftError> {
+) -> Result<Option<Vec<PlannedGranRun>>, SiftError> {
     let ng = gmap.len() as u32;
     let ns = sources.len();
     let mut src_gran_base = Vec::with_capacity(ns);
@@ -184,7 +168,6 @@ pub fn build_gran_runs<H: MergeRunHost>(
     }
     let mut dv_ok = vec![0i8; ns];
     let mut runs: Vec<PlannedGranRun> = Vec::new();
-    let mut any_rewrite = false;
     let mut any_clean = false;
 
     let mut g = 0u32;
@@ -372,7 +355,6 @@ pub fn build_gran_runs<H: MergeRunHost>(
             return Ok(None);
         };
         let needs_rewrite = rw_plan.needs_rewrite;
-        any_rewrite |= needs_rewrite;
         any_clean = true;
         runs.push(PlannedGranRun {
             rec_slot: Some(rec_slot),
@@ -399,5 +381,5 @@ pub fn build_gran_runs<H: MergeRunHost>(
     if !validate_relink_runs_contiguous(&pairs, ng) {
         return Ok(None);
     }
-    Ok(Some((runs, any_rewrite)))
+    Ok(Some(runs))
 }

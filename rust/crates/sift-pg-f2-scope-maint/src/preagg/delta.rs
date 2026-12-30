@@ -1,4 +1,5 @@
-use super::ops::SiftPartDictC;
+use super::dict::part_dict_strings;
+use super::merge::SidecarReader;
 /// C-ABI mirror of `SiftStrCell` in `src/col/granule/granule.h` (16 bytes).
 pub use crate::abi::sift_types::CSiftStrCell as SiftStrCellC;
 use crate::guard::{opt_slice, opt_slice_mut};
@@ -14,6 +15,7 @@ use sift_f2_preagg::delta_exec::{
 use sift_f2_preagg::wire::{
     PreaggCell, PreaggDistRef, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS, WireLayout,
 };
+use sift_pg_f2_storage::host::SiftPartDictC;
 const _: () = assert!(size_of::<SiftStrCellC>() == 16);
 /// C-ABI mirror of `SiftPreaggReads` in `src/col/f2/preagg/ffi.h` (48 bytes).
 #[repr(C)]
@@ -47,14 +49,6 @@ pub struct SiftDeltaRowValsC {
     pub enum_str: *const SiftStrCellC,
 }
 sift_pg_base::from_zeros!(SiftDeltaRowValsC);
-pub type DistReadTryFn = unsafe extern "C" fn(
-    ctx: *mut c_void,
-    dref: *const SiftPreaggDistRef,
-    out_ptr: *mut *const u8,
-    out_need_free: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
-pub type DistFreeFn = unsafe extern "C" fn(ptr: *mut c_void);
 unsafe fn str_cells_to_vec<'a>(ptr: *const SiftStrCellC, n: usize) -> Option<Vec<Option<&'a [u8]>>> {
     unsafe {
         if ptr.is_null() {
@@ -70,26 +64,6 @@ unsafe fn str_cells_to_vec<'a>(ptr: *const SiftStrCellC, n: usize) -> Option<Vec
             }
         }
         Some(out)
-    }
-}
-unsafe fn part_dict_to_vec<'a>(ptr: *const SiftPartDictC) -> Option<Vec<&'a [u8]>> {
-    unsafe {
-        let d = ptr.as_ref()?;
-        let n = d.n as usize;
-        if n == 0 || d.off.is_null() {
-            return Some(Vec::new());
-        }
-        {
-            let offs = opt_slice(d.off.cast_const(), n + 1);
-            let bytes = opt_slice(d.bytes.cast::<u8>().cast_const(), offs[n] as usize);
-            let mut out = Vec::with_capacity(n);
-            for i in 0..n {
-                let s = (offs[i] as usize).min(bytes.len());
-                let e = (offs[i + 1] as usize).min(bytes.len());
-                out.push(&bytes[s..e]);
-            }
-            Some(out)
-        }
     }
 }
 fn build_row_vals<'a>(
@@ -111,7 +85,7 @@ fn build_row_vals<'a>(
             dim_i64[d] = (!rv.dim[d].is_null()).then(|| opt_slice(rv.dim[d], n));
             dim_null[d] = (!rv.dnull[d].is_null()).then(|| opt_slice(rv.dnull[d], n));
             dim_str[d] = str_cells_to_vec(rv.dstr[d], n);
-            dict[d] = part_dict_to_vec(rv.dict[d]);
+            dict[d] = rv.dict[d].as_ref().map(|d| part_dict_strings(d));
         }
         let mut meas_i64 = [None; SIFT_PREAGG_MAX_MEAS];
         let mut meas_f64 = [None; SIFT_PREAGG_MAX_MEAS];
@@ -191,9 +165,7 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
     edist: *const bool,
     eenum: bool,
     reads: *const SiftPreaggReadsC,
-    dist_read: Option<DistReadTryFn>,
-    dist_free: Option<DistFreeFn>,
-    dist_ctx: *mut c_void,
+    sidecars: &SidecarReader,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -222,7 +194,7 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
             per_fact: rd_ref.per_fact,
             sketches: rd_ref.sketches,
         };
-        let mut host_err: Option<(SiftStatus, SiftErrBuf)> = None;
+        let mut failed = None;
         let out_dist = subtract_granule_cells(
             c_cd,
             &mut cells,
@@ -235,28 +207,10 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
             eenum,
             &sr,
             dist_base,
-            |dref: PreaggDistRef| {
-                let read_fn = dist_read?;
-                let cref = SiftPreaggDistRef { off: dref.off, len: dref.len, mode: dref.mode, count: dref.count };
-                let (mut ptr, mut need_free) = (core::ptr::null(), false);
-                let mut eb = SiftErrBuf::default();
-                let st = read_fn(dist_ctx, &cref, &mut ptr, &mut need_free, &mut eb);
-                if st != SiftStatus::Ok {
-                    host_err = Some((st, eb));
-                    return None;
-                }
-                let vec = opt_slice(ptr, usize::from(dref.len)).to_vec();
-                if need_free
-                    && !ptr.is_null()
-                    && let Some(ff) = dist_free
-                {
-                    ff(ptr as *mut _);
-                }
-                Some(vec)
-            },
+            |dref| sidecars.distinct(dref).map_err(|err| failed = Some(err)).ok(),
         );
-        if let Some((st, eb)) = host_err {
-            return Err(crate::guard::err_from_buf(st, &eb));
+        if let Some(err) = failed {
+            return Err(err);
         }
         let Some(new_dist) = out_dist else {
             return Ok(());

@@ -1,5 +1,4 @@
 use super::distinct::SiftDictEnc;
-use super::ops::SiftPartDictC;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::host_alloc_bytes;
 use core::ffi::{c_int, c_void};
@@ -17,6 +16,7 @@ use sift_f2_preagg::contrib_tree::{
     plan_contrib_node_diff, prev_node_matches_bucket, record_mergeable, serialize_contrib_sec,
 };
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS};
+use sift_pg_f2_storage::host::SiftPartDictC;
 /// C-ABI mirror of `SiftPreaggKeyBound` in `src/col/f2/journal.h` (136 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

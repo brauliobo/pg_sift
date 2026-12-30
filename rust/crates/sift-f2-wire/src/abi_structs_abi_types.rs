@@ -65,7 +65,7 @@ pub struct CSiftTransformState {
 
 /// C-ABI mirror of `SiftCompactLineageSrc` (`src/col/f2/f2.h`, 40 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftCompactLineageSrc {
     pub src_gen: u64,
     pub dv_gen: u64,
@@ -78,7 +78,7 @@ pub struct CSiftCompactLineageSrc {
 
 /// C-ABI mirror of `SiftCompactLineageGran` (`src/col/f2/f2.h`, 16 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftCompactLineageGran {
     pub src_idx: u32,
     pub src_granule: u32,

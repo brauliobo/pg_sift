@@ -327,16 +327,11 @@ unsafe fn stream_read_run(s: &CPreaggStream, at: usize) -> CPreaggMergePart {
         sift_spool_read(s.runs.cast(), (&raw mut hdr).cast(), size_of::<StreamRunHdr>());
         let sec = host_alloc_bytes(hdr.len as usize, false);
         sift_spool_read(s.runs.cast(), sec.cast(), hdr.len as usize);
-        CPreaggMergePart {
-            rel: (*s.opener).index,
-            part: sift_preagg_section_open(s.opener, sec.cast(), hdr.len, hdr.rows, 1),
-            cube: 0,
-            first_gran: 0,
-            ngrans: 0,
-            _pad0: 0,
-            remap: None,
-            remap_arg: ptr::null(),
-        }
+        CPreaggMergePart::whole(
+            (*s.opener).index,
+            sift_preagg_section_open(s.opener, sec.cast(), hdr.len, hdr.rows, 1),
+            ptr::null(),
+        )
     }
 }
 pub(crate) unsafe fn sift_preagg_stream_finish(

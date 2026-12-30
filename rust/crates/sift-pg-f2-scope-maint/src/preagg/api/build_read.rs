@@ -1,8 +1,6 @@
 use super::super::delta::{sift_rs_preagg_dv_granule_newly_dead, sift_rs_preagg_physical_columns};
 use super::super::distinct::SiftDictEnc;
-use super::super::ops::SiftPartDictC;
 use super::super::plan::SiftColIn;
-use super::super::spec::sift_rs_preagg_compute_rem_want;
 use super::engine_v2::{
     CPreaggImage, CPreaggStream, sift_preagg_stream_add, sift_preagg_v2_add_selected, sift_preagg_v2_skip_granule,
 };
@@ -23,6 +21,7 @@ use sift_abi::ffi::CSiftGranuleDesc;
 pub use sift_pg_agg_exec::shared::externs::bms_copy;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_f2_storage::host::SiftPartDictC;
 #[inline]
 pub(crate) unsafe fn sift_part_dict_load(
     rel: *mut sift_abi::HostRel,
@@ -190,29 +189,6 @@ pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
         read_ok && !any_pass
     }
 }
-unsafe fn rem_want_cb(
-    want: *const bool,
-    pred_want: *const bool,
-    pass: *const bool,
-    parent: *const i16,
-    ncols: c_int,
-    rem_out: *mut bool,
-    any_rem_out: *mut bool,
-) {
-    unsafe {
-        pg_global::result(|| {
-            sift_rs_preagg_compute_rem_want(
-                opt_slice(want, ncols.max(0) as usize),
-                opt_slice(pred_want, ncols.max(0) as usize),
-                pass,
-                parent,
-                ncols,
-                opt_slice_mut(rem_out, ncols.max(0) as usize),
-                any_rem_out,
-            )
-        });
-    }
-}
 pub(crate) unsafe fn sift_preagg_read_granule(
     input: *const c_void,
     spec: *const sift_abi::handles::SiftAggSpec,
@@ -243,7 +219,6 @@ pub(crate) unsafe fn sift_preagg_read_granule(
             cols.cast(),
             selection,
             nrows_out,
-            rem_want_cb,
         )
     }
 }

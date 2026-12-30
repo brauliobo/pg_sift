@@ -22,6 +22,7 @@ pub mod test_oracle;
 #[cfg(feature = "testing")]
 pub mod test_stats;
 use super::distinct::SiftDictEnc;
+use super::merge::PartCodes;
 use crate::shared::{CPreaggPart, SiftPartDesc};
 use core::ffi::{c_int, c_void};
 /// C-ABI mirror of `SiftPreaggSectionOpener` (`src/col/f2/preagg/ffi.h`, 24 bytes).
@@ -35,18 +36,21 @@ pub struct CPreaggSectionOpener {
     pub granule_rows: u32,
     pub _pad1: u32,
 }
-/// C-ABI mirror of `SiftPreaggMergePart` (`src/col/f2/preagg/ffi.h`, 48 bytes).
+/// C-ABI mirror of `SiftPreaggMergePart` (`src/col/f2/preagg/ffi.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggMergePart {
     pub rel: *mut sift_abi::HostRel,
     pub part: *const CPreaggPart,
-    pub cube: c_int,
     pub first_gran: u32,
+    /// Zero takes all granules of the part.
     pub ngrans: u32,
-    pub _pad0: u32,
-    pub remap: Option<unsafe extern "C" fn(*const c_void, u16, u32) -> u32>,
-    pub remap_arg: *const c_void,
+    pub(crate) codes: *const PartCodes,
+}
+impl CPreaggMergePart {
+    pub(crate) fn whole(rel: *mut sift_abi::HostRel, part: *const CPreaggPart, codes: *const PartCodes) -> Self {
+        Self { rel, part, first_gran: 0, ngrans: 0, codes }
+    }
 }
 sift_pg_base::from_zeros!(CPreaggMergePart);
 #[repr(C)]

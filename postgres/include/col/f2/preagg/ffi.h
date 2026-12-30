@@ -69,16 +69,18 @@ typedef enum SiftPreaggGranularity
 	SIFT_PREAGG_GRANULE,
 	SIFT_PREAGG_GLOBAL
 } SiftPreaggGranularity;
-typedef uint32 (*SiftPreaggRemapCode)(const void *arg, uint16 leaf, uint32 code);
+typedef struct SiftPreaggPartCodes
+{
+	const uint32 *const *base;
+	const uint32 *derived[2];
+} SiftPreaggPartCodes;
 typedef struct SiftPreaggMergePart
 {
 	Relation	rel;
 	const SiftPreaggPart *part;
-	int			cube;
 	uint32		first_gran;
 	uint32		ngrans;
-	SiftPreaggRemapCode remap;
-	const void *remap_arg;
+	const SiftPreaggPartCodes *codes;
 } SiftPreaggMergePart;
 typedef struct SiftPreaggMergeDicts
 {

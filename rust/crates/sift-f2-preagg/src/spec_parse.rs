@@ -4,7 +4,9 @@
 //! lineage granule-map builder, and cost-synopsis / granule-read helpers backing
 //! `src/col/f2/preagg/{spec,cost_synopsis,merge_lookup,build_read}.c`.
 
+use crate::merge_plan::SIFT_CLNG_GRAN_EXACT;
 use crate::wire::{PreaggCubeDesc, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST};
+use sift_f2_wire::abi_structs_abi_types::CSiftCompactLineageGran;
 
 fn parse_grouping_ident(bytes: &[u8], pos: &mut usize) -> Result<String, String> {
     if *pos < bytes.len() && bytes[*pos] == b'"' {
@@ -269,56 +271,45 @@ pub const fn synopsis_may_carry_forward(
     diff.saturating_mul(10) <= prev_bytes
 }
 
-/// Validates and expands a `SIFT_CLNG_GRANULE_CONCAT` or `SIFT_CLNG_GRANULE_MAP`
-/// lineage granule map (`sift_merge_lineage_gmap` in `src/col/f2/preagg/merge_lookup.c`).
-pub fn build_concat_lineage_gmap(src_ngranules: &[u32], ng: u32) -> Option<Vec<(u32, u32, u32)>> {
-    const EXACT: u32 = 1 << 0;
-    if ng == 0 {
-        return None;
+/// Fills the granule map of a part that holds all granules of its sources in order.
+/// Returns false unless every source has granules and together they fill `out` exactly.
+pub fn fill_concat_lineage_gmap(src_ngranules: &[u32], out: &mut [CSiftCompactLineageGran]) -> bool {
+    let total: u64 = src_ngranules.iter().map(|&n| u64::from(n)).sum();
+    if out.is_empty() || src_ngranules.contains(&0) || total != out.len() as u64 {
+        return false;
     }
-    let mut out = Vec::with_capacity(ng as usize);
-    for (i, &sg) in src_ngranules.iter().enumerate() {
-        if sg == 0 || (out.len() as u64) + u64::from(sg) > u64::from(ng) {
-            return None;
-        }
-        for k in 0..sg {
-            out.push((i as u32, k, EXACT));
-        }
+    let sources = (0u32..).zip(src_ngranules).flat_map(|(src_idx, &n)| (0..n).map(move |g| (src_idx, g)));
+    for (slot, (src_idx, src_granule)) in out.iter_mut().zip(sources) {
+        *slot = CSiftCompactLineageGran { src_idx, src_granule, flags: SIFT_CLNG_GRAN_EXACT, reserved: 0 };
     }
-    if out.len() != ng as usize {
-        return None;
-    }
-    Some(out)
+    true
 }
 
-/// Computes remaining non-predicate wanted columns (including group parents)
-/// for two-stage granule decoding (`sift_preagg_read_granule` in `build_read.c`).
-pub fn compute_rem_want(
+/// Marks in `rem` the wanted columns that the predicate stage did not decode, with their group parents.
+/// Returns whether any column remains.
+pub fn mark_remaining_columns(
     want: &[bool],
     pred_want: &[bool],
     pass: Option<&[bool]>,
     parent: Option<&[i16]>,
-) -> (Vec<bool>, bool) {
-    let ncols = want.len();
-    let mut rem = vec![false; ncols];
+    rem: &mut [bool],
+) -> bool {
     let mut any_rem = false;
-    for c in 0..ncols {
-        if want[c] && !pred_want[c] && pass.is_none_or(|p| !p[c]) {
-            rem[c] = true;
-            any_rem = true;
-        }
+    for (c, slot) in rem.iter_mut().enumerate() {
+        *slot = want[c] && !pred_want[c] && pass.is_none_or(|p| !p[c]);
+        any_rem |= *slot;
     }
-    if any_rem && let Some(par) = parent {
-        for c in 0..ncols {
-            if rem[c] && par[c] >= 0 {
-                let p = par[c] as usize;
-                if p < ncols {
-                    rem[p] = true;
-                }
+    if any_rem && let Some(parent) = parent {
+        for (c, &p) in parent.iter().enumerate().take(rem.len()) {
+            if rem[c]
+                && let Ok(p) = usize::try_from(p)
+                && let Some(slot) = rem.get_mut(p)
+            {
+                *slot = true;
             }
         }
     }
-    (rem, any_rem)
+    any_rem
 }
 
 /// Scans `SiftTransformCorrection` row payloads (`SiftCorrRowHdr` + `SiftCorrVal[]` + string pool)
@@ -327,7 +318,7 @@ pub fn compute_rem_want(
 pub fn find_missing_corr_dict_strings<'a>(
     corrs: &[(u32, u32)],
     payload: &'a [u8],
-    dicts: &[Option<&[&[u8]]>],
+    dicts: &[Option<Vec<&[u8]>>],
 ) -> Vec<(usize, &'a [u8])> {
     const SIFT_CORR_VAL_NULL: u8 = 1 << 0;
     const HDR_LEN: usize = 8;

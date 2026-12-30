@@ -6,6 +6,7 @@ pub use crate::cd_stamp::SIFT_GSTATE_HAS_DV;
 pub use crate::freshness::SIFT_DERIVED_BATCH_CD;
 use crate::ops_abi_types::PreaggRange;
 use core::cmp::{Ordering, Reverse};
+use sift_f2_wire::abi_structs_abi_types::CSiftCompactLineageGran;
 use std::collections::BinaryHeap;
 
 pub const SIFT_CLNG_GRAN_EXACT: u32 = 1 << 0;
@@ -122,48 +123,34 @@ pub fn validate_relink_runs_contiguous(runs: &[(u32, u32)], total_ng: u32) -> bo
 /// Returns `Some(src_idx)` if all `ng` granules map 1:1 to a single source with at least
 /// one `SIFT_CLNG_GRAN_COL_LINEAGE` granule and zero bloom overlap with `spec_att_bloom`.
 pub fn validate_col_lineage_granules(
-    src_idxs: &[u32],
-    src_grans: &[u32],
-    flags: &[u32],
+    grans: &[CSiftCompactLineageGran],
     gran_att_bloom: &[u64],
     nsources: u32,
     spec_att_bloom: u64,
 ) -> Option<u32> {
-    let ng = src_idxs.len();
-    if ng == 0 || spec_att_bloom == 0 || src_grans.len() != ng || flags.len() != ng || gran_att_bloom.len() != ng {
+    let si = grans.first()?.src_idx;
+    if spec_att_bloom == 0 || gran_att_bloom.len() != grans.len() || si >= nsources {
         return None;
     }
-    let si = src_idxs[0];
-    if si >= nsources {
-        return None;
-    }
-    let mut any_col_lin = false;
-    for g in 0..ng {
-        let f = flags[g];
-        if (f & SIFT_CLNG_GRAN_EXACT) == 0
-            || (f & SIFT_CLNG_GRAN_DV_EXCISED) != 0
-            || src_idxs[g] != si
-            || src_grans[g] != g as u32
-            || (gran_att_bloom[g] & spec_att_bloom) != 0
-        {
-            return None;
-        }
-        if (f & SIFT_CLNG_GRAN_COL_LINEAGE) != 0 {
-            any_col_lin = true;
-        }
-    }
-    any_col_lin.then_some(si)
+    let carried = (0u32..).zip(grans).zip(gran_att_bloom).all(|((g, gran), bloom)| {
+        gran.flags & (SIFT_CLNG_GRAN_EXACT | SIFT_CLNG_GRAN_DV_EXCISED) == SIFT_CLNG_GRAN_EXACT
+            && gran.src_idx == si
+            && gran.src_granule == g
+            && bloom & spec_att_bloom == 0
+    });
+    (carried && grans.iter().any(|g| g.flags & SIFT_CLNG_GRAN_COL_LINEAGE != 0)).then_some(si)
 }
 
-/// Safely composes two dictionary code remap arrays (`composed[k] = outer[inner[k]]`),
-/// returning `None` if any inner code is out of bounds of `outer`.
-pub fn compose_dict_remap(inner: &[u32], outer: &[u32]) -> Option<Vec<u32>> {
-    let mut out = Vec::with_capacity(inner.len());
-    for &c in inner {
-        let &mapped = outer.get(c as usize)?;
-        out.push(mapped);
-    }
-    Some(out)
+/// Composes two dictionary code maps into `out` (`out[k] = outer[inner[k]]`).
+/// Returns false if a code of `inner` is outside `outer` or `out` has another length than `inner`.
+pub fn compose_dict_remap(inner: &[u32], outer: &[u32], out: &mut [u32]) -> bool {
+    out.len() == inner.len()
+        && out.iter_mut().zip(inner).all(|(slot, &code)| {
+            outer.get(code as usize).is_some_and(|&mapped| {
+                *slot = mapped;
+                true
+            })
+        })
 }
 
 /// Binary searches a lexicographically sorted slice of dictionary byte strings.
@@ -401,12 +388,15 @@ pub fn plan_write_ranges(
     }
 }
 
-/// Filters `diff_rows` against optional `selected` bitmap (`filter_selected_rows` in `build_index_cd.c`).
-pub fn filter_selected_rows(selected: Option<&[bool]>, diff_rows: &[u16]) -> Vec<u16> {
-    match selected {
-        None => diff_rows.to_vec(),
-        Some(sel) => diff_rows.iter().copied().filter(|&r| sel.get(usize::from(r)).copied().unwrap_or(false)).collect(),
+/// Copies the rows that `selected` keeps to the front of `out` and returns their count; no selection keeps all rows.
+pub fn keep_selected_rows(selected: Option<&[bool]>, rows: &[u16], out: &mut [u16]) -> u16 {
+    let kept = rows.iter().filter(|&&r| selected.is_none_or(|s| s.get(usize::from(r)).copied().unwrap_or(false)));
+    let mut n = 0u16;
+    for (slot, &row) in out.iter_mut().zip(kept) {
+        *slot = row;
+        n += 1;
     }
+    n
 }
 
 /// Minimum distinct physical payloads in a single base part before small-payload

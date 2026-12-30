@@ -169,16 +169,7 @@ pub(crate) unsafe fn sift_preagg_rollup_partials(
         if pp.is_null() {
             return ptr::null_mut();
         }
-        let mp = CPreaggMergePart {
-            rel: index,
-            part: pp,
-            cube: 0,
-            first_gran: 0,
-            ngrans: 0,
-            _pad0: 0,
-            remap: None,
-            remap_arg: ptr::null(),
-        };
+        let mp = CPreaggMergePart::whole(index, pp, ptr::null());
         let dictionaries = SiftPreaggMergeDictsC { base: dicts, derived: ptr::null(), ncols, nderived: 0 };
         sift_preagg_merge_parts(&mp, 1, SIFT_PREAGG_PART as i32, &dictionaries, out_len)
     }

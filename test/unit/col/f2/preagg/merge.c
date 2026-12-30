@@ -245,13 +245,6 @@ make_part(FixturePart *part, bool reverse)
 	part->part.hdr.ncols = 4;
 }
 
-static uint32
-remap(const void *arg, uint16 leaf, uint32 code)
-{
-	SIFT_CHECK(leaf == 0 && code < 2);
-	return 1 - code;
-}
-
 static const SiftPreaggGroupHdr *
 find_group(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, int64 key)
 {
@@ -574,11 +567,6 @@ check_merge_shape(void)
 			SIFT_CHECK(nullrow->dim_null_mask == 1 && nullrow->keys[0] == 0);
 		}
 	}
-	part.cube = 1;
-	SIFT_CHECK(sift_preagg_merge_parts(&part, 1, SIFT_PREAGG_GRANULE, &dicts, &len) == NULL);
-	part.cube = -1;
-	SIFT_CHECK(sift_preagg_merge_parts(&part, 1, SIFT_PREAGG_GRANULE, &dicts, &len) == NULL);
-	part.cube = 0;
 	dst.part.hdr.ngranules = 1;
 	for (int i = 0; i < lengthof(rollups); i++)
 	{
@@ -843,7 +831,7 @@ main(void)
 		make_part(&src[i], i == 1);
 		input[i].part = sift_preagg_part_open(NULL, &src[i].part);
 	}
-	input[1].remap = remap;
+	input[1].codes = &(SiftPreaggPartCodes) {.base = (const uint32 *[4]) {(const uint32[]) {1, 0}}};
 	check_append_rollup(input, &(SiftPreaggMergeDicts) {.base = dicts,.ncols = lengthof(dicts)});
 	for (int i = 0; i < lengthof(modes); i++)
 	{

@@ -25,7 +25,6 @@ use crate::f2::preagg::lookup::deps_sec::{sift_deps_sec_validate_header, sift_de
 use crate::f2::preagg::lookup::orch::{
     sift_derived_list_dirty_view, sift_host_lookup_cache_has_entity_idx, sift_host_lookup_conn_has,
 };
-use crate::f2::preagg::ops::SiftPartDictC;
 use crate::guard::opt_slice;
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use crate::host::{
@@ -49,6 +48,7 @@ use sift_f2_derived::lookup::{
 use sift_f2_part::lookup::cache::{collect_ref_prefetch_fks, derived_hdr_matches_view};
 use sift_f2_part::lookup::decl::{DerivedPrefixErr, decode_derived_list_prefix, validate_legacy_dependencies};
 use sift_f2_part::lookup::dict::lookup_ref_outputs_match;
+use sift_pg_f2_storage::host::SiftPartDictC;
 #[inline]
 fn hash_lookup_key(spec_sig: u32, key: &CDerivedLookupKey) -> i64 {
     unsafe {

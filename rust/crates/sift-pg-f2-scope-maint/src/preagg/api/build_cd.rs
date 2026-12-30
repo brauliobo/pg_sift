@@ -1,5 +1,4 @@
 use super::super::derived_ledger_api::{sift_derived_append, sift_derived_append_carried, sift_derived_record};
-use super::super::ops::sift_rs_preagg_filter_selected_rows;
 #[cfg(feature = "testing")]
 use super::super::sift_preagg_refresh_stats;
 use super::build_idx::{sift_preagg_serialize_dv, sift_preagg_write_payload};
@@ -32,6 +31,8 @@ use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
+use sift_f2_preagg::merge_plan::keep_selected_rows;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 unsafe fn open_base_no_remap(
     base: *const super::abi::CDerivedBase,
@@ -440,16 +441,9 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                         &mut selected,
                     );
                     if read_ok {
-                        pg_global::result(|| {
-                            sift_rs_preagg_filter_selected_rows(
-                                selected,
-                                u32::from(gdesc.nrows),
-                                diff_buf.as_ptr(),
-                                ndiff,
-                                rows,
-                                &mut n,
-                            )
-                        });
+                        let selection = (!selected.is_null()).then(|| opt_slice(selected, usize::from(gdesc.nrows)));
+                        let out = opt_slice_mut(rows, usize::from(ndiff));
+                        n = keep_selected_rows(selection, &diff_buf[..usize::from(ndiff)], out);
                     }
                     MemoryContextReset(gran_cx);
                     if !read_ok {

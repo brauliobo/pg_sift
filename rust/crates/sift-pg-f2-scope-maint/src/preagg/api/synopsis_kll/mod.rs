@@ -16,7 +16,6 @@ use super::super::overlay::{
     sift_preagg_quantile_sketch_column,
 };
 use super::super::soa_read::{sift_preagg_soa_gran_inspect, sift_preagg_soa_gran_lead_keys};
-use super::super::spec::sift_rs_preagg_synopsis_may_carry;
 use super::CPreaggSoaSample;
 use super::engine_v2::{
     sift_preagg_dist_span_read, sift_preagg_gran_read, sift_preagg_part_open, sift_preagg_part_open_embedded,
@@ -54,6 +53,7 @@ use core::ptr;
 use sift_abi::handles::{SiftColMetaPageData, SiftKll};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_derived::record::SIFT_DERIVED_GLOBAL_GEN;
+use sift_f2_preagg::spec_parse::{SynopsisMayCarryForwardArgs, synopsis_may_carry_forward};
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
 use sift_pg_base::pg::frame::global as pg_global;
 const SYNOPSIS_SAMPLE_PARTS: usize = 4;
@@ -308,7 +308,6 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
         if lr.n > 64 {
             let mut cur = <SiftPreaggCostSynopsisC as sift_pg_base::zero::FromZeros>::new_zeroed();
             let mut has_cur = false;
-            let mut may_carry = false;
             let mut tlen = 0usize;
             let meta: super::abi::CColMetaPageData = pod_cast(crate::host::sift_col_meta_read_tail(
                 index,
@@ -324,18 +323,16 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                     cur = dec;
                 }
             }
-            pg_global::result(|| {
-                sift_rs_preagg_synopsis_may_carry(
-                    lr.n,
-                    has_cur,
-                    cur.hdr.link_hdr.base_relnumber,
-                    lr.header.base_relnumber,
-                    cur.hdr.link_hdr.spec_hash,
-                    lr.header.spec_hash,
-                    cur.hdr.link_hdr.total_derived_bytes,
-                    lr.header.total_derived_bytes,
-                    &mut may_carry,
-                )
+            let (stored, linked) = (&cur.hdr.link_hdr, &lr.header);
+            let may_carry = synopsis_may_carry_forward(SynopsisMayCarryForwardArgs {
+                ledger_n: lr.n,
+                has_cur,
+                cur_base_relnum: stored.base_relnumber,
+                led_base_relnum: linked.base_relnumber,
+                cur_spec_hash: stored.spec_hash,
+                led_spec_hash: linked.spec_hash,
+                prev_bytes: stored.total_derived_bytes,
+                cur_bytes: linked.total_derived_bytes,
             });
             if may_carry {
                 *out = cur;

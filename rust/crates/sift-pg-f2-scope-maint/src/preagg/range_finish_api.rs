@@ -15,27 +15,23 @@ use super::derived_ledger_api::{
     sift_derived_append, sift_derived_append_carried, sift_derived_get, sift_derived_lower, sift_derived_record,
 };
 use super::f2c_phase_visit;
-use super::overlay::{
-    sift_preagg_global_incremental, sift_preagg_global_merge_inputs, sift_preagg_global_partial_carries,
-    sift_preagg_global_step, sift_preagg_global_tally_add,
-};
 use super::plan::SiftPreaggPlan;
 use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::part::sift_host_stat_add as sift_stat_add;
 use crate::host::sift_f2_store_attr_leaves;
 pub(crate) use crate::host::sift_meta_resolve_minor;
-use crate::preagg::api::abi::CPreaggIndexSpec;
+use crate::preagg::api::abi::{CPreaggIndexSpec, derived_build_guard_ptr};
 use crate::preagg::derived::abi::{
     SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart,
 };
 use crate::shared::{CPartIn, CSecDirEntry, CSecInput, CSiftPart, SiftPartDesc};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_4;
-use sift_f2_preagg::global_finish::SiftGlobalTally;
+use sift_f2_preagg::global_finish::{GlobalStep, RootState, SiftGlobalTally, carried_by_partial_step, keep_root};
 use sift_f2_preagg::merge_plan::plan_write_ranges;
 use sift_f2_preagg::ops_abi_types::PreaggRange;
+use sift_f2_preagg::quantile_walk::is_global_member;
 const F2C_PV_PREAGG_INDEX_FINISH: c_int = 57;
 const F2C_PV_MARK_INPUTS: c_int = 58;
 use crate::f2::consts::{
@@ -43,13 +39,9 @@ use crate::f2::consts::{
     SIFT_PSTREAM_MERGE_ONLY, SIFT_SEC_FLAG_INLINE,
 };
 use crate::f2::preagg::common::{
-    SIFT_DERIVED_CONTRIB_GEN_BASE, SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_ID,
-    SIFT_DERIVED_PART_PARTIALS, SIFT_PREAGG_GRANULE,
+    SIFT_DERIVED_CONTRIB_GEN_BASE, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS,
+    SIFT_PREAGG_GRANULE,
 };
-const SIFT_GLOBAL_DROP: c_int = 0;
-const SIFT_GLOBAL_REUSE: c_int = 1;
-const SIFT_GLOBAL_SUBTRACT_MEMBERS: c_int = 2;
-const SIFT_GLOBAL_SUBTRACT_ROWS: c_int = 3;
 const FIRST_LOW_INVALID_HEAP_ATTR: c_int = -7;
 #[derive(Default)]
 struct PreaggSpecInfo {
@@ -107,16 +99,7 @@ unsafe fn open_range(
         (*part).secdir = secdir;
         (*part).inline_payload = data.cast_mut().cast::<c_char>();
         (*part).inline_len = range.len as u32;
-        CPreaggMergePart {
-            rel: index,
-            part: sift_preagg_part_open(index, part),
-            cube: 0,
-            first_gran: 0,
-            ngrans: 0,
-            _pad0: 0,
-            remap: None,
-            remap_arg: ptr::null(),
-        }
+        CPreaggMergePart::whole(index, sift_preagg_part_open(index, part), ptr::null())
     }
 }
 unsafe fn merge_ranges(
@@ -309,42 +292,11 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
             crate::pg_result(index, || crate::host::lookup_route_finish(index, opaque.cast(), previous, build.cast()));
             return;
         }
-        let current = &raw mut (*build).ledger;
-        if info.granularity != SIFT_PREAGG_GLOBAL || (*current).n == 0 {
+        if info.granularity != SIFT_PREAGG_GLOBAL || (*build).ledger.n == 0 {
             return;
         }
-        let st = (*build).am_state.cast::<CPreaggDvState>();
-        let ndeltas = if st.is_null() { 0 } else { (*st).ndeltas };
-        let mut item = SiftDerivedRecord::default();
         if (*build).partial_step {
-            let build_ref = &*build;
-            let keep_root = sift_f2_preagg::global_finish::keep_root(
-                build_ref.has_missing_prev,
-                build_ref.global_member_invalidated,
-                build_ref.repacked_global_delta,
-                ndeltas,
-            );
-            let out_p = (*current).output.cast::<CDerivedOutput>();
-            let sp = if out_p.is_null() { ptr::null_mut() } else { (*out_p).records };
-            let mut appended = false;
-            if previous.is_null() || (*previous).n == 0 {
-                return;
-            }
-            let start = sift_derived_lower(previous, SIFT_DERIVED_CONTRIB_GEN_BASE);
-            for i in start..(*previous).n {
-                let r = sift_derived_get(previous, i, &mut item);
-                if !sift_preagg_global_partial_carries(&*r, keep_root) {
-                    continue;
-                }
-                if !appended && !sp.is_null() && sift_spool_spilled(sp.cast()) {
-                    sift_spool_seek(sp.cast(), sift_spool_len(sp.cast()));
-                }
-                sift_derived_append_carried(build.cast(), r);
-                appended = true;
-            }
-            if appended && !sp.is_null() {
-                sift_spool_rewind(sp.cast());
-            }
+            carry_global_nodes(previous, build);
             return;
         }
         if sift_meta_resolve_minor(index) >= SIFT_F2_FMT_2_4
@@ -352,140 +304,231 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
         {
             return;
         }
-        let prior =
-            if previous.is_null() { ptr::null() } else { sift_derived_record(previous, SIFT_DERIVED_GLOBAL_GEN) };
-        let mut old_members: c_int = 0;
-        if !previous.is_null() {
-            for i in 0..(*previous).n {
-                let r = sift_derived_get(previous, i, &mut item);
-                if ((*r).link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0 {
-                    old_members += 1;
-                }
-            }
+        let root = GlobalRoot::follow(index, opaque, &info, previous, build);
+        sift_preagg_mark_global_members(build, root.link.derived_gen != 0, false);
+        if root.link.derived_gen != 0 {
+            sift_derived_append(build.cast(), &root);
         }
-        let mut tally = SiftGlobalTally::default();
-        for i in 0..(*current).n {
-            let r = sift_derived_get(current, i, &mut item);
-            if sift_preagg_record_mergeable(r) {
-                sift_preagg_global_tally_add(&mut tally, &*r);
-            }
+        let output = (*build).ledger.output.cast::<CDerivedOutput>();
+        if !output.is_null() {
+            sift_spool_rewind((*output).records.cast());
         }
-        let mut incremental =
-            sift_preagg_global_incremental(&tally, old_members, (*build).repacked_global_delta, !prior.is_null());
-        let step = sift_preagg_global_step(
-            &tally,
-            incremental,
-            !prior.is_null(),
-            (info.summary_flags & SIFT_PSTREAM_MERGE_ONLY) != 0,
-            old_members,
-            ndeltas,
+    }
+}
+unsafe fn dv_state<'a>(build: *mut SiftDerivedBuildPrefix) -> Option<&'a CPreaggDvState> {
+    unsafe { (*build).am_state.cast::<CPreaggDvState>().as_ref() }
+}
+/// Keeps the global summaries a partial step leaves valid.
+unsafe fn carry_global_nodes(previous: *const SiftDerivedLedger, build: *mut SiftDerivedBuildPrefix) {
+    unsafe {
+        if previous.is_null() || (*previous).n == 0 {
+            return;
+        }
+        let build_ref = &*build;
+        let keep = keep_root(
+            build_ref.has_missing_prev,
+            build_ref.global_member_invalidated,
+            build_ref.repacked_global_delta,
+            dv_state(build).map_or(0, |st| st.ndeltas),
         );
-        let mut record = SiftDerivedRecord::default();
-        record.link.src_gen = SIFT_DERIVED_GLOBAL_GEN;
-        let guard_ptr: *mut u8 = build.byte_add(size_of::<SiftDerivedBuildPrefix>()).cast();
-        if step == SIFT_GLOBAL_REUSE {
-            record = *prior;
-        } else if step != SIFT_GLOBAL_DROP {
-            let mut adjusted: *const sift_pg_col::host::types::CSiftPart = ptr::null();
+        let output = build_ref.ledger.output.cast::<CDerivedOutput>();
+        let spool = output.as_ref().map_or(ptr::null_mut(), |out| out.records);
+        let mut item = SiftDerivedRecord::default();
+        let mut appended = false;
+        for i in sift_derived_lower(previous, SIFT_DERIVED_CONTRIB_GEN_BASE)..(*previous).n {
+            let r = sift_derived_get(previous, i, &mut item);
+            if !carried_by_partial_step((*r).link.src_gen, (*r).link.flags, keep) {
+                continue;
+            }
+            if !appended && !spool.is_null() && sift_spool_spilled(spool.cast()) {
+                sift_spool_seek(spool.cast(), sift_spool_len(spool.cast()));
+            }
+            sift_derived_append_carried(build.cast(), r);
+            appended = true;
+        }
+        if appended && !spool.is_null() {
+            sift_spool_rewind(spool.cast());
+        }
+    }
+}
+/// The global summary of a refreshed index while it is brought up to its members.
+struct GlobalRoot<'a> {
+    index: *mut sift_abi::HostRel,
+    spec: *const c_void,
+    info: &'a PreaggSpecInfo,
+    previous: *const SiftDerivedLedger,
+    build: *mut SiftDerivedBuildPrefix,
+    prior: *const SiftDerivedRecord,
+    old_members: c_int,
+    tally: SiftGlobalTally,
+    record: SiftDerivedRecord,
+}
+impl<'a> GlobalRoot<'a> {
+    /// The record of the root that covers the refreshed ledger, without a payload when no member is left.
+    unsafe fn follow(
+        index: *mut sift_abi::HostRel,
+        spec: *const c_void,
+        info: &'a PreaggSpecInfo,
+        previous: *const SiftDerivedLedger,
+        build: *mut SiftDerivedBuildPrefix,
+    ) -> SiftDerivedRecord {
+        unsafe {
+            let mut item = SiftDerivedRecord::default();
+            let (mut prior, mut old_members) = (ptr::null(), 0);
+            if !previous.is_null() {
+                prior = sift_derived_record(previous, SIFT_DERIVED_GLOBAL_GEN);
+                for i in 0..(*previous).n {
+                    let r = sift_derived_get(previous, i, &mut item);
+                    old_members += c_int::from(is_global_member((*r).link.flags));
+                }
+            }
+            let current = &raw const (*build).ledger;
+            let mut tally = SiftGlobalTally::default();
+            for i in 0..(*current).n {
+                let r = &*sift_derived_get(current, i, &mut item);
+                if sift_preagg_record_mergeable(r) {
+                    tally.add(r.part.nrows, r.part.nbytes, is_global_member(r.link.flags));
+                }
+            }
+            let has_prior = !prior.is_null();
+            let deltas = dv_state(build);
+            let state = RootState {
+                incremental: tally.incremental(old_members, (*build).repacked_global_delta, has_prior),
+                has_prior,
+                merge_only: info.summary_flags & SIFT_PSTREAM_MERGE_ONLY != 0,
+                old_members,
+                deltas: deltas.map_or(0, |st| st.ndeltas),
+            };
+            let mut root = GlobalRoot {
+                index,
+                spec,
+                info,
+                previous,
+                build,
+                prior,
+                old_members,
+                tally,
+                record: SiftDerivedRecord::default(),
+            };
+            root.record.link.src_gen = SIFT_DERIVED_GLOBAL_GEN;
+            let kept = match (tally.step(state), deltas) {
+                (GlobalStep::Drop, _) => return root.record,
+                (GlobalStep::Reuse, _) => return *prior,
+                (GlobalStep::SubtractMembers, _) => root.subtract_members(),
+                (GlobalStep::SubtractRows, Some(deltas)) => root.subtract_rows(deltas),
+                _ => state.incremental.then_some(ptr::null()),
+            };
+            if root.record.link.derived_gen == 0 {
+                root.merge(kept);
+            }
+            root.record
+        }
+    }
+    /// Takes the members that left out of the published root; `None` when that is not possible.
+    unsafe fn subtract_members(&mut self) -> Option<*const sift_pg_col::host::types::CSiftPart> {
+        unsafe {
             let mut desc: SiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
-            if step == SIFT_GLOBAL_SUBTRACT_MEMBERS {
-                adjusted = sift_preagg_global_subtract_ledger(
-                    index,
-                    previous,
-                    current,
-                    prior,
-                    old_members - tally.retained,
-                    info.ncols,
-                    tally.total_nrows,
-                    tally.added == 0,
-                    &mut record,
-                    &mut desc,
-                );
-                if !adjusted.is_null() {
-                    incremental = true;
-                    if tally.added == 0 {
-                        #[cfg(feature = "testing")]
-                        {
-                            super::sift_preagg_refresh_stats.payload_bytes_written += record.part.nbytes as i64;
-                        }
-                        sift_uncommitted_guard_track_part(guard_ptr.cast(), &record.part, SIFT_DERIVED_PART_ID);
-                    } else {
-                        tally.largest = tally.largest.max(desc.nbytes);
-                    }
-                }
-            } else if step == SIFT_GLOBAL_SUBTRACT_ROWS {
-                let mut sec: [CSecInput; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
-                let mut nsections: c_int = 0;
-                let st_ref = &*st;
-                incremental = sift_preagg_dv_subtract_section(
-                    index,
-                    st_ref.base_rel.cast(),
-                    opaque.cast(),
-                    prior,
-                    st_ref.deltas.cast(),
-                    st_ref.ndeltas,
-                    sec.as_mut_ptr(),
-                    &mut nsections,
-                );
-                if incremental {
-                    let mut part_in = CPartIn {
-                        part_id: SIFT_DERIVED_PART_ID,
-                        level: 1,
-                        ncols: info.ncols as u16,
-                        nrows: if tally.added == 0 { tally.total_nrows } else { (*prior).part.nrows },
-                        ngranules: 1,
-                        sections: sec.as_ptr(),
-                        nsections,
-                        inline_extent_cap: -1,
-                        ..CPartIn::default()
-                    };
-                    if tally.added == 0 {
-                        let new_gen = sift_manifest_new_gen(index, 1);
-                        record.link.derived_gen = new_gen;
-                        part_in.part_gen = new_gen;
-                        part_in._pad3 = 1;
-                        record.part = sift_part_write(index, &part_in);
-                        #[cfg(feature = "testing")]
-                        {
-                            super::sift_preagg_refresh_stats.payload_bytes_written += record.part.nbytes as i64;
-                        }
-                        sift_uncommitted_guard_track_part(guard_ptr.cast(), &record.part, SIFT_DERIVED_PART_ID);
-                    } else {
-                        adjusted = sift_part_in_memory(index, &part_in, &mut desc);
-                        tally.largest = tally.largest.max(desc.nbytes);
-                    }
-                }
+            let whole = self.tally.added == 0;
+            let adjusted = sift_preagg_global_subtract_ledger(
+                self.index,
+                self.previous,
+                &raw mut (*self.build).ledger,
+                self.prior,
+                self.old_members - self.tally.retained,
+                self.info.ncols,
+                self.tally.total_nrows,
+                whole,
+                &mut self.record,
+                &mut desc,
+            );
+            if adjusted.is_null() {
+                return None;
             }
-            let n = sift_preagg_global_merge_inputs(&tally, incremental);
-            if incremental {
-                tally.largest = tally.largest.max((*prior).part.nbytes);
+            if whole {
+                self.track_written();
+            } else {
+                self.tally.largest = self.tally.largest.max(desc.nbytes);
             }
-            if record.link.derived_gen == 0
-                && sift_preagg_global_merge(
-                    index,
-                    opaque.cast(),
-                    build,
-                    if incremental { prior } else { ptr::null() },
-                    adjusted,
-                    n,
-                    tally.largest,
-                    &mut record,
-                )
+            Some(adjusted)
+        }
+    }
+    /// Takes newly deleted rows out of the published root; `None` when that is not possible.
+    unsafe fn subtract_rows(&mut self, deltas: &CPreaggDvState) -> Option<*const sift_pg_col::host::types::CSiftPart> {
+        unsafe {
+            let mut sections: [CSecInput; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut nsections: c_int = 0;
+            if !sift_preagg_dv_subtract_section(
+                self.index,
+                deltas.base_rel.cast(),
+                self.spec.cast(),
+                self.prior,
+                deltas.deltas.cast(),
+                deltas.ndeltas,
+                sections.as_mut_ptr(),
+                &mut nsections,
+            ) {
+                return None;
+            }
+            let whole = self.tally.added == 0;
+            let mut part_in = CPartIn {
+                part_id: SIFT_DERIVED_PART_ID,
+                level: 1,
+                ncols: self.info.ncols as u16,
+                nrows: if whole { self.tally.total_nrows } else { (*self.prior).part.nrows },
+                ngranules: 1,
+                sections: sections.as_ptr(),
+                nsections,
+                inline_extent_cap: -1,
+                ..CPartIn::default()
+            };
+            if !whole {
+                let mut desc: SiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
+                let adjusted = sift_part_in_memory(self.index, &part_in, &mut desc);
+                self.tally.largest = self.tally.largest.max(desc.nbytes);
+                return Some(adjusted);
+            }
+            part_in.part_gen = sift_manifest_new_gen(self.index, 1);
+            part_in._pad3 = 1;
+            self.record.link.derived_gen = part_in.part_gen;
+            self.record.part = sift_part_write(self.index, &part_in);
+            self.track_written();
+            Some(ptr::null())
+        }
+    }
+    unsafe fn track_written(&self) {
+        unsafe {
+            #[cfg(feature = "testing")]
             {
+                super::sift_preagg_refresh_stats.payload_bytes_written += self.record.part.nbytes as i64;
+            }
+            let guard = derived_build_guard_ptr(self.build);
+            sift_uncommitted_guard_track_part(guard, &self.record.part, SIFT_DERIVED_PART_ID);
+        }
+    }
+    /// Merges the members the root lacks: into what `kept` leaves of the published root, else all of them.
+    unsafe fn merge(&mut self, kept: Option<*const sift_pg_col::host::types::CSiftPart>) {
+        unsafe {
+            let n = self.tally.merge_inputs(kept.is_some());
+            let (prior, adjusted, largest) = match kept {
+                Some(adjusted) => (self.prior, adjusted, self.tally.largest.max((*self.prior).part.nbytes)),
+                None => (ptr::null(), ptr::null(), self.tally.largest),
+            };
+            if sift_preagg_global_merge(
+                self.index,
+                self.spec.cast(),
+                self.build,
+                prior,
+                adjusted,
+                n,
+                largest,
+                &mut self.record,
+            ) {
                 sift_stat_add(32, i64::from(n));
                 #[cfg(feature = "testing")]
                 {
                     super::sift_preagg_refresh_stats.contrib_children_merged += i64::from(n);
                 }
             }
-        }
-        sift_preagg_mark_global_members(build, record.link.derived_gen != 0, false);
-        if record.link.derived_gen != 0 {
-            sift_derived_append(build.cast(), &record);
-        }
-        let out_p = (*current).output.cast::<CDerivedOutput>();
-        if !out_p.is_null() {
-            sift_spool_rewind((*out_p).records.cast());
         }
     }
 }

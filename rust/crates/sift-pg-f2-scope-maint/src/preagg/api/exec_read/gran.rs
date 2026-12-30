@@ -1,5 +1,6 @@
 use super::*;
 use crate::f2::preagg::common::host_alloc_array;
+use sift_f2_preagg::spec_parse::mark_remaining_columns;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 unsafe fn apply_dv_selection(dg: *const CDvGran, nrows: u16, mut selected: *mut bool) -> *mut bool {
     unsafe {
@@ -148,7 +149,6 @@ pub(crate) unsafe fn read_granule_exec(
     cols: *mut CColIn,
     selection: &mut *const bool,
     nrows_out: *mut c_int,
-    rem_want_cb: unsafe fn(*const bool, *const bool, *const bool, *const i16, c_int, *mut bool, *mut bool),
 ) -> bool {
     unsafe {
         let gd_ref = &*gd;
@@ -214,8 +214,13 @@ pub(crate) unsafe fn read_granule_exec(
             pass = compute_passthrough_leaves(&*(input), spec, &view, gm, want, ptr::null(), dicts);
             let ncols = layout.ncols as usize;
             let rem_want = host_alloc_array::<bool>(ncols, true);
-            let mut any_rem = false;
-            rem_want_cb(want, pred_want, pass, layout.parent, layout.ncols, rem_want, &mut any_rem);
+            let any_rem = mark_remaining_columns(
+                opt_slice(want, ncols),
+                opt_slice(pred_want, ncols),
+                (!pass.is_null()).then(|| opt_slice(pass.cast_const(), ncols)),
+                (!layout.parent.is_null()).then(|| opt_slice(layout.parent, ncols)),
+                opt_slice_mut(rem_want, ncols),
+            );
             if any_rem {
                 let rem_cols = host_alloc_array::<CColIn>(ncols, false);
                 if !decode_rowbuf_cols(&*(input), &view, gm, layout, rem_want, gd_ref.nrows, ptr::null_mut(), rem_cols)
