@@ -45,24 +45,10 @@ pub unsafe fn cc_cd_create_try(
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut r: CSiftColDeltaWatchRead = FromZeros::new_zeroed();
         let mut ok = false;
-        let run_res = sift_rs_watch_read_run(WatchReadRunReq {
-            manifest_blk: e.manifest_blk,
-            manifest_gen: e.manifest_gen,
-            tail_blk: partentry_disk_tail_blk(e),
-            anchor: ptr::from_ref(&a),
-            entries: t.cd_entries.cast(),
-            w: &(*raw).watch,
-            prune: ptr::null(),
-            reader: ptr::from_ref(&reader),
-            read_page_try: sift_pg_cd_watch_read_page_try,
-            visit_try: sift_pg_cd_watch_visit_try,
-            visit_fn: (cc_cd_idx_pg_cb as *mut u8).cast(),
-            visit_arg: raw.cast(),
-            r: &mut r,
-            ok_out: &mut ok,
-        });
+        let raw_ref = &mut *raw;
+        let run_res = run_cd_watch_read(e, &a, t, &reader, raw, &mut r, &mut ok);
         drop(_old_mcxt);
-        if let Some(err_cb) = (*raw).err.take() {
+        if let Some(err_cb) = raw_ref.err.take() {
             pg_mcxt_delete(cx);
             return Err(err_cb);
         }
@@ -79,7 +65,7 @@ pub unsafe fn cc_cd_create_try(
             .unwrap_or_default();
             report_chain_corruption(rel, &msg)?;
         }
-        sift_rs_col_delta_watch_set(&mut (*raw).watch, c_int::from(a.npages), &r);
+        sift_rs_col_delta_watch_set(&mut raw_ref.watch, c_int::from(a.npages), &r);
         sift_col_delta_watch_release(&mut r);
         *cx_out = cx;
         *log_out = raw.cast();
@@ -138,10 +124,8 @@ pub unsafe fn cc_cd_fits_read_try(
                 rel, e.part_id, 0, a_p, &mut ent, &mut db, &mut nd,
             );
             if why.is_null() {
-                let mut rows = 0u64;
-                for i in 0..usize::from(a.npages) {
-                    rows += u64::from((*ent.add(i)).nrecs);
-                }
+                let entries = sift_pg_base::guard::opt_slice(ent, usize::from(a.npages));
+                let rows: u64 = entries.iter().map(|d| u64::from(d.nrecs)).sum();
                 if !ent.is_null() {
                     crate::host::pg_free(ent.cast());
                 }
@@ -215,37 +199,45 @@ static F2_GC_EVICTION: SyncPinLru = SyncPinLru(core::cell::UnsafeCell::new(CSift
     },
 }));
 unsafe fn dlist_init_if_needed(head: *mut CDlistNode) {
-    unsafe {
-        if (*head).next.is_null() {
-            (*head).prev = head;
-            (*head).next = head;
-        }
+    let h = unsafe { &mut *head };
+    if h.next.is_null() {
+        h.prev = head;
+        h.next = head;
     }
 }
 unsafe fn dlist_push_tail(head: *mut CDlistNode, node: *mut CDlistNode) {
     unsafe {
         dlist_init_if_needed(head);
-        let prev = (*head).prev;
-        (*node).next = head;
-        (*node).prev = prev;
-        (*prev).next = node;
-        (*head).prev = node;
+        let h = &mut *head;
+        let prev = h.prev;
+        let n = &mut *node;
+        n.next = head;
+        n.prev = prev;
+        if prev == head {
+            h.next = node;
+        } else {
+            let p = &mut *prev;
+            p.next = node;
+        }
+        h.prev = node;
     }
 }
 fn dlist_delete(node: &mut CDlistNode) {
     unsafe {
-        (*node.prev).next = node.next;
-        (*node.next).prev = node.prev;
+        let prev = node.prev;
+        let next = node.next;
+        (&mut *prev).next = next;
+        (&mut *next).prev = prev;
     }
 }
 fn lru_first_entry() -> *mut CF2GcEntry {
     unsafe {
         let head = &raw mut (*F2_GC_EVICTION.0.get()).eligible;
-        if (*head).next.is_null() || (*head).next == head {
+        let first = (&*head).next;
+        if first.is_null() || first == head {
             return ptr::null_mut();
         }
-        (*head)
-            .next
+        first
             .byte_sub(
                 core::mem::offset_of!(CF2GcEntry, hold) + core::mem::offset_of!(CSiftLruHold, node),
             )
@@ -259,21 +251,15 @@ unsafe extern "C" fn f2_gc_idle_cb(ent: *mut c_void, idle: bool) {
     }
 }
 pub unsafe fn gc_g_victim(k: &mut GKey) -> bool {
-    let e = lru_first_entry();
-    if !e.is_null() {
-        unsafe { *k = (*e).key };
+    if let Some(e) = unsafe { sift_pg_base::view::opt_ref(lru_first_entry()) } {
+        *k = e.key;
         true
     } else {
         false
     }
 }
 pub unsafe fn gc_g_oldest_tick() -> u64 {
-    let e = lru_first_entry();
-    if e.is_null() {
-        u64::MAX
-    } else {
-        unsafe { (*e).hold.tick }
-    }
+    unsafe { sift_pg_base::view::opt_ref(lru_first_entry()) }.map_or(u64::MAX, |e| e.hold.tick)
 }
 pub unsafe fn gc_g_drop_entry(e_raw: *mut u8, gb: *mut u8) {
     unsafe {
@@ -295,21 +281,30 @@ pub unsafe fn gc_g_bytes(gb_p: *const u8) -> usize {
         if !g.cx.is_null() {
             return sift_f2_gbuf_bytes(gb_p.cast());
         }
-        let data_len = g._gdesc_pad.as_ptr().add(32).cast::<u32>().read_unaligned() as usize;
+        let data_len = u32::from_ne_bytes([
+            g._gdesc_pad[32],
+            g._gdesc_pad[33],
+            g._gdesc_pad[34],
+            g._gdesc_pad[35],
+        ]) as usize;
         let ncols = usize::from(g.ncols);
         let nrows = usize::from(g.nrows);
         let mut n = size_of::<CSiftF2GranuleBuf>()
             + data_len
             + if !g.tids.is_null() { nrows * 8 } else { 0 }
             + if !g.vers.is_null() { nrows * 8 } else { 0 };
-        for c in 0..ncols {
-            if *g.col_decoded.add(c) {
-                let elem = if !(*g.col_i.add(c)).is_null() || !(*g.col_f.add(c)).is_null() {
+        let col_decoded = sift_pg_base::guard::opt_slice(g.col_decoded, ncols);
+        let col_i = sift_pg_base::guard::opt_slice(g.col_i, ncols);
+        let col_f = sift_pg_base::guard::opt_slice(g.col_f, ncols);
+        let col_tag = sift_pg_base::guard::opt_slice(g.col_tag, ncols);
+        for c in 0..col_decoded.len() {
+            if col_decoded[c] {
+                let elem = if !col_i[c].is_null() || !col_f[c].is_null() {
                     8
                 } else {
                     16
                 };
-                let tag = usize::from(!(*g.col_tag.add(c)).is_null());
+                let tag = usize::from(!col_tag[c].is_null());
                 n += nrows * (1 + elem + tag);
             }
         }
@@ -337,8 +332,8 @@ pub unsafe fn gc_g_load_lazy_try(
 }
 pub unsafe fn gc_g_track_uncached_try(gb: *mut u8) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let gcx = (*gb.cast::<CSiftF2GranuleBuf>()).cx;
-        sift_cache_adopt_in_raw(gcx.cast(), sift_f2_pg_top_xact_cx().cast());
+        let g = &*gb.cast::<CSiftF2GranuleBuf>();
+        sift_cache_adopt_in_raw(g.cx.cast(), sift_f2_pg_top_xact_cx().cast());
         sift_f2_gbuf_track_xact(gb.cast());
         Ok(())
     }
@@ -400,17 +395,20 @@ pub unsafe fn gc_g_set_idle_cb(e: *mut u8, gb: *mut u8) {
 }
 pub unsafe fn gc_g_release_hold(e_raw: *mut u8) {
     unsafe {
-        let h = &mut (*e_raw.cast::<CF2GcEntry>()).hold;
+        let entry = &mut *e_raw.cast::<CF2GcEntry>();
+        let h = &mut entry.hold;
         h.refs -= 1;
         if h.refs == 0 {
             h.tick = sift_cache_tick();
             dlist_delete(&mut h.node);
-            dlist_push_tail(&raw mut (*h.queue).eligible, &raw mut h.node);
+            let q = &mut *h.queue;
+            dlist_push_tail(&raw mut q.eligible, &raw mut h.node);
         }
     }
 }
 pub unsafe fn gc_g_refcnt(gb: *const u8) -> i64 {
-    i64::from(unsafe { (*gb.cast::<CSiftF2GranuleBuf>()).refcnt })
+    let g = unsafe { &*gb.cast::<CSiftF2GranuleBuf>() };
+    i64::from(g.refcnt)
 }
 pub fn gc_f_init() {
     let cx = init_cache_kind(c"sift cache f2 table frames", &GC_F_KIND.0, true);

@@ -224,7 +224,7 @@ pub unsafe fn cdc_want_add(p: &mut CSiftColDeltaCompactPlan, tid: u64) {
     }
 }
 pub unsafe fn cdc_fate_free(plan: *mut CSiftColDeltaCompactPlan) {
-    let w = unsafe { (*plan).want };
+    let w = unsafe { &*plan }.want;
     if !w.is_null() {
         let (mut searches, mut splits) = (0u64, 0u64);
         unsafe {
@@ -339,29 +339,51 @@ pub unsafe fn sift_col_delta_fold_apply(
 ) -> bool {
     unsafe {
         let (l, r, mut replaced_wide) = (leaf as usize, usize::from(p.row_ordinal), false);
-        let tag_col = *rb.tag.add(l);
-        if *tag_col.add(r) == SIFT_COLTAG_WIDE_BLOB && !rb.xpay.is_null() {
-            let xp = *rb.xpay.add(l);
-            if !xp.is_null() && !(*xp.add(r)).is_null() {
-                *old_ref = *xp.add(r);
-                *old_ref_len = *(*rb.xplen.add(l)).add(r);
-                *xp.add(r) = ptr::null_mut();
-                *(*rb.xplen.add(l)).add(r) = 0;
+        let ncols = rb.ncols.max(0) as usize;
+        let nrows = rb.n.max(0) as usize;
+        let tag_col = sift_pg_base::guard::opt_slice_mut(
+            sift_pg_base::guard::opt_slice(rb.tag, ncols)[l],
+            nrows,
+        );
+        if tag_col[r] == SIFT_COLTAG_WIDE_BLOB
+            && let Some(&xp_ptr) = sift_pg_base::guard::opt_slice(rb.xpay, ncols).get(l)
+            && !xp_ptr.is_null()
+        {
+            let xp = sift_pg_base::guard::opt_slice_mut(xp_ptr, nrows);
+            if !xp[r].is_null() {
+                let xpl_ptr = sift_pg_base::guard::opt_slice(rb.xplen, ncols)[l];
+                let xpl = sift_pg_base::guard::opt_slice_mut(xpl_ptr, nrows);
+                *old_ref = xp[r];
+                *old_ref_len = xpl[r];
+                xp[r] = ptr::null_mut();
+                xpl[r] = 0;
                 replaced_wide = true;
             }
         }
         let is_null = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
-        *tag_col.add(r) = if (p.flags & SIFT_CDCOL_HAS_TAG) != 0 {
+        tag_col[r] = if (p.flags & SIFT_CDCOL_HAS_TAG) != 0 {
             p.tag
         } else {
             0
         };
-        *(*rb.isnull.add(l)).add(r) = is_null;
-        let k = *rb.kinds.add(l);
+        let isnull_col = sift_pg_base::guard::opt_slice_mut(
+            sift_pg_base::guard::opt_slice(rb.isnull, ncols)[l],
+            nrows,
+        );
+        isnull_col[r] = is_null;
+        let k = sift_pg_base::guard::opt_slice(rb.kinds, ncols)[l];
         if k == SIFT_CELL_INT as c_int {
-            *(*rb.i.add(l)).add(r) = if is_null { 0 } else { p.val_bits as i64 };
+            let i_col = sift_pg_base::guard::opt_slice_mut(
+                sift_pg_base::guard::opt_slice(rb.i, ncols)[l],
+                nrows,
+            );
+            i_col[r] = if is_null { 0 } else { p.val_bits as i64 };
         } else if k == SIFT_CELL_F8 as c_int {
-            *(*rb.f.add(l)).add(r) = if is_null {
+            let f_col = sift_pg_base::guard::opt_slice_mut(
+                sift_pg_base::guard::opt_slice(rb.f, ncols)[l],
+                nrows,
+            );
+            f_col[r] = if is_null {
                 0.0
             } else {
                 f64::from_bits(p.val_bits)
@@ -370,21 +392,27 @@ pub unsafe fn sift_col_delta_fold_apply(
             let mut copy: *mut c_char = ptr::null_mut();
             if !is_null {
                 let mut eb = SiftErrBuf::default();
-                let sz = usize::from(p.vlen) + 1;
+                let vlen = usize::from(p.vlen);
+                let sz = vlen + 1;
                 let mem = sift_host_alloc(rb.cx.cast(), ptr::null_mut(), sz, 1, false, &mut eb);
                 if !mem.is_null() {
-                    let mem_u8 = mem.cast::<u8>();
-                    sift_pg_base::guard::copy_opt(
-                        p.val_bits as *const u8,
-                        mem_u8,
-                        usize::from(p.vlen),
-                    );
-                    *mem_u8.add(usize::from(p.vlen)) = 0;
+                    let dst = sift_pg_base::guard::opt_slice_mut(mem.cast::<u8>(), sz);
+                    let src = sift_pg_base::guard::opt_slice(p.val_bits as *const u8, vlen);
+                    dst[..vlen].copy_from_slice(src);
+                    dst[vlen] = 0;
                     copy = mem.cast();
                 }
             }
-            *(*rb.s.add(l)).add(r) = copy;
-            *(*rb.slen.add(l)).add(r) = if is_null { 0 } else { u32::from(p.vlen) };
+            let s_col = sift_pg_base::guard::opt_slice_mut(
+                sift_pg_base::guard::opt_slice(rb.s, ncols)[l],
+                nrows,
+            );
+            let slen_col = sift_pg_base::guard::opt_slice_mut(
+                sift_pg_base::guard::opt_slice(rb.slen, ncols)[l],
+                nrows,
+            );
+            s_col[r] = copy;
+            slen_col[r] = if is_null { 0 } else { u32::from(p.vlen) };
         }
         replaced_wide
     }
@@ -394,7 +422,8 @@ pub unsafe fn cdxl_damage_try(msg: *const c_char) -> Result<(), SiftError> {
     crate::leaf::cd_report_err(ptr::null_mut(), 1, msg)
 }
 pub unsafe fn cdxl_part_gen_at(parts: *const CSiftPartDesc, idx: c_int) -> u64 {
-    unsafe { (*parts.add(idx as usize)).part_gen }
+    let i = idx as usize;
+    unsafe { sift_pg_base::guard::opt_slice(parts, i + 1)[i].part_gen }
 }
 pub unsafe fn cdxl_check_try(
     rel: *mut HostRel,
@@ -476,18 +505,16 @@ pub unsafe fn sift_col_delta_view_tail(
             return ptr::null();
         }
         let e = &*e_p;
-        let (n, tails) = (v.npartitions as usize, v.tails);
-        let lo = sift_pg_base::guard::opt_slice(v.partitions, n)
-            .partition_point(|p| p.key_lo[..] <= e.key_lo[..]);
-        if lo > 0 {
-            let idx = lo - 1;
-            if (*v.partitions.add(idx)).part_id == e.part_id {
-                return tails.add(idx);
-            }
+        let n = v.npartitions as usize;
+        let parts = sift_pg_base::guard::opt_slice(v.partitions, n);
+        let tails = sift_pg_base::guard::opt_slice(v.tails, n);
+        let lo = parts.partition_point(|p| p.key_lo[..] <= e.key_lo[..]);
+        if lo > 0 && parts[lo - 1].part_id == e.part_id {
+            return &raw const tails[lo - 1];
         }
-        for i in 0..n {
-            if (*v.partitions.add(i)).part_id == e.part_id {
-                return tails.add(i);
+        for (i, part) in parts.iter().enumerate() {
+            if part.part_id == e.part_id {
+                return &raw const tails[i];
             }
         }
         ptr::null()
@@ -551,8 +578,8 @@ pub unsafe fn sift_col_delta_safe_cddir_open(
         unsafe {
             *ho = true;
             *ao = core::ptr::read(ptr::from_ref(&tv.col_delta).cast());
-            if ((*ao).flags & SIFT_CDLA_INDEXED_DIR) != 0 {
-                why = sift_col_delta_safe_cddir_entries(rel, (*e).part_id, 0, ao, ent, db, nd);
+            if (ao.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
+                why = sift_col_delta_safe_cddir_entries(rel, (&*e).part_id, 0, ao, ent, db, nd);
             }
         }
     }
@@ -568,7 +595,7 @@ pub unsafe fn sift_col_delta_watch_read_safe(
     r: *mut CSiftColDeltaWatchRead,
 ) -> bool {
     unsafe {
-        let (anc, pid) = (&*a, (*e).part_id);
+        let (anc, pid) = (&*a, (&*e).part_id);
         if (anc.flags & SIFT_CDLA_INDEXED_DIR) == 0 || part_change_held(rel, pid) {
             return sift_col_delta_watch_read(rel, e.cast(), (a, ptr::null()), (0, w), pr, cb, r);
         }
@@ -576,7 +603,7 @@ pub unsafe fn sift_col_delta_watch_read_safe(
             return false;
         };
         let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
-        let pg = if !pr.is_null() { (*pr).part_gen } else { 0 };
+        let pg = sift_pg_base::view::opt_ref(pr).map_or(0, |p| p.part_gen);
         if !sift_part_tail_read_chain(rel, e.cast(), 0, pg, ptr::from_mut(&mut tv)) {
             return false;
         }
@@ -636,7 +663,8 @@ pub unsafe fn sift_col_delta_load_chain_view(
             } else {
                 sift_cddir_read_entries(tv.cd_entries.cast(), tv.ncd_entries, r, pr, c)
             }
-        } else if (anc.flags & SIFT_CDLA_INDEXED_DIR) != 0 && !part_change_held(rel, (*e).part_id) {
+        } else if (anc.flags & SIFT_CDLA_INDEXED_DIR) != 0 && !part_change_held(rel, (&*e).part_id)
+        {
             let Ok(_g) = crate::types::StructReadGuard::begin(rel) else {
                 return true;
             };

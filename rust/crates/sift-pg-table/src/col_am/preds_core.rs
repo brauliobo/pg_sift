@@ -209,7 +209,8 @@ pub fn like_pred_impl(
     infix: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (pat_ptr, len) = ((*v).v.s, (*v).len as usize);
+        let vr = &mut *v;
+        let (pat_ptr, len) = (vr.v.s, vr.len as usize);
         let pat = if pat_ptr.is_null() || len == 0 {
             &[]
         } else {
@@ -234,8 +235,8 @@ pub fn like_pred_impl(
             let mut run = 0u32;
             let shape = sift_like_parse(pat.as_ptr(), len as u32, buf, &mut run);
             if (run as usize) >= SIFT_LIKE_INFIX_MIN {
-                (*v).v.s = buf.cast::<c_char>();
-                (*v).len = run;
+                vr.v.s = buf.cast::<c_char>();
+                vr.len = run;
                 p.op = SIFT_COL_CMP_CONTAINS;
                 p.nvals = 1;
                 p.vals = v.cast_const();
@@ -247,8 +248,8 @@ pub fn like_pred_impl(
             key_any(p, k);
             return Ok(());
         }
-        (*v).v.s = buf.cast::<c_char>();
-        (*v).len = n as u32;
+        vr.v.s = buf.cast::<c_char>();
+        vr.len = n as u32;
         p.op = if !starts_with && rest == len {
             SIFT_COL_CMP_EQ
         } else {
@@ -267,13 +268,14 @@ pub fn not_like_pred_impl(
     v: *mut SiftColValue,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (pat_ptr, len) = ((*v).v.s, (*v).len as usize);
+        let vr = &mut *v;
+        let (pat_ptr, len) = (vr.v.s, vr.len as usize);
         let lit = pg_alloc_in(ptr::null_mut(), len + 1, false)?.cast::<u8>();
         let mut litlen = 0u32;
         let shape = sift_like_parse(pat_ptr.cast::<u8>(), len as u32, lit, &mut litlen);
         debug_assert!((shape as u32) == SIFT_LIKE_CONTAINS || (shape as u32) == SIFT_LIKE_EQUAL);
-        (*v).v.s = lit.cast::<c_char>();
-        (*v).len = litlen;
+        vr.v.s = lit.cast::<c_char>();
+        vr.len = litlen;
         p.op = if (shape as u32) == SIFT_LIKE_CONTAINS {
             SIFT_COL_CMP_NOTCONTAINS
         } else {

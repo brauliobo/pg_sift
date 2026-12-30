@@ -106,7 +106,7 @@ unsafe fn sift_r3_kll_part_read_section(
     part: *const CSiftPart,
 ) -> Result<(*mut u8, u64, u64), SiftError> {
     unsafe {
-        let part_gen = (*part.cast::<crate::host::types::CSiftPart>()).hdr.part_gen;
+        let part_gen = (&*part).hdr.part_gen;
         let (len, out_ptr) =
             sift_pg_base::guard::host_out((0u64, ptr::null_mut()), |(len_out, ptr_out), err| {
                 crate::host::f2_part::sift_r3_part_read_section(
@@ -181,8 +181,8 @@ pub unsafe fn sift_rs_f2_kll_columns(
 ) -> Result<(), SiftError> {
     unsafe {
         let (cols, n) = parse_kll_spec_cols(sketches)?;
-        if !out.is_null() {
-            (*out).n = 0;
+        if let Some(o) = sift_pg_base::view::opt_mut(out) {
+            o.n = 0;
         }
         for c in cols.iter().take(n as usize) {
             if !c.kll {
@@ -268,11 +268,12 @@ pub unsafe fn sift_rs_f2_kll_begin(
             typid: c.typid.as_ptr(),
             sk: sk_ptr,
         };
-        for i in 0..c.n.max(0) as usize {
+        let sk_slice = sift_pg_base::guard::opt_slice_mut(sk_ptr, c.n.max(0) as usize);
+        for (i, sk) in sk_slice.iter_mut().enumerate() {
             let seed = part_gen
                 .wrapping_mul(1_000_003)
                 .wrapping_add(u64::from(c.col[i]));
-            if !sift_kll_init_seeded(sk_ptr.add(i), c.k[i], seed, cxt) {
+            if !sift_kll_init_seeded(sk, c.k[i], seed, cxt) {
                 return Err(SiftError::invariant(
                     "sift: sketch parameter k out of range",
                 ));
@@ -288,8 +289,8 @@ pub unsafe fn sift_f2_kll_free(b: *mut CSiftF2KllBuild) {
     }
     unsafe {
         let br = &*b;
-        for i in 0..br.n.max(0) as usize {
-            sift_kll_free(br.sk.add(i));
+        for sk in sift_pg_base::guard::opt_slice_mut(br.sk, br.n.max(0) as usize) {
+            sift_kll_free(sk);
         }
         sift_host_free(br.sk);
         sift_host_free(b);
@@ -304,20 +305,42 @@ pub unsafe extern "C" fn sift_f2_kll_add_col(
 ) {
     unsafe {
         let (br, col) = (&*b, &*c);
-        let typid = *br.typid.add(slot as usize);
-        let sk = br.sk.add(slot as usize);
+        let su = slot as usize;
+        let Some(&typid) = opt_slice(br.typid, su + 1).get(su) else {
+            return;
+        };
+        let Some(sk) = sift_pg_base::guard::opt_slice_mut(br.sk, su + 1).get_mut(su) else {
+            return;
+        };
         let mut div = 1.0f64;
         for _ in 0..col.scale {
             div *= 10.0;
         }
-        for r in 0..nrows as usize {
-            if !col.isnull.is_null() && *col.isnull.add(r) {
+        let n = nrows as usize;
+        let isnulls = opt_slice(col.isnull, n);
+        let f_vals = if col.kind as u32 == SIFT_CELL_F8 {
+            opt_slice(col.f, n)
+        } else {
+            &[]
+        };
+        let i_vals = if col.kind as u32 != SIFT_CELL_F8 {
+            opt_slice(col.i, n)
+        } else {
+            &[]
+        };
+        for r in 0..n {
+            if isnulls.get(r).copied().unwrap_or(false) {
                 continue;
             }
             let v = if col.kind as u32 == SIFT_CELL_F8 {
-                *col.f.add(r)
+                let Some(&fv) = f_vals.get(r) else {
+                    continue;
+                };
+                fv
             } else {
-                let iv = *col.i.add(r);
+                let Some(&iv) = i_vals.get(r) else {
+                    continue;
+                };
                 if typid == DATEOID {
                     let d = iv as i32;
                     if d == i32::MIN || d == i32::MAX {

@@ -55,10 +55,9 @@ pub unsafe fn cds_map_key_now_try(
                 return Ok(());
             }
         }
-        let a: CSiftColDeltaAnchor = if !tv_p.is_null() {
-            core::ptr::read_unaligned(
-                ptr::from_ref(&(*tv_p.cast::<CSiftPartTailView>()).col_delta).cast(),
-            )
+        let tv_ref = sift_pg_base::view::opt_ref(tv_p.cast::<CSiftPartTailView>());
+        let a: CSiftColDeltaAnchor = if let Some(tv) = tv_ref {
+            core::ptr::read_unaligned(ptr::from_ref(&tv.col_delta).cast())
         } else {
             let raw = sift_manifest_read_col_delta(rel, e_p.cast());
             core::ptr::read(ptr::from_ref(&raw).cast())
@@ -70,7 +69,7 @@ pub unsafe fn cds_map_key_now_try(
         k.anchor_flags = a.flags;
         k.anchor_min_xid = a.min_xid;
         k.anchor_max_xid = a.max_xid;
-        if rec && (tv_p.is_null() || (*tv_p.cast::<CSiftPartTailView>()).cd_entries.is_null()) {
+        if rec && tv_ref.is_none_or(|tv| tv.cd_entries.is_null()) {
             if !cd_anchor_has_chain(&a) {
                 *ok = false;
                 return Ok(());
@@ -214,11 +213,8 @@ pub unsafe fn cds_gran_changes(m: *mut u8, g: u32) -> *const u8 {
 }
 pub unsafe fn cds_view_tail(v: *const u8, e: *const u8, ver: &mut u64) -> *const u8 {
     unsafe {
-        *ver = if !v.is_null() {
-            (*v.cast::<CSiftPlanSnapshot>()).manifest_version
-        } else {
-            0
-        };
+        *ver = sift_pg_base::view::opt_ref(v.cast::<CSiftPlanSnapshot>())
+            .map_or(0, |snap| snap.manifest_version);
         sift_col_delta_view_tail(v.cast(), e.cast()).cast()
     }
 }
@@ -239,39 +235,48 @@ unsafe extern "C" fn patch_decoded_rs(gb_p: *mut c_void, phys: c_int) {
         };
         let gb = view.raw;
         let store = &*gb.store;
-        let map = (*gb.pin).col_map.cast::<crate::common::CSiftF2ColMap>();
-        let leaf: c_int = if map.is_null() {
-            phys
-        } else {
-            let p_ncols = (*map).phys_ncols;
-            if phys < p_ncols {
-                c_int::from(*(*map).leaf_of_phys.add(phys as usize))
-            } else {
-                -1
+        let pin = &*gb.pin;
+        let map = sift_pg_base::view::opt_ref(pin.col_map.cast::<crate::common::CSiftF2ColMap>());
+        let leaf: c_int = match map {
+            None => phys,
+            Some(m) => {
+                if phys < m.phys_ncols {
+                    c_int::from(
+                        sift_pg_base::guard::opt_slice(m.leaf_of_phys, m.phys_ncols as usize)
+                            [phys as usize],
+                    )
+                } else {
+                    -1
+                }
             }
         };
         if leaf < 0 {
             return;
         }
         let lfu = leaf as usize;
-        if !map.is_null() && c_int::from(*(*map).phys_kind.add(lfu)) != *store.kinds.add(lfu) {
+        let store_kind = sift_pg_base::guard::opt_slice(store.kinds, lfu + 1)[lfu];
+        if map.is_some_and(|m| {
+            c_int::from(sift_pg_base::guard::opt_slice(m.phys_kind, lfu + 1)[lfu]) != store_kind
+        }) {
             return;
         }
         let phu = phys as usize;
+        let col_tags = sift_pg_base::guard::opt_slice_mut(gb.col_tag, phu + 1);
         let mut cells = CSiftColDeltaCells {
-            kind: *store.kinds.add(lfu),
+            kind: store_kind,
             i: view.col_i.get(phu).copied().unwrap_or(ptr::null_mut()),
             f: view.col_f.get(phu).copied().unwrap_or(ptr::null_mut()),
             s: view.col_s.get(phu).copied().unwrap_or(ptr::null_mut()),
             isnull: view.col_isnull.get(phu).copied().unwrap_or(ptr::null_mut()),
-            tagp: gb.col_tag.add(phu),
+            tagp: &raw mut col_tags[phu],
             nrows: view.nrows as u32,
             cx: gb.cx,
         };
+        let leaf_attno = sift_pg_base::guard::opt_slice(store.leaf_attno, lfu + 1)[lfu];
         sift_col_delta_apply_cells(
             ptr::from_mut(&mut cells).cast(),
             gb.patch_arg.cast(),
-            *store.leaf_attno.add(lfu),
+            leaf_attno,
         );
     }
 }
@@ -300,10 +305,13 @@ pub unsafe fn cds_point_read_try(
     unsafe {
         let mut mo: *const u8 = ptr::null();
         let gb = &*gb_p.cast::<CSiftF2GranuleBuf>();
-        if gb.pin.is_null() || (*gb.pin).part_gen == 0 {
+        let Some(pin) = sift_pg_base::view::opt_ref(gb.pin) else {
+            return Ok((ptr::null(), true));
+        };
+        let pgen = pin.part_gen;
+        if pgen == 0 {
             return Ok((ptr::null(), true));
         }
-        let pgen = (*gb.pin).part_gen;
         sift_f2_pg_gate(SIFT_F2_GATE_CD_FETCH);
         let guard = StructReadGuard::begin(rel)?;
         let mut now = *entry_p.cast::<CSiftPartitionEntry>();
@@ -395,15 +403,18 @@ pub unsafe fn sift_col_delta_writers_of(
     unsafe {
         let (mut w, loc) = (CSiftColDeltaWriters::default(), &*loc_p);
         let mut e = loc.entry;
-        let gb_p = loc.gb.cast::<CSiftF2GranuleBuf>();
-        if (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 || gb_p.is_null() || {
-            (*gb_p).pin.is_null() || (*(*gb_p).pin).part_gen == 0
-        } {
+        let Some(gb) = sift_pg_base::view::opt_ref(loc.gb.cast::<CSiftF2GranuleBuf>()) else {
+            return w;
+        };
+        let Some(pin) = sift_pg_base::view::opt_ref(gb.pin) else {
+            return w;
+        };
+        if (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 || pin.part_gen == 0 {
             return w;
         }
         let t = CSiftColDeltaTarget {
-            part_gen: (*(*gb_p).pin).part_gen,
-            granule_id: (*gb_p).granule_id,
+            part_gen: pin.part_gen,
+            granule_id: gb.granule_id,
             row_ordinal: loc.row,
             tid,
         };

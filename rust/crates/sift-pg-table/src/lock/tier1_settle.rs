@@ -127,11 +127,12 @@ pub fn sift_hold_set_mode(e: &mut RowLockEntry, idx: c_int, m: c_int) {
 #[inline]
 pub unsafe fn sift_hold_drop(e: *mut RowLockEntry, idx: c_int) {
     unsafe {
-        (*e).nholders -= 1;
-        let last = usize::from((*e).nholders);
-        (*e).holders[idx as usize] = (*e).holders[last];
-        let m = sift_hold_mode(&*e, last as i32);
-        sift_hold_set_mode(&mut *e, idx, m);
+        let entry = &mut *e;
+        entry.nholders -= 1;
+        let last = usize::from(entry.nholders);
+        entry.holders[idx as usize] = entry.holders[last];
+        let m = sift_hold_mode(entry, last as i32);
+        sift_hold_set_mode(entry, idx, m);
     }
 }
 #[inline]
@@ -146,8 +147,8 @@ fn tier1_attach(create: bool) -> *mut crate::leaf::lock::CSiftRowLockTable {
         } else {
             sift_lock_shm_find()
         };
-        if !layout.is_null() {
-            r = unsafe { &raw mut (*layout).rows };
+        if let Some(layout_ref) = unsafe { sift_pg_base::view::opt_mut(layout) } {
+            r = &raw mut layout_ref.rows;
             ROWS_TBL.set(r);
         }
     }
@@ -244,21 +245,17 @@ unsafe fn table_idle_slot(
     unsafe {
         let mut n = 0u16;
         let base = sift_r3_t1_stripe_entries(rows, si, &mut n);
+        let entries = sift_pg_base::guard::opt_slice_mut(base, usize::from(n));
         let mut v: *mut RowLockEntry = ptr::null_mut();
-        for i in 0..usize::from(n) {
-            let s = base.add(i);
-            let sref = &*s;
+        let mut vx = 0u32;
+        for sref in entries.iter_mut() {
             if !is_idle(sref) {
                 continue;
             }
             let sx = sref.updater_fxid as u32;
-            let vx = if !v.is_null() {
-                (*v).updater_fxid as u32
-            } else {
-                0
-            };
             if v.is_null() || sx == 0 || (vx != 0 && sift_pg_xid_precedes(sx, vx)) {
-                v = s;
+                v = ptr::from_mut(sref);
+                vx = sx;
             }
         }
         v
@@ -315,7 +312,8 @@ pub unsafe extern "C" fn in_relation_cb(e: *mut RowLockEntry, arg: *mut c_void) 
     entry.key.locator == *loc
 }
 pub unsafe extern "C" fn in_database_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bool {
-    unsafe { (*e).key.locator.db_oid == arg.cast::<u32>().read_unaligned() }
+    let entry = unsafe { &*e };
+    entry.key.locator.db_oid == unsafe { arg.cast::<u32>().read_unaligned() }
 }
 pub unsafe extern "C" fn last_locker_in_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bool {
     unsafe {
@@ -454,23 +452,29 @@ unsafe fn settle_locked(
             }
         };
         let e = sift_rowlock_find_tagged(rows, si, &t.key, &mut tag);
-        let settled =
-            e.is_null() || !keep_staged || ((*e).flags & SIFT_ROWLOCK_PROTECT_ON_ESC) == 0;
-        if !e.is_null() && settled {
+        let settled = sift_pg_base::view::opt_ref(e)
+            .is_none_or(|entry| !keep_staged || (entry.flags & SIFT_ROWLOCK_PROTECT_ON_ESC) == 0);
+        if settled && !e.is_null() {
             sift_spec_end(e, t.xid);
-            let nholders = (*e).nholders;
+            let nholders = (&*e).nholders;
             for i in (0..c_int::from(nholders)).rev() {
-                if (*e).holders[i as usize].xid == t.xid {
+                if (&*e).holders[i as usize].xid == t.xid {
                     sift_hold_drop(e, i);
                 }
             }
-            if updater_of(&*e) == t.xid {
-                resolve_updater(&mut *e, commit);
+            let entry = &mut *e;
+            if updater_of(entry) == t.xid {
+                resolve_updater(entry, commit);
             }
-            if ((*e).flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 && unheld(&*e) {
-                sift_rowlock_keep(rows, si, (*e).updater_fxid);
+            if (entry.flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 && unheld(entry) {
+                sift_rowlock_keep(rows, si, entry.updater_fxid);
             }
-            if is_idle(&*e) && (*e).nholders < nholders {
+            let entry_idle = is_idle(entry);
+            let dropped_holder = entry.nholders < nholders;
+            let overflow_only =
+                (entry.flags & !SIFT_ROWLOCK_LAST_LOCKER) == 0 && entry.nholders == 0;
+            let overflow_mxid = entry.overflow_mxid;
+            if entry_idle && dropped_holder {
                 let mut dst = if in_table(rows, si, e) {
                     e
                 } else {
@@ -488,11 +492,8 @@ unsafe fn settle_locked(
                         } else {
                             table_idle_slot(rows, si)
                         };
-                        let dx = if !cand.is_null() {
-                            (*cand).updater_fxid as u32
-                        } else {
-                            0
-                        };
+                        let dx =
+                            sift_pg_base::view::opt_ref(cand).map_or(0, |c| c.updater_fxid as u32);
                         if cand.is_null() || (dx != 0 && !sift_pg_xid_precedes(dx, t.xid)) {
                             *idle_floor = t.xid;
                             dst = ptr::null_mut();
@@ -507,14 +508,14 @@ unsafe fn settle_locked(
                         remove(rows, si, e, tag);
                     }
                 }
-                if !dst.is_null() {
-                    (*dst).flags = SIFT_ROWLOCK_LAST_LOCKER;
-                    (*dst).updater_fxid = u64::from(t.xid);
+                if let Some(d) = sift_pg_base::view::opt_mut(dst) {
+                    d.flags = SIFT_ROWLOCK_LAST_LOCKER;
+                    d.updater_fxid = u64::from(t.xid);
                 }
-            } else if is_idle(&*e) {
+            } else if entry_idle {
                 remove(rows, si, e, tag);
-            } else if ((*e).flags & !SIFT_ROWLOCK_LAST_LOCKER) == 0 && (*e).nholders == 0 {
-                *overflow_out = (*e).overflow_mxid;
+            } else if overflow_only {
+                *overflow_out = overflow_mxid;
             }
         }
         settled

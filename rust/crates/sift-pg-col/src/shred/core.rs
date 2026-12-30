@@ -53,22 +53,27 @@ pub unsafe fn peek_target(sh: &CSiftShred) -> *const CSiftShredNode {
                 .and_then(|sv| sv.root)
                 .map_or(ptr::null(), ptr::from_ref);
         }
-        let f = &*sh.frames.add((sh.nframes - 1) as usize);
-        if (*f.node).kind == N_OBJ {
+        let f = &sift_pg_base::guard::opt_slice(sh.frames, sh.nframes as usize)
+            [(sh.nframes - 1) as usize];
+        let node = &*f.node;
+        if node.kind == N_OBJ {
             f.pending
         } else if f.truncated {
             ptr::null()
         } else {
-            (*f.node).elem
+            node.elem
         }
     }
 }
 pub unsafe fn list_set(sh: &mut CSiftShred, n: *const CSiftShredNode, st: u8, tag: u8) {
     unsafe {
-        let p = ((*sh.doc.grp.add((*n).pgroup as usize)).n - 1) as usize;
-        let gr = &mut *sh.doc.grp.add((*n).group as usize);
-        *gr.lstate.add(p) = st;
-        *gr.ltag.add(p) = tag;
+        let node = &*n;
+        let ngroups = (&*sh.spec).ngroups.max(0) as usize;
+        let grps = sift_pg_base::guard::opt_slice_mut(sh.doc.grp, ngroups);
+        let p = (grps[node.pgroup as usize].n - 1) as usize;
+        let gr = &mut grps[node.group as usize];
+        sift_pg_base::guard::opt_slice_mut(gr.lstate, p + 1)[p] = st;
+        sift_pg_base::guard::opt_slice_mut(gr.ltag, p + 1)[p] = tag;
     }
 }
 unsafe fn list_overflow(
@@ -79,10 +84,13 @@ unsafe fn list_overflow(
 ) -> Result<(), SiftError> {
     unsafe {
         let (group, p) = {
-            let p = (*sh.doc.grp.add(n.pgroup as usize)).n - 1;
-            let gr = &mut *sh.doc.grp.add(n.group as usize);
-            *gr.lstate.add(p as usize) = SIFT_SHRED_OVERFLOW;
-            *gr.ltag.add(p as usize) = tag;
+            let ngroups = (&*sh.spec).ngroups.max(0) as usize;
+            let grps = sift_pg_base::guard::opt_slice_mut(sh.doc.grp, ngroups);
+            let p = grps[n.pgroup as usize].n - 1;
+            let pu = p as usize;
+            let gr = &mut grps[n.group as usize];
+            sift_pg_base::guard::opt_slice_mut(gr.lstate, pu + 1)[pu] = SIFT_SHRED_OVERFLOW;
+            sift_pg_base::guard::opt_slice_mut(gr.ltag, pu + 1)[pu] = tag;
             (n.group, p)
         };
         pay_keep(sh, ev, -(1 + group), p, tag)
@@ -90,25 +98,28 @@ unsafe fn list_overflow(
 }
 fn leaf_set(sh: &mut CSiftShred, n: &CSiftShredNode, st: u8, reason: u32, tag: u8) {
     unsafe {
-        let col = &mut *sh.doc.col.add(n.col as usize);
-        let i = ((*sh.doc.grp.add(n.group as usize)).n - 1) as usize;
-        *col.state.add(i) = st;
-        *col.tag.add(i) = tag;
+        let spec = &*sh.spec;
+        let cols = sift_pg_base::guard::opt_slice_mut(sh.doc.col, spec.ncols.max(0) as usize);
+        let grps = sift_pg_base::guard::opt_slice(sh.doc.grp, spec.ngroups.max(0) as usize);
+        let col = &mut cols[n.col as usize];
+        let i = (grps[n.group as usize].n - 1) as usize;
+        sift_pg_base::guard::opt_slice_mut(col.state, i + 1)[i] = st;
+        sift_pg_base::guard::opt_slice_mut(col.tag, i + 1)[i] = tag;
         col.ovf |= reason;
     }
 }
 unsafe fn leaf_overflow(
     sh: &mut CSiftShred,
-    n: *const CSiftShredNode,
+    n: &CSiftShredNode,
     reason: u32,
     tag: u8,
 ) -> Result<(), SiftError> {
     unsafe {
-        leaf_set(sh, &*(n), SIFT_SHRED_OVERFLOW, reason, tag);
-        let col_key = (*n).col;
-        let slot = (*sh.doc.grp.add((*n).group as usize)).n - 1;
+        leaf_set(sh, n, SIFT_SHRED_OVERFLOW, reason, tag);
+        let grps = sift_pg_base::guard::opt_slice(sh.doc.grp, (&*sh.spec).ngroups.max(0) as usize);
+        let slot = grps[n.group as usize].n - 1;
         let ev = sh.ev;
-        pay_keep(sh, ev, col_key, slot, tag)
+        pay_keep(sh, ev, n.col, slot, tag)
     }
 }
 fn text_kind(sh: &CSiftShred, t: &CSiftShredNode) -> u8 {
@@ -125,7 +136,11 @@ pub unsafe fn flag_leaves(sh: &mut CSiftShred, n: *const CSiftShredNode, reason:
             return;
         };
         match nv.raw.kind {
-            N_LEAF => (*sh.doc.col.add(nv.raw.col as usize)).ovf |= reason,
+            N_LEAF => {
+                let ncols = (&*sh.spec).ncols.max(0) as usize;
+                sift_pg_base::guard::opt_slice_mut(sh.doc.col, ncols)[nv.raw.col as usize].ovf |=
+                    reason;
+            }
             N_OBJ => {
                 for m in nv.members {
                     flag_leaves(sh, m.node, reason);
@@ -147,7 +162,7 @@ unsafe fn mark_overflow(
             return Ok(());
         };
         match nv.raw.kind {
-            N_LEAF => leaf_overflow(sh, n, reason, tag),
+            N_LEAF => leaf_overflow(sh, nv.raw, reason, tag),
             N_OBJ => {
                 for m in nv.members {
                     mark_overflow(sh, m.node, reason, SIFT_COLTAG_NONE)?;
@@ -170,32 +185,35 @@ fn take_target(sh: &mut CSiftShred) -> Result<*const CSiftShredNode, SiftError> 
             sh.root_done = true;
             return Ok(root);
         }
-        let f_ptr = sh.frames.add((sh.nframes - 1) as usize);
-        let n = (*f_ptr).node;
-        if (*n).kind == N_OBJ {
-            let t = (*f_ptr).pending;
-            (*f_ptr).pending = ptr::null();
+        let f_idx = (sh.nframes - 1) as usize;
+        let frames = sift_pg_base::guard::opt_slice_mut(sh.frames, sh.nframes as usize);
+        let node_ptr = frames[f_idx].node;
+        let node = &*node_ptr;
+        if node.kind == N_OBJ {
+            let t = frames[f_idx].pending;
+            frames[f_idx].pending = ptr::null();
             return Ok(t);
         }
-        if (*f_ptr).truncated {
+        if frames[f_idx].truncated {
             return Ok(ptr::null());
         }
         if sh.doc.nelems >= sh.limits.max_elems {
-            let (ev, evtag) = ((*f_ptr).ev, (*f_ptr).evtag);
-            list_overflow(sh, &*(n), ev, evtag)?;
-            flag_leaves(sh, (*n).elem, SIFT_SHRED_OVF_TRUNC);
-            (*f_ptr).truncated = true;
+            let (ev, evtag) = (frames[f_idx].ev, frames[f_idx].evtag);
+            list_overflow(sh, node, ev, evtag)?;
+            flag_leaves(sh, node.elem, SIFT_SHRED_OVF_TRUNC);
+            sift_pg_base::guard::opt_slice_mut(sh.frames, sh.nframes as usize)[f_idx].truncated =
+                true;
             return Ok(ptr::null());
         }
-        let keyid = (*f_ptr).keyid;
+        let keyid = frames[f_idx].keyid;
         sh.doc.nelems += 1;
-        open_element(sh, (*n).group as usize, keyid)?;
+        open_element(sh, node.group as usize, keyid)?;
         if keyid == SIFT_SHRED_NO_KEY {
             let evtag = sh.evtag;
-            mark_overflow(sh, (*n).elem, SIFT_SHRED_OVF_KEYS, evtag)?;
+            mark_overflow(sh, node.elem, SIFT_SHRED_OVF_KEYS, evtag)?;
             return Ok(ptr::null());
         }
-        Ok((*n).elem)
+        Ok(node.elem)
     }
 }
 unsafe fn intern_key(sh: &mut CSiftShred, key: *const c_char, len: u32) -> Result<u32, SiftError> {
@@ -209,7 +227,7 @@ unsafe fn intern_key(sh: &mut CSiftShred, key: *const c_char, len: u32) -> Resul
         if id >= 0 {
             return Ok(id as u32);
         }
-        let n = (*sh.dict).n;
+        let n = (&*sh.dict).n;
         let max_kb = shred_limit_u32(2, SIFT_SHRED_MAX_KEY_BYTES as u32);
         if n >= sh.limits.max_keys || len > max_kb {
             return Ok(SIFT_SHRED_NO_KEY);
@@ -227,25 +245,29 @@ unsafe fn intern_key(sh: &mut CSiftShred, key: *const c_char, len: u32) -> Resul
 }
 unsafe fn scalar_in_object(sh: &mut CSiftShred, t: *const CSiftShredNode) -> Result<(), SiftError> {
     unsafe {
-        if sh.nframes > 0 && (*(*sh.frames.add((sh.nframes - 1) as usize)).node).kind != N_OBJ {
-            let evtag = sh.evtag;
-            mark_overflow(sh, t, SIFT_SHRED_OVF_SHAPE, evtag)?;
+        if sh.nframes > 0 {
+            let frames = sift_pg_base::guard::opt_slice(sh.frames, sh.nframes as usize);
+            let parent = &*frames[(sh.nframes - 1) as usize].node;
+            if parent.kind != N_OBJ {
+                let evtag = sh.evtag;
+                mark_overflow(sh, t, SIFT_SHRED_OVF_SHAPE, evtag)?;
+            }
         }
     }
     Ok(())
 }
 unsafe fn leaf_text(
     sh: &mut CSiftShred,
-    t: *const CSiftShredNode,
+    t: &CSiftShredNode,
     s: *const c_char,
     len: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let ulen = len.max(0) as u32;
-        if !is_textual((*t).ty) {
+        if !is_textual(t.ty) {
             let evtag = sh.evtag;
             leaf_overflow(sh, t, SIFT_SHRED_OVF_TYPE, evtag)
-        } else if ulen > (*t).maxlen && !sh.any_length {
+        } else if ulen > t.maxlen && !sh.any_length {
             let evtag = sh.evtag;
             leaf_overflow(sh, t, SIFT_SHRED_OVF_LENGTH, evtag)
         } else if u64::from(sh.doc.ntext) + u64::from(ulen) > u64::from(sh.limits.max_bytes) {
@@ -262,33 +284,38 @@ unsafe fn leaf_text(
                 sh.doc.textcap = cap;
             }
             if ulen > 0 {
-                sift_pg_base::guard::copy_opt(
-                    s,
-                    sh.doc.text.add(sh.doc.ntext as usize),
-                    ulen as usize,
+                let dst = sift_pg_base::guard::opt_slice_mut(
+                    sh.doc.text.cast::<u8>(),
+                    sh.doc.textcap as usize,
                 );
+                let src = sift_pg_base::guard::opt_slice(s.cast::<u8>(), ulen as usize);
+                let off = sh.doc.ntext as usize;
+                dst[off..off + ulen as usize].copy_from_slice(src);
             }
-            let gi = ((*sh.doc.grp.add((*t).group as usize)).n - 1) as usize;
-            let v = &mut *(*sh.doc.col.add((*t).col as usize)).val.add(gi);
-            v.s = CSiftShredStr {
+            let spec = &*sh.spec;
+            let grps = sift_pg_base::guard::opt_slice(sh.doc.grp, spec.ngroups.max(0) as usize);
+            let cols = sift_pg_base::guard::opt_slice_mut(sh.doc.col, spec.ncols.max(0) as usize);
+            let gi = (grps[t.group as usize].n - 1) as usize;
+            let vals = sift_pg_base::guard::opt_slice_mut(cols[t.col as usize].val, gi + 1);
+            vals[gi].s = CSiftShredStr {
                 off: sh.doc.ntext,
                 len: ulen,
             };
             sh.doc.ntext += ulen;
-            let tk = text_kind(sh, &*(t));
-            leaf_set(sh, &*(t), SIFT_SHRED_VALUE, 0, tk);
+            let tk = text_kind(sh, t);
+            leaf_set(sh, t, SIFT_SHRED_VALUE, 0, tk);
             Ok(())
         }
     }
 }
 unsafe fn leaf_number(
     sh: &mut CSiftShred,
-    t: *const CSiftShredNode,
+    t: &CSiftShredNode,
     text: *const c_char,
     len: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        if (*t).ty == SIFT_SHRED_ASTEXT && !text.is_null() {
+        if t.ty == SIFT_SHRED_ASTEXT && !text.is_null() {
             return leaf_text(sh, t, text, len);
         }
         let mut d = SiftShredDec {
@@ -299,16 +326,19 @@ unsafe fn leaf_number(
             nfrac: 0,
             ex: 0,
         };
-        if !is_numeric((*t).ty) || text.is_null() || !sift_shred_dec_parse(text, len, &mut d) {
+        if !is_numeric(t.ty) || text.is_null() || !sift_shred_dec_parse(text, len, &mut d) {
             let evtag = sh.evtag;
             return leaf_overflow(sh, t, SIFT_SHRED_OVF_TYPE, evtag);
         }
-        let gi = ((*sh.doc.grp.add((*t).group as usize)).n - 1) as usize;
-        let v = &mut *(*sh.doc.col.add((*t).col as usize)).val.add(gi);
-        let ok = if (*t).ty <= SIFT_SHRED_INT8 {
+        let spec = &*sh.spec;
+        let grps = sift_pg_base::guard::opt_slice(sh.doc.grp, spec.ngroups.max(0) as usize);
+        let cols = sift_pg_base::guard::opt_slice_mut(sh.doc.col, spec.ncols.max(0) as usize);
+        let gi = (grps[t.group as usize].n - 1) as usize;
+        let v = &mut sift_pg_base::guard::opt_slice_mut(cols[t.col as usize].val, gi + 1)[gi];
+        let ok = if t.ty <= SIFT_SHRED_INT8 {
             let mut mag = 0u64;
             if sift_shred_dec_integral(&d, &mut mag) {
-                let st = match (*t).ty {
+                let st = match t.ty {
                     SIFT_SHRED_INT2 => ShredType::Int2,
                     SIFT_SHRED_INT4 => ShredType::Int4,
                     _ => ShredType::Int8,
@@ -324,7 +354,7 @@ unsafe fn leaf_number(
             }
         } else {
             let mut fv = 0.0f64;
-            if sift_shred_dec_float(&d, text, len, (*t).ty == SIFT_SHRED_FLOAT4, &mut fv) {
+            if sift_shred_dec_float(&d, text, len, t.ty == SIFT_SHRED_FLOAT4, &mut fv) {
                 v.f = fv;
                 true
             } else {
@@ -335,7 +365,7 @@ unsafe fn leaf_number(
             let evtag = sh.evtag;
             leaf_overflow(sh, t, SIFT_SHRED_OVF_RANGE, evtag)
         } else {
-            leaf_set(sh, &*(t), SIFT_SHRED_VALUE, 0, SIFT_COLTAG_UNKNOWN);
+            leaf_set(sh, t, SIFT_SHRED_VALUE, 0, SIFT_COLTAG_UNKNOWN);
             Ok(())
         }
     }
@@ -372,8 +402,9 @@ pub unsafe fn shred_create_impl(
             sh.limits.max_keys = lim_ref
                 .and_then(|l| (l.max_keys != 0).then_some(l.max_keys))
                 .unwrap_or_else(|| shred_limit_u32(1, SIFT_SHRED_DEFAULT_KEYS));
-            let ncols = (*spec).ncols.max(0) as usize;
-            let ngroups = (*spec).ngroups.max(0) as usize;
+            let sp = &*spec;
+            let ncols = sp.ncols.max(0) as usize;
+            let ngroups = sp.ngroups.max(0) as usize;
             sh.doc.col = alloc_in(cx, ncols * core::mem::size_of::<CSiftShredCol>(), true)?.cast();
             sh.doc.grp =
                 alloc_in(cx, ngroups * core::mem::size_of::<CSiftShredGroup>(), true)?.cast();
@@ -395,21 +426,20 @@ pub unsafe fn shred_create_impl(
 pub unsafe fn shred_begin_impl(sh: *mut CSiftShred) -> Result<(), SiftError> {
     unsafe {
         let sh = &mut *sh;
-        for i in 0..(sh.doc.npay as usize) {
-            let p = (*sh.doc.pay.add(i)).ptr;
-            if !p.is_null() {
-                sift_host_free(p.cast_mut());
+        for pay in sift_pg_base::guard::opt_slice(sh.doc.pay, sh.doc.npay as usize) {
+            if !pay.ptr.is_null() {
+                sift_host_free(pay.ptr.cast_mut());
             }
         }
         pay_ht_reset(&mut sh.doc);
         release_large(sh);
-        for g in 0..((*sh.spec).ngroups.max(0) as usize) {
-            let gr = &mut *sh.doc.grp.add(g);
+        let spec = &*sh.spec;
+        for gr in sift_pg_base::guard::opt_slice_mut(sh.doc.grp, spec.ngroups.max(0) as usize) {
             gr.n = 0;
             gr.pn = 0;
         }
-        for c in 0..((*sh.spec).ncols.max(0) as usize) {
-            (*sh.doc.col.add(c)).ovf = 0;
+        for col in sift_pg_base::guard::opt_slice_mut(sh.doc.col, spec.ncols.max(0) as usize) {
+            col.ovf = 0;
         }
         sh.doc.ntext = 0;
         sh.doc.nelems = 0;
@@ -431,32 +461,36 @@ pub unsafe fn shred_key_impl(
     unsafe {
         let sh = &mut *sh;
         let f_idx = (sh.nframes - 1) as usize;
-        let node = (*sh.frames.add(f_idx)).node;
-        if (*node).kind == N_MAP {
+        let node_ptr = sift_pg_base::guard::opt_slice(sh.frames, sh.nframes as usize)[f_idx].node;
+        let node = &*node_ptr;
+        if node.kind == N_MAP {
             let id = intern_key(sh, key, len.max(0) as u32)?;
-            (*sh.frames.add(f_idx)).keyid = id;
+            sift_pg_base::guard::opt_slice_mut(sh.frames, sh.nframes as usize)[f_idx].keyid = id;
             return Ok(SIFT_SHRED_TAKE);
         }
-        let matched = (*sh.frames.add(f_idx)).matched;
-        let nm = (*node).nmembers.max(0) as u32;
+        let frames = sift_pg_base::guard::opt_slice_mut(sh.frames, sh.nframes as usize);
+        let matched = frames[f_idx].matched;
+        let nm = node.nmembers.max(0) as u32;
+        let members = sift_pg_base::guard::opt_slice(node.members, nm as usize);
         let mut m = if matched < nm {
-            (*node).members.add(matched as usize)
+            &raw const members[matched as usize]
         } else {
-            ptr::null_mut()
+            ptr::null()
         };
-        let fast_hit = !m.is_null()
-            && (*m).len == len
-            && (len <= 0
-                || sift_pg_base::guard::opt_slice((*m).key.cast::<u8>(), len.max(0) as usize)
-                    == sift_pg_base::guard::opt_slice(key.cast::<u8>(), len.max(0) as usize));
+        let fast_hit = sift_pg_base::view::opt_ref(m).is_some_and(|mr| {
+            mr.len == len
+                && (len <= 0
+                    || sift_pg_base::guard::opt_slice(mr.key.cast::<u8>(), len.max(0) as usize)
+                        == sift_pg_base::guard::opt_slice(key.cast::<u8>(), len.max(0) as usize))
+        });
         if !fast_hit {
-            m = find_member(node, key, len, ptr::null_mut());
+            m = find_member(node_ptr, key, len, ptr::null_mut());
         }
-        if m.is_null() {
+        let Some(mr) = sift_pg_base::view::opt_ref(m) else {
             return Ok(SIFT_SHRED_SKIP);
-        }
-        let f = &mut *sh.frames.add(f_idx);
-        f.pending = (*m).node;
+        };
+        let f = &mut frames[f_idx];
+        f.pending = mr.node;
         f.matched += 1;
         Ok(if f.matched == nm {
             SIFT_SHRED_STOP
@@ -474,15 +508,15 @@ pub unsafe fn shred_enter_impl(sh: *mut CSiftShred, is_array: bool) -> Result<bo
             SIFT_COLTAG_OBJECT
         };
         let t = take_target(sh)?;
-        if t.is_null() {
+        let Some(node) = sift_pg_base::view::opt_ref(t) else {
             return Ok(false);
-        }
-        if (*t).kind == N_LEAF || ((*t).kind == N_LIST) != is_array {
+        };
+        if node.kind == N_LEAF || (node.kind == N_LIST) != is_array {
             let evtag = sh.evtag;
             mark_overflow(sh, t, SIFT_SHRED_OVF_SHAPE, evtag)?;
             return Ok(false);
         }
-        if (*t).kind != N_OBJ {
+        if node.kind != N_OBJ {
             list_set(sh, t, SIFT_SHRED_VALUE, SIFT_COLTAG_UNKNOWN);
         }
         if sh.nframes == sh.maxframes {
@@ -490,8 +524,9 @@ pub unsafe fn shred_enter_impl(sh: *mut CSiftShred, is_array: bool) -> Result<bo
                 "sift shred: nesting deeper than the spec allows",
             ));
         }
-        let f = &mut *sh.frames.add(sh.nframes as usize);
+        let idx = sh.nframes as usize;
         sh.nframes += 1;
+        let f = &mut sift_pg_base::guard::opt_slice_mut(sh.frames, sh.nframes as usize)[idx];
         *f = CSiftShredFrame {
             node: t,
             pending: ptr::null(),
@@ -507,40 +542,43 @@ pub unsafe fn shred_enter_impl(sh: *mut CSiftShred, is_array: bool) -> Result<bo
 #[cfg(feature = "host-pg")]
 unsafe fn shred_leaf_slot(
     sh: *mut CSiftShred,
-    write: impl FnOnce(*mut crate::shred::abi::CSiftShredVal),
+    write: impl FnOnce(&mut crate::shred::abi::CSiftShredVal),
 ) -> Result<(), SiftError> {
     unsafe {
         let sh = &mut *sh;
         let t = take_target(sh)?;
-        if t.is_null() {
+        let Some(node) = sift_pg_base::view::opt_ref(t) else {
             return Ok(());
-        }
-        let gi = ((*sh.doc.grp.add((*t).group as usize)).n - 1) as usize;
-        write((*sh.doc.col.add((*t).col as usize)).val.add(gi));
-        leaf_set(sh, &*(t), SIFT_SHRED_VALUE, 0, SIFT_COLTAG_UNKNOWN);
+        };
+        let spec = &*sh.spec;
+        let grps = sift_pg_base::guard::opt_slice(sh.doc.grp, spec.ngroups.max(0) as usize);
+        let cols = sift_pg_base::guard::opt_slice_mut(sh.doc.col, spec.ncols.max(0) as usize);
+        let gi = (grps[node.group as usize].n - 1) as usize;
+        write(&mut sift_pg_base::guard::opt_slice_mut(cols[node.col as usize].val, gi + 1)[gi]);
+        leaf_set(sh, node, SIFT_SHRED_VALUE, 0, SIFT_COLTAG_UNKNOWN);
         Ok(())
     }
 }
 #[cfg(feature = "host-pg")]
 pub unsafe fn shred_value_i64_impl(sh: *mut CSiftShred, v: i64) -> Result<(), SiftError> {
-    unsafe { shred_leaf_slot(sh, |slot| (*slot).i = v) }
+    unsafe { shred_leaf_slot(sh, |slot| slot.i = v) }
 }
 #[cfg(feature = "host-pg")]
 pub unsafe fn shred_value_f64_impl(sh: *mut CSiftShred, v: f64) -> Result<(), SiftError> {
-    unsafe { shred_leaf_slot(sh, |slot| (*slot).f = v) }
+    unsafe { shred_leaf_slot(sh, |slot| slot.f = v) }
 }
 pub unsafe fn shred_null_impl(sh: *mut CSiftShred) -> Result<(), SiftError> {
     unsafe {
         let sh = &mut *sh;
         sh.evtag = SIFT_COLTAG_UNKNOWN;
         let t = take_target(sh)?;
-        if t.is_null() {
+        let Some(node) = sift_pg_base::view::opt_ref(t) else {
             return Ok(());
-        }
-        match (*t).kind {
+        };
+        match node.kind {
             N_OBJ => scalar_in_object(sh, t),
             N_LEAF => {
-                leaf_set(sh, &*(t), SIFT_SHRED_NULL, 0, SIFT_COLTAG_JNULL);
+                leaf_set(sh, node, SIFT_SHRED_NULL, 0, SIFT_COLTAG_JNULL);
                 Ok(())
             }
             _ => {
@@ -553,40 +591,45 @@ pub unsafe fn shred_null_impl(sh: *mut CSiftShred) -> Result<(), SiftError> {
 unsafe fn shred_scalar_target(
     sh: *mut CSiftShred,
     evtag: u8,
-    on_leaf: impl FnOnce(&mut CSiftShred, *const CSiftShredNode) -> Result<(), SiftError>,
+    on_leaf: impl FnOnce(&mut CSiftShred, &CSiftShredNode) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     unsafe {
         let sh = &mut *sh;
         sh.evtag = evtag;
         let t = take_target(sh)?;
-        if t.is_null() {
+        let Some(node) = sift_pg_base::view::opt_ref(t) else {
             return Ok(());
-        }
-        if (*t).kind == N_OBJ {
+        };
+        if node.kind == N_OBJ {
             scalar_in_object(sh, t)
-        } else if (*t).kind != N_LEAF {
+        } else if node.kind != N_LEAF {
             mark_overflow(sh, t, SIFT_SHRED_OVF_SHAPE, evtag)
         } else {
-            on_leaf(sh, t)
+            on_leaf(sh, node)
         }
     }
 }
 pub unsafe fn shred_bool_impl(sh: *mut CSiftShred, b: bool) -> Result<(), SiftError> {
     unsafe {
         shred_scalar_target(sh, SIFT_COLTAG_BOOLEAN, |sh, t| {
-            if (*t).ty == SIFT_SHRED_ASTEXT {
+            if t.ty == SIFT_SHRED_ASTEXT {
                 let (s, len) = if b {
                     (c"true".as_ptr(), 4)
                 } else {
                     (c"false".as_ptr(), 5)
                 };
                 leaf_text(sh, t, s, len)
-            } else if (*t).ty != SIFT_SHRED_BOOL {
+            } else if t.ty != SIFT_SHRED_BOOL {
                 leaf_overflow(sh, t, SIFT_SHRED_OVF_TYPE, SIFT_COLTAG_BOOLEAN)
             } else {
-                let gi = ((*sh.doc.grp.add((*t).group as usize)).n - 1) as usize;
-                (*(*sh.doc.col.add((*t).col as usize)).val.add(gi)).i = i64::from(b);
-                leaf_set(sh, &*(t), SIFT_SHRED_VALUE, 0, SIFT_COLTAG_UNKNOWN);
+                let spec = &*sh.spec;
+                let grps = sift_pg_base::guard::opt_slice(sh.doc.grp, spec.ngroups.max(0) as usize);
+                let cols =
+                    sift_pg_base::guard::opt_slice_mut(sh.doc.col, spec.ncols.max(0) as usize);
+                let gi = (grps[t.group as usize].n - 1) as usize;
+                sift_pg_base::guard::opt_slice_mut(cols[t.col as usize].val, gi + 1)[gi].i =
+                    i64::from(b);
+                leaf_set(sh, t, SIFT_SHRED_VALUE, 0, SIFT_COLTAG_UNKNOWN);
                 Ok(())
             }
         })
@@ -602,20 +645,20 @@ pub unsafe fn shred_string_impl(
         let sh = &mut *sh;
         sh.evtag = SIFT_COLTAG_STRING;
         let t = take_target(sh)?;
-        if t.is_null() {
+        let Some(node) = sift_pg_base::view::opt_ref(t) else {
             return Ok(());
-        }
-        if (*t).kind == N_OBJ {
+        };
+        if node.kind == N_OBJ {
             if !sift_test_no_roots && at_root {
                 mark_overflow(sh, t, SIFT_SHRED_OVF_SHAPE, SIFT_COLTAG_NONE)
             } else {
                 scalar_in_object(sh, t)
             }
-        } else if (*t).kind != N_LEAF {
+        } else if node.kind != N_LEAF {
             let evtag = sh.evtag;
             mark_overflow(sh, t, SIFT_SHRED_OVF_SHAPE, evtag)
         } else {
-            leaf_text(sh, t, s, len)
+            leaf_text(sh, node, s, len)
         }
     }
 }
@@ -625,9 +668,9 @@ pub unsafe fn shred_number_range_impl(sh: *mut CSiftShred) -> Result<(), SiftErr
         let sh = &mut *sh;
         sh.evtag = SIFT_COLTAG_NUMBER;
         let t = take_target(sh)?;
-        if !t.is_null() {
+        if let Some(node) = sift_pg_base::view::opt_ref(t) {
             let evtag = sh.evtag;
-            leaf_overflow(sh, t, SIFT_SHRED_OVF_RANGE, evtag)?;
+            leaf_overflow(sh, node, SIFT_SHRED_OVF_RANGE, evtag)?;
         }
         Ok(())
     }
@@ -647,12 +690,15 @@ pub unsafe fn shred_number_impl(
 pub unsafe fn shred_number_i64_impl(sh: *mut CSiftShred, v: i64) -> Result<(), SiftError> {
     unsafe {
         let t = peek_target(&*sh);
-        (*sh).evtag = SIFT_COLTAG_NUMBER;
-        if t.is_null() || (*t).kind != N_LEAF {
+        (&mut *sh).evtag = SIFT_COLTAG_NUMBER;
+        let Some(node) = sift_pg_base::view::opt_ref(t) else {
+            return shred_number_impl(sh, ptr::null(), 0);
+        };
+        if node.kind != N_LEAF {
             shred_number_impl(sh, ptr::null(), 0)
-        } else if (*t).ty >= SIFT_SHRED_INT2 && (*t).ty <= SIFT_SHRED_INT8 {
+        } else if node.ty >= SIFT_SHRED_INT2 && node.ty <= SIFT_SHRED_INT8 {
             let mag = v.unsigned_abs();
-            let st = match (*t).ty {
+            let st = match node.ty {
                 SIFT_SHRED_INT2 => ShredType::Int2,
                 SIFT_SHRED_INT4 => ShredType::Int4,
                 _ => ShredType::Int8,
@@ -662,8 +708,8 @@ pub unsafe fn shred_number_i64_impl(sh: *mut CSiftShred, v: i64) -> Result<(), S
             } else {
                 shred_number_range_impl(sh)
             }
-        } else if (*t).ty == SIFT_SHRED_FLOAT4 || (*t).ty == SIFT_SHRED_FLOAT8 {
-            let fv = if (*t).ty == SIFT_SHRED_FLOAT4 {
+        } else if node.ty == SIFT_SHRED_FLOAT4 || node.ty == SIFT_SHRED_FLOAT8 {
+            let fv = if node.ty == SIFT_SHRED_FLOAT4 {
                 f64::from(v as f32)
             } else {
                 v as f64
@@ -675,7 +721,7 @@ pub unsafe fn shred_number_i64_impl(sh: *mut CSiftShred, v: i64) -> Result<(), S
     }
 }
 pub unsafe fn shred_finish_impl(sh: *mut CSiftShred) -> Result<(), SiftError> {
-    let nf = unsafe { (*sh).nframes };
+    let nf = unsafe { &*sh }.nframes;
     if nf != 0 {
         return Err(SiftError::invariant(format!(
             "sift shred: finished with {nf} containers open"

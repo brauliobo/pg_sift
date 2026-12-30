@@ -82,15 +82,21 @@ impl PgRowIndex {
     #[inline]
     pub(super) unsafe fn add(&mut self, key: u64, rec: i32) {
         let bucket = (fmix64(key) as u32 & self.mask) as usize;
+        let ru = rec as usize;
         unsafe {
-            *self.prev.add(rec as usize) = *self.newest.add(bucket);
-            *self.newest.add(bucket) = rec;
+            let newest = sift_pg_base::guard::opt_slice_mut(self.newest, (self.mask as usize) + 1);
+            let prev = sift_pg_base::guard::opt_slice_mut(self.prev, ru + 1);
+            prev[ru] = newest[bucket];
+            newest[bucket] = rec;
         }
     }
 
     #[inline]
     pub(super) unsafe fn set_skipped(&mut self, rec: i32) {
-        unsafe { *self.prev.add(rec as usize) = -1 };
+        let ru = rec as usize;
+        unsafe {
+            sift_pg_base::guard::opt_slice_mut(self.prev, ru + 1)[ru] = -1;
+        }
     }
 
     pub(super) unsafe fn reserve_cd(
@@ -113,8 +119,9 @@ impl PgRowIndex {
                 .fill(0xff)
         };
         self.mask = (cap - 1) as u32;
-        for i in 0..n {
-            let key = unsafe { (*headers.add(i)).tid() & SIFT_PD_TID_MASK };
+        let hdrs = unsafe { sift_pg_base::guard::opt_slice(headers, n) };
+        for (i, hdr) in hdrs.iter().enumerate() {
+            let key = hdr.tid() & SIFT_PD_TID_MASK;
             unsafe { self.add(key, i as i32) };
         }
         Ok(())
@@ -142,19 +149,60 @@ impl PgRowIndex {
     }
 
     #[inline]
+    fn find_chain<T>(
+        &self,
+        items: *const T,
+        mut i: c_int,
+        key: u64,
+        tid_of: impl Fn(&T) -> u64,
+    ) -> c_int {
+        unsafe {
+            while i >= 0 {
+                let iu = i as usize;
+                let item = &sift_pg_base::guard::opt_slice(items, iu + 1)[iu];
+                if (tid_of(item) & SIFT_PD_TID_MASK) == key {
+                    break;
+                }
+                i = sift_pg_base::guard::opt_slice(self.prev, iu + 1)[iu];
+            }
+            i
+        }
+    }
+
+    #[inline]
+    fn newest_chain<T>(&self, items: *const T, key: u64, tid_of: impl Fn(&T) -> u64) -> c_int {
+        if self.newest.is_null() {
+            return -1;
+        }
+        let bucket = (fmix64(key) as u32 & self.mask) as usize;
+        let start = unsafe {
+            sift_pg_base::guard::opt_slice(self.newest, (self.mask as usize) + 1)[bucket]
+        };
+        self.find_chain(items, start, key, tid_of)
+    }
+
+    #[inline]
+    fn prev_chain<T>(&self, items: *const T, idx: c_int, tid_of: impl Fn(&T) -> u64) -> c_int {
+        if self.prev.is_null() || idx < 0 {
+            return -1;
+        }
+        let ix = idx as usize;
+        let (key, start) = unsafe {
+            (
+                tid_of(&sift_pg_base::guard::opt_slice(items, ix + 1)[ix]) & SIFT_PD_TID_MASK,
+                sift_pg_base::guard::opt_slice(self.prev, ix + 1)[ix],
+            )
+        };
+        self.find_chain(items, start, key, tid_of)
+    }
+
+    #[inline]
     pub(super) unsafe fn newest_cd(
         &self,
         headers: *const CSiftColDeltaEntryHdr,
         key: u64,
     ) -> c_int {
-        if self.newest.is_null() {
-            return -1;
-        }
-        let mut i = unsafe { *self.newest.add((fmix64(key) as u32 & self.mask) as usize) };
-        while i >= 0 && unsafe { (*headers.add(i as usize)).tid() & SIFT_PD_TID_MASK } != key {
-            i = unsafe { *self.prev.add(i as usize) };
-        }
-        i
+        self.newest_chain(headers, key, CSiftColDeltaEntryHdr::tid)
     }
 
     #[inline]
@@ -163,39 +211,16 @@ impl PgRowIndex {
         headers: *const CSiftColDeltaEntryHdr,
         idx: c_int,
     ) -> c_int {
-        if self.prev.is_null() || idx < 0 {
-            return -1;
-        }
-        let key = unsafe { (*headers.add(idx as usize)).tid() & SIFT_PD_TID_MASK };
-        let mut i = unsafe { *self.prev.add(idx as usize) };
-        while i >= 0 && unsafe { (*headers.add(i as usize)).tid() & SIFT_PD_TID_MASK } != key {
-            i = unsafe { *self.prev.add(i as usize) };
-        }
-        i
+        self.prev_chain(headers, idx, CSiftColDeltaEntryHdr::tid)
     }
 
     #[inline]
     pub(super) unsafe fn newest_pd(&self, deletes: *const CPendDelRec, key: u64) -> c_int {
-        if self.newest.is_null() {
-            return -1;
-        }
-        let mut i = unsafe { *self.newest.add((fmix64(key) as u32 & self.mask) as usize) };
-        while i >= 0 && unsafe { (*deletes.add(i as usize)).tid & SIFT_PD_TID_MASK } != key {
-            i = unsafe { *self.prev.add(i as usize) };
-        }
-        i
+        self.newest_chain(deletes, key, |d| d.tid)
     }
 
     #[inline]
     pub(super) unsafe fn prev_pd(&self, deletes: *const CPendDelRec, idx: c_int) -> c_int {
-        if self.prev.is_null() || idx < 0 {
-            return -1;
-        }
-        let key = unsafe { (*deletes.add(idx as usize)).tid & SIFT_PD_TID_MASK };
-        let mut i = unsafe { *self.prev.add(idx as usize) };
-        while i >= 0 && unsafe { (*deletes.add(i as usize)).tid & SIFT_PD_TID_MASK } != key {
-            i = unsafe { *self.prev.add(i as usize) };
-        }
-        i
+        self.prev_chain(deletes, idx, |d| d.tid)
     }
 }

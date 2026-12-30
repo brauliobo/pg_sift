@@ -117,7 +117,8 @@ pub const fn ovf_hash(k: &RowLockKey) -> u32 {
 }
 #[inline]
 pub const fn is_root(p: *const COvfRoot) -> bool {
-    unsafe { (*p).magic == OVF_ROOT_MAGIC }
+    let r = unsafe { &*p };
+    r.magic == OVF_ROOT_MAGIC
 }
 #[inline]
 pub unsafe fn read_stripe_view(
@@ -136,18 +137,20 @@ pub unsafe fn dsa_addr<T>(area: *mut sift_abi::PgDsaArea, dp: u64) -> *mut T {
 pub unsafe fn root_chunk_dp(area: *mut sift_abi::PgDsaArea, r: &COvfRoot, cid: u32) -> u64 {
     match root_dir_coords(cid) {
         None => r.chunks[cid as usize],
-        Some((dir_idx, slot)) => unsafe {
-            (*dsa_addr::<COvfChunkDirPage>(area, r.chunk_dirs[dir_idx])).chunks[slot]
-        },
+        Some((dir_idx, slot)) => {
+            let dir = unsafe { &*dsa_addr::<COvfChunkDirPage>(area, r.chunk_dirs[dir_idx]) };
+            dir.chunks[slot]
+        }
     }
 }
 #[inline]
 pub unsafe fn root_chunk_set(area: *mut sift_abi::PgDsaArea, r: &mut COvfRoot, cid: u32, val: u64) {
     match root_dir_coords(cid) {
         None => r.chunks[cid as usize] = val,
-        Some((dir_idx, slot)) => unsafe {
-            (*dsa_addr::<COvfChunkDirPage>(area, r.chunk_dirs[dir_idx])).chunks[slot] = val;
-        },
+        Some((dir_idx, slot)) => {
+            let dir = unsafe { &mut *dsa_addr::<COvfChunkDirPage>(area, r.chunk_dirs[dir_idx]) };
+            dir.chunks[slot] = val;
+        }
     }
 }
 #[inline]
@@ -171,8 +174,8 @@ pub unsafe fn find_tagged_slice(
             return ptr::null_mut();
         }
         let (tag_slice, entry_slice) = (
-            sift_pg_base::guard::opt_slice(tags, SIFT_ROWLOCK_BUCKETS),
-            sift_pg_base::guard::opt_slice(entries, n_usize),
+            sift_pg_base::guard::opt_slice_mut(tags, SIFT_ROWLOCK_BUCKETS),
+            sift_pg_base::guard::opt_slice_mut(entries, n_usize),
         );
         let Some(i) = find_tagged_index(tag_slice, n_usize, rowlock_tag(k), |idx| {
             key_eq(&entry_slice[idx].key, k)
@@ -180,9 +183,9 @@ pub unsafe fn find_tagged_slice(
             return ptr::null_mut();
         };
         if !tag_out.is_null() {
-            *tag_out = tags.add(i);
+            *tag_out = &raw mut tag_slice[i];
         }
-        entries.add(i)
+        &raw mut entry_slice[i]
     }
 }
 pub unsafe fn ovf_hash_insert(
@@ -208,7 +211,7 @@ pub unsafe fn ovf_hash_insert(
                 cur_pg = pg;
                 hp = dsa_addr::<COvfHashPage>(area, r.hash_pages[pg as usize]);
             }
-            let slot = (*hp).slots[(p & OVF_HPAGE_MASK) as usize];
+            let slot = (&*hp).slots[(p & OVF_HPAGE_MASK) as usize];
             if slot == OVF_SLOT_EMPTY {
                 if first_tomb != u32::MAX {
                     p = first_tomb;
@@ -218,7 +221,8 @@ pub unsafe fn ovf_hash_insert(
                     }
                     r.ntomb -= 1;
                 }
-                (*hp).slots[(p & OVF_HPAGE_MASK) as usize] = packed;
+                let page = &mut *hp;
+                page.slots[(p & OVF_HPAGE_MASK) as usize] = packed;
                 r.nused += 1;
                 return;
             }
@@ -227,11 +231,11 @@ pub unsafe fn ovf_hash_insert(
             }
         }
         if first_tomb != u32::MAX {
-            hp = dsa_addr::<COvfHashPage>(
+            let page = &mut *dsa_addr::<COvfHashPage>(
                 area,
                 r.hash_pages[(first_tomb >> OVF_HPAGE_SHIFT) as usize],
             );
-            (*hp).slots[(first_tomb & OVF_HPAGE_MASK) as usize] = packed;
+            page.slots[(first_tomb & OVF_HPAGE_MASK) as usize] = packed;
             r.ntomb -= 1;
             r.nused += 1;
         }
@@ -251,11 +255,10 @@ pub unsafe fn ovf_hash_rebuild(area: *mut sift_abi::PgDsaArea, r: &mut COvfRoot,
             .fill(0);
         }
         for cid in 0..r.nchunks {
-            let c = root_chunk(area, r, cid);
-            let cn = (*c).n;
-            for i in 0..cn {
-                let k = (*c).entries[i as usize].key;
-                let tg = (*c).tags[i as usize];
+            let c = &*root_chunk(area, r, cid);
+            for i in 0..c.n {
+                let k = c.entries[i as usize].key;
+                let tg = c.tags[i as usize];
                 ovf_hash_insert(area, r, &k, cid, i, tg);
             }
         }
@@ -284,7 +287,7 @@ pub unsafe fn ovf_hash_find(
                 cur_pg = pg;
                 hp = dsa_addr::<COvfHashPage>(area, r.hash_pages[pg as usize]);
             }
-            let slot = (*hp).slots[(p & OVF_HPAGE_MASK) as usize];
+            let slot = (&*hp).slots[(p & OVF_HPAGE_MASK) as usize];
             if slot == OVF_SLOT_EMPTY {
                 return ptr::null_mut();
             }
@@ -295,8 +298,8 @@ pub unsafe fn ovf_hash_find(
             if tg != want_tg {
                 continue;
             }
-            let c = root_chunk(area, r, cid);
-            if key_eq(&(*c).entries[idx as usize].key, k) {
+            let c = &mut *root_chunk(area, r, cid);
+            if key_eq(&c.entries[idx as usize].key, k) {
                 if let Some(op) = out_pos {
                     *op = p;
                 }
@@ -307,9 +310,9 @@ pub unsafe fn ovf_hash_find(
                     *oi = idx;
                 }
                 if !tag_out.is_null() {
-                    *tag_out = (*c).tags.as_mut_ptr().add(idx as usize);
+                    *tag_out = &raw mut c.tags[idx as usize];
                 }
-                return (*c).entries.as_mut_ptr().add(idx as usize);
+                return &raw mut c.entries[idx as usize];
             }
         }
     }
@@ -337,8 +340,9 @@ pub unsafe fn ovf_hash_delete_key(
         {
             return false;
         }
-        let hp = dsa_addr::<COvfHashPage>(area, r.hash_pages[(pos >> OVF_HPAGE_SHIFT) as usize]);
-        (*hp).slots[(pos & OVF_HPAGE_MASK) as usize] = OVF_SLOT_TOMB;
+        let hp =
+            &mut *dsa_addr::<COvfHashPage>(area, r.hash_pages[(pos >> OVF_HPAGE_SHIFT) as usize]);
+        hp.slots[(pos & OVF_HPAGE_MASK) as usize] = OVF_SLOT_TOMB;
     }
     r.nused -= 1;
     r.ntomb += 1;
@@ -367,7 +371,8 @@ pub unsafe fn reset_tagged(e: *mut RowLockEntry, tag: *mut u8, k: &RowLockKey) {
     unsafe {
         sift_pg_base::guard::opt_slice_mut(e.cast::<u8>(), core::mem::size_of::<RowLockEntry>())
             .fill(0);
-        (*e).key = *k;
+        let entry = &mut *e;
+        entry.key = *k;
         *tag = rowlock_tag(k);
     }
 }

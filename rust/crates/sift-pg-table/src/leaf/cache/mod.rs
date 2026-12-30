@@ -765,22 +765,7 @@ pub unsafe fn cc_cd_follow_try(
         let mut r: CSiftColDeltaWatchRead = FromZeros::new_zeroed();
         let mut ext = false;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let res = sift_rs_watch_read_run(WatchReadRunReq {
-            manifest_blk: e.manifest_blk,
-            manifest_gen: e.manifest_gen,
-            tail_blk: partentry_disk_tail_blk(e),
-            anchor: ptr::from_ref(&a),
-            entries: t.cd_entries.cast(),
-            w: &l.watch,
-            prune: ptr::null(),
-            reader: ptr::from_ref(&reader),
-            read_page_try: sift_pg_cd_watch_read_page_try,
-            visit_try: sift_pg_cd_watch_visit_try,
-            visit_fn: (cc_cd_idx_pg_cb as *mut u8).cast(),
-            visit_arg: log.cast(),
-            r: &mut r,
-            ok_out: &mut ext,
-        });
+        let res = run_cd_watch_read(e, &a, t, &reader, log.cast(), &mut r, &mut ext);
         if res.is_ok() && l.err.is_none() && ext {
             sift_rs_col_delta_watch_set(&mut l.watch, c_int::from(a.npages), &r);
             sift_col_delta_watch_release(&mut r);
@@ -795,5 +780,34 @@ pub unsafe fn cc_cd_follow_try(
         }
         *ext_out = ext;
         Ok(())
+    }
+}
+fn run_cd_watch_read(
+    e: &CSiftPartitionEntry,
+    a: &CSiftColDeltaAnchor,
+    t: &CSiftPartTailView,
+    reader: &crate::cd::dir_cov_pg::CSiftColDeltaPageReader,
+    log: *mut ColDeltaLogRs,
+    r: &mut CSiftColDeltaWatchRead,
+    ok_out: &mut bool,
+) -> Result<(), SiftError> {
+    unsafe {
+        let l = &*log;
+        sift_rs_watch_read_run(WatchReadRunReq {
+            manifest_blk: e.manifest_blk,
+            manifest_gen: e.manifest_gen,
+            tail_blk: partentry_disk_tail_blk(e),
+            anchor: ptr::from_ref(a),
+            entries: t.cd_entries.cast(),
+            w: &l.watch,
+            prune: ptr::null(),
+            reader: ptr::from_ref(reader),
+            read_page_try: sift_pg_cd_watch_read_page_try,
+            visit_try: sift_pg_cd_watch_visit_try,
+            visit_fn: (cc_cd_idx_pg_cb as *mut u8).cast(),
+            visit_arg: log.cast(),
+            r,
+            ok_out,
+        })
     }
 }

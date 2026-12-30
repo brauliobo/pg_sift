@@ -178,11 +178,8 @@ unsafe fn grow_leaf(cx: *mut HostMemCtx, l: &mut KtLeaf) {
         } else {
             let p = host_realloc(l.grp.cast(), bytes).cast::<KtGroup>();
             if !p.is_null() {
-                sift_pg_base::guard::opt_slice_mut(
-                    p.add(l.cap as usize).cast::<u8>(),
-                    (new_cap - l.cap) as usize * core::mem::size_of::<KtGroup>(),
-                )
-                .fill(0);
+                sift_pg_base::guard::opt_slice_mut(p, new_cap as usize)[l.cap as usize..]
+                    .fill(KtGroup::default());
             }
             p
         };
@@ -206,17 +203,19 @@ unsafe fn grow_leaf(cx: *mut HostMemCtx, l: &mut KtLeaf) {
             l.hg = ptr::null_mut();
             return;
         }
-        sift_pg_base::guard::opt_slice_mut(hg, l.hsize as usize).fill(u32::MAX);
+        let hg_slice = sift_pg_base::guard::opt_slice_mut(hg, l.hsize as usize);
+        hg_slice.fill(u32::MAX);
         l.hg = hg;
+        let grps = opt_slice(l.grp, l.ng as usize);
         let mask = l.hsize - 1;
-        for g in 0..l.ng {
+        for (g_idx, grp) in grps.iter().enumerate() {
+            let g = g_idx as u32;
             if g != l.nullg {
-                let k = (*l.grp.add(g as usize)).key;
-                let mut h = slot_of(k, mask);
-                while *l.hg.add(h as usize) != KT_NONE {
+                let mut h = slot_of(grp.key, mask);
+                while hg_slice[h as usize] != KT_NONE {
                     h = (h + 1) & mask;
                 }
-                *l.hg.add(h as usize) = g;
+                hg_slice[h as usize] = g;
             }
         }
     }
@@ -235,41 +234,54 @@ unsafe fn add_group(cx: *mut HostMemCtx, l: &mut KtLeaf) -> u32 {
     l.ng += 1;
     g
 }
-unsafe fn group_of(cx: *mut HostMemCtx, l: &mut KtLeaf, isnull: bool, k: i64) -> *mut KtGroup {
+unsafe fn group_of<'a>(
+    cx: *mut HostMemCtx,
+    l: &'a mut KtLeaf,
+    isnull: bool,
+    k: i64,
+) -> Option<&'a mut KtGroup> {
     unsafe {
         if isnull {
             if l.nullg == KT_NONE {
                 l.nullg = add_group(cx, l);
                 if l.nullg == KT_NONE {
-                    return ptr::null_mut();
+                    return None;
                 }
             }
-            return l.grp.add(l.nullg as usize);
+            return sift_pg_base::guard::opt_slice_mut(l.grp, l.cap as usize)
+                .get_mut(l.nullg as usize);
         }
         let mut mask = l.hsize - 1;
         let mut h = slot_of(k, mask);
-        loop {
-            let slot = *l.hg.add(h as usize);
-            if slot == KT_NONE {
-                break;
+        {
+            let hg = opt_slice(l.hg, l.hsize as usize);
+            let grps = opt_slice(l.grp, l.cap as usize);
+            loop {
+                let slot = hg[h as usize];
+                if slot == KT_NONE {
+                    break;
+                }
+                if grps[slot as usize].key == k {
+                    return sift_pg_base::guard::opt_slice_mut(l.grp, l.cap as usize)
+                        .get_mut(slot as usize);
+                }
+                h = (h + 1) & mask;
             }
-            if (*l.grp.add(slot as usize)).key == k {
-                return l.grp.add(slot as usize);
-            }
-            h = (h + 1) & mask;
         }
         let g = add_group(cx, l);
         if g == KT_NONE {
-            return ptr::null_mut();
+            return None;
         }
-        (*l.grp.add(g as usize)).key = k;
+        let hg = sift_pg_base::guard::opt_slice_mut(l.hg, l.hsize as usize);
+        let grps = sift_pg_base::guard::opt_slice_mut(l.grp, l.cap as usize);
+        grps[g as usize].key = k;
         mask = l.hsize - 1;
         h = slot_of(k, mask);
-        while *l.hg.add(h as usize) != KT_NONE {
+        while hg[h as usize] != KT_NONE {
             h = (h + 1) & mask;
         }
-        *l.hg.add(h as usize) = g;
-        l.grp.add(g as usize)
+        hg[h as usize] = g;
+        grps.get_mut(g as usize)
     }
 }
 fn live_meas(t: &SiftCKtab, l: &KtLeaf) -> c_int {
@@ -281,15 +293,16 @@ fn live_meas(t: &SiftCKtab, l: &KtLeaf) -> c_int {
 fn encode_leaf_blob(l: &KtLeaf, nm: c_int) -> Vec<u8> {
     unsafe {
         let nm_us = nm as usize;
-        let mut sorted: Vec<KtGroup> = Vec::with_capacity(l.ng as usize);
-        for g in 0..l.ng {
-            if g != l.nullg {
-                sorted.push(*l.grp.add(g as usize));
+        let grps = opt_slice(l.grp, l.ng as usize);
+        let mut sorted: Vec<KtGroup> = Vec::with_capacity(grps.len());
+        for (g_idx, &grp) in grps.iter().enumerate() {
+            if g_idx as u32 != l.nullg {
+                sorted.push(grp);
             }
         }
         sift_host::sort::sort_unstable_by_key(&mut sorted[..], |g| g.key);
         if l.nullg != KT_NONE {
-            sorted.push(*l.grp.add(l.nullg as usize));
+            sorted.push(grps[l.nullg as usize]);
         }
         let mut out = Vec::with_capacity(blob_size(l.ng, nm_us));
         out.extend_from_slice(&(l.leaf as u32).to_le_bytes());
@@ -365,13 +378,16 @@ pub unsafe fn sift_ktab_begin(
         t.cx = mcxt;
         t.leaf = leaves;
         t.nleaf = 0;
-        for c in 0..ncols.min(SIFT_COL_MAX_COLS) {
+        let lim = ncols.min(SIFT_COL_MAX_COLS);
+        let key_slice = opt_slice(key, lim);
+        let col_defs = opt_slice(sr.cols, lim);
+        let leaves_slice = sift_pg_base::guard::opt_slice_mut(leaves, ncols);
+        for c in 0..lim {
             t.meas_ok[c] = true;
-            let (is_key, col) = (*key.add(c), &*sr.cols.add(c));
-            if !is_key || !meas_leaf(col) {
+            if !key_slice[c] || !meas_leaf(&col_defs[c]) {
                 continue;
             }
-            let l = &mut *leaves.add(t.nleaf as usize);
+            let l = &mut leaves_slice[t.nleaf as usize];
             l.leaf = c as i32;
             l.nullg = KT_NONE;
             l.nm = ktab_measures(sr, c, &mut l.meas);
@@ -389,39 +405,37 @@ pub unsafe fn sift_ktab_add(t: *mut SiftCKtab, cols: *const SiftCPaggColC, nrows
         let tr = &mut *t;
         let sr = &*tr.s;
         let ncols = (sr.ncols.max(0) as usize).min(SIFT_COL_MAX_COLS);
-        for (m, col_def) in sift_pg_base::guard::opt_slice(sr.cols, ncols)
-            .iter()
-            .enumerate()
-        {
-            let col_in = &*cols.add(m);
+        let col_defs = opt_slice(sr.cols, ncols);
+        let cols_in = opt_slice(cols, ncols);
+        for (m, (col_def, col_in)) in col_defs.iter().zip(cols_in).enumerate() {
             if tr.meas_ok[m] && meas_leaf(col_def) && !usable(col_in, nrows) {
                 tr.meas_ok[m] = false;
             }
         }
-        for i in 0..(tr.nleaf as usize) {
-            let l = &mut *tr.leaf.add(i);
-            let kc = &*cols.add(l.leaf as usize);
+        let leaves = sift_pg_base::guard::opt_slice_mut(tr.leaf, tr.nleaf.max(0) as usize);
+        for l in leaves {
+            let kc = &cols_in[l.leaf as usize];
             let nm = live_meas(tr, l);
             l.dead = l.dead || !usable(kc, nrows);
             if l.dead {
                 continue;
             }
-            for r in 0..nrows {
+            let kc_keys = opt_slice(kc.key, nrows as usize);
+            let meas = l.meas;
+            for (r_idx, &key) in kc_keys.iter().enumerate() {
+                let r = r_idx as u32;
                 let isnull = bit_test(kc.nulls, r);
-                let key = *kc.key.add(r as usize);
-                let g_ptr = group_of(tr.cx, l, isnull, key);
-                if g_ptr.is_null() {
+                let Some(g) = group_of(tr.cx, l, isnull, key) else {
                     l.dead = true;
                     break;
-                }
-                let g = &mut *g_ptr;
+                };
                 g.cnt += 1;
                 for j in 0..(nm as usize) {
-                    let mc = &*cols.add(l.meas[j] as usize);
+                    let mc = &cols_in[meas[j] as usize];
                     if bit_test(mc.nulls, r) {
                         continue;
                     }
-                    let v = *mc.key.add(r as usize);
+                    let v = opt_slice(mc.key, nrows as usize)[r_idx];
                     let x = &mut g.m[j];
                     let lo = x.sum[0];
                     x.sum[0] = lo.wrapping_add(v as u64);
@@ -500,7 +514,8 @@ pub unsafe fn sift_ktab_decode(
         {
             return 0;
         }
-        if !meas_leaf(&*sr.cols.add(h.leaf as usize)) {
+        let col_defs = opt_slice(sr.cols, sr.ncols.max(0) as usize);
+        if !meas_leaf(&col_defs[h.leaf as usize]) {
             return 0;
         }
         let size = blob_size(h.ng, nm);
@@ -513,7 +528,7 @@ pub unsafe fn sift_ktab_decode(
                 if ml < 0 || i32::from(ml) >= sr.ncols {
                     return 0;
                 }
-                if !meas_leaf(&*sr.cols.add(ml as usize)) {
+                if !meas_leaf(&col_defs[ml as usize]) {
                     return 0;
                 }
             } else if h.meas[m] != 0 {
@@ -547,6 +562,8 @@ pub unsafe fn sift_ktab_decode(
                 return 0;
             }
         }
+        let dim_keys = sift_pg_base::guard::opt_slice_mut(dim.key, ng_us);
+        let dim_counts = sift_pg_base::guard::opt_slice_mut(dim.count, ng_us);
         let rec_sz = kt_rec_size(nm);
         for i in 0..ng_us {
             let off = 16 + i * rec_sz;
@@ -556,8 +573,8 @@ pub unsafe fn sift_ktab_decode(
             ]);
             let gcnt = u32::from_le_bytes([rec[8], rec[9], rec[10], rec[11]]);
             let gpad = u32::from_le_bytes([rec[12], rec[13], rec[14], rec[15]]);
-            *dim.key.add(i) = gkey;
-            *dim.count.add(i) = gcnt;
+            dim_keys[i] = gkey;
+            dim_counts[i] = gcnt;
             if gpad != 0 || (h.nullg != 0 && i == ng_us - 1 && gkey != 0) {
                 return 0;
             }
@@ -573,19 +590,16 @@ pub unsafe fn sift_ktab_decode(
                 let mx = le_i64(km, 16);
                 let sum_lo = u64_at(km, 24);
                 let sum_hi = u64_at(km, 32);
-                *dim.nn[m].add(i) = nn;
-                *dim.sum[m].add(i) = SiftW128C {
+                sift_pg_base::guard::opt_slice_mut(dim.nn[m], ng_us)[i] = nn;
+                sift_pg_base::guard::opt_slice_mut(dim.sum[m], ng_us)[i] = SiftW128C {
                     lo: sum_lo,
                     hi: sum_hi as i64,
                 };
-                *dim.min[m].add(i) = mn;
-                *dim.max[m].add(i) = mx;
+                sift_pg_base::guard::opt_slice_mut(dim.min[m], ng_us)[i] = mn;
+                sift_pg_base::guard::opt_slice_mut(dim.max[m], ng_us)[i] = mx;
             }
-            if i > 0 && i + usize::from(h.nullg) < ng_us {
-                let prev = *dim.key.add(i - 1);
-                if gkey <= prev {
-                    return 0;
-                }
+            if i > 0 && i + usize::from(h.nullg) < ng_us && gkey <= dim_keys[i - 1] {
+                return 0;
             }
         }
         size as u32

@@ -53,10 +53,10 @@ pub fn bloom_add(bits: &mut [u8], nbits: u64, k: u32, key: i64) {
 #[inline]
 pub unsafe fn bloom_has(s: &SiftCSetC, key: i64) -> bool {
     let h = fmix64(key as u64);
+    let data = unsafe { sift_pg_base::guard::opt_slice(s.data, (s.nbits.div_ceil(8)) as usize) };
     for j in 0..u32::from(s.aux) {
         let b = bloom_bit(h, j, s.nbits) as usize;
-        let byte = unsafe { *s.data.add(b >> 3) };
-        if ((byte >> (b & 7)) & 1) == 0 {
+        if ((data[b >> 3] >> (b & 7)) & 1) == 0 {
             return false;
         }
     }
@@ -64,11 +64,11 @@ pub unsafe fn bloom_has(s: &SiftCSetC, key: i64) -> bool {
 }
 #[inline]
 pub unsafe fn bit_test(bits: *const u64, i: u32) -> bool {
-    if bits.is_null() {
-        return false;
-    }
-    let w = unsafe { *bits.add((i / 64) as usize) };
-    ((w >> (i % 64)) & 1) != 0
+    let word_idx = (i / 64) as usize;
+    let slice = unsafe { sift_pg_base::guard::opt_slice(bits, word_idx + 1) };
+    slice
+        .get(word_idx)
+        .is_some_and(|&w| ((w >> (i % 64)) & 1) != 0)
 }
 #[inline]
 const fn offset_width(span: u64) -> u8 {
@@ -102,34 +102,41 @@ fn push_head(out: &mut Vec<u8>, kind: u8, aux: u8, n: u32, v: u64) {
 }
 #[inline]
 pub unsafe fn pres_word(s: &SiftCSetC, w: u64) -> u64 {
-    let mut x = 0u64;
-    unsafe {
-        sift_pg_base::guard::copy_opt(s.data.add((w as usize) * 8), (&raw mut x).cast::<u8>(), 8);
-    }
-    u64::from_le(x)
+    let off = (w as usize) * 8;
+    let b = unsafe { sift_pg_base::guard::opt_slice(s.data, off + 8) };
+    u64::from_le_bytes([
+        b[off],
+        b[off + 1],
+        b[off + 2],
+        b[off + 3],
+        b[off + 4],
+        b[off + 5],
+        b[off + 6],
+        b[off + 7],
+    ])
 }
 #[inline]
-unsafe fn runs_get(p: *const u8, w: u8, i: u32) -> u64 {
-    unsafe {
-        let off = (i as usize) * usize::from(w);
-        match w {
-            1 => u64::from(*p.add(off)),
-            2 => {
-                let mut b = [0u8; 2];
-                sift_pg_base::guard::copy_opt(p.add(off), b.as_mut_ptr(), 2);
-                u64::from(u16::from_le_bytes(b))
-            }
-            4 => {
-                let mut b = [0u8; 4];
-                sift_pg_base::guard::copy_opt(p.add(off), b.as_mut_ptr(), 4);
-                u64::from(u32::from_le_bytes(b))
-            }
-            _ => {
-                let mut b = [0u8; 8];
-                sift_pg_base::guard::copy_opt(p.add(off), b.as_mut_ptr(), 8);
-                u64::from_le_bytes(b)
-            }
-        }
+fn runs_get(bytes: &[u8], w: u8, i: u32) -> u64 {
+    let off = (i as usize) * usize::from(w);
+    match w {
+        1 => u64::from(bytes[off]),
+        2 => u64::from(u16::from_le_bytes([bytes[off], bytes[off + 1]])),
+        4 => u64::from(u32::from_le_bytes([
+            bytes[off],
+            bytes[off + 1],
+            bytes[off + 2],
+            bytes[off + 3],
+        ])),
+        _ => u64::from_le_bytes([
+            bytes[off],
+            bytes[off + 1],
+            bytes[off + 2],
+            bytes[off + 3],
+            bytes[off + 4],
+            bytes[off + 5],
+            bytes[off + 6],
+            bytes[off + 7],
+        ]),
     }
 }
 #[inline]
@@ -146,18 +153,21 @@ pub const fn runs_nr(s: &SiftCSetC) -> u32 {
 }
 #[inline]
 pub unsafe fn runs_start(s: &SiftCSetC, i: u32) -> u64 {
-    unsafe { runs_get(s.data, runs_ws(s), i) }
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(s.data, s.dlen as usize) };
+    runs_get(bytes, runs_ws(s), i)
 }
 #[inline]
 pub unsafe fn runs_last(s: &SiftCSetC, i: u32) -> u64 {
     let nr = runs_nr(s) as usize;
     let ws = runs_ws(s);
     let wl = runs_wl(s);
-    unsafe { runs_get(s.data, ws, i) + runs_get(s.data.add(nr * usize::from(ws)), wl, i) }
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(s.data, s.dlen as usize) };
+    runs_get(bytes, ws, i) + runs_get(&bytes[nr * usize::from(ws)..], wl, i)
 }
 #[inline]
 pub unsafe fn exact_at(s: &SiftCSetC, i: u32) -> u64 {
-    unsafe { runs_get(s.data, s.aux, i) }
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(s.data, s.dlen as usize) };
+    runs_get(bytes, s.aux, i)
 }
 pub unsafe fn sift_cset_leaf_ok(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
     unsafe {
@@ -228,8 +238,9 @@ pub unsafe fn sift_cset_keys_parse(
         if err.is_null() && !s.is_null() {
             let sr = &*s;
             let ncols = (sr.ncols.max(0) as usize).min(SIFT_COL_MAX_COLS);
-            for c in 0..ncols {
-                sp.pres[c] = sp.set[c] && sift_cset_pres_leaf_ok(s, sr.cols.add(c));
+            let cols = sift_pg_base::guard::opt_slice(sr.cols, ncols);
+            for (c, col) in cols.iter().enumerate() {
+                sp.pres[c] = sp.set[c] && sift_cset_pres_leaf_ok(s, col);
             }
         }
         err
@@ -241,15 +252,17 @@ pub unsafe fn sift_cset_keys(c: *const SiftCPaggColC, out: *mut i64) -> u32 {
             return 0;
         }
         let (cr, mut m) = (&*c, 0usize);
-        for i in 0..cr.n {
-            if bit_test(cr.nulls, i) || bit_test(cr.ovf, i) {
+        let keys = sift_pg_base::guard::opt_slice(cr.key, cr.n as usize);
+        let dst = sift_pg_base::guard::opt_slice_mut(out, cr.n as usize);
+        for (i, &k) in keys.iter().enumerate() {
+            if bit_test(cr.nulls, i as u32) || bit_test(cr.ovf, i as u32) {
                 continue;
             }
-            *out.add(m) = *cr.key.add(i as usize);
+            dst[m] = k;
             m += 1;
         }
         if m > 1 {
-            let sl = sift_pg_base::guard::opt_slice_mut(out, m);
+            let sl = &mut dst[..m];
             sl.sort_unstable();
             let mut d = 1usize;
             for i in 1..m {

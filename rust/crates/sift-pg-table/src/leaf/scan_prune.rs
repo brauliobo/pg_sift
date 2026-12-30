@@ -100,8 +100,9 @@ pub unsafe fn sift_rs_f2_prune_new(
         let Ok((raw, _)) = sift_pg_base::pg::mcxt::pg_own_box(cur, st) else {
             return ptr::null_mut();
         };
-        if !(*raw).keys.bound_plan.is_null() {
-            (*raw).keys.bound_plan = ptr::from_ref(&(*raw).plan).cast();
+        let state = &mut *raw;
+        if !state.keys.bound_plan.is_null() {
+            state.keys.bound_plan = ptr::from_ref(&state.plan).cast();
         }
         raw.cast()
     }
@@ -112,14 +113,13 @@ fn pr_kp(p: &PruneStateRs, d: &CSiftPartDesc) -> bool {
         && (d.ext_flags & SIFT_PART_EXT_SLAB) == 0
 }
 #[inline]
-fn cmap_direct(map: *const CSiftF2ColMapPrefix, lf: usize) -> c_int {
+fn cmap_direct(map: Option<&CSiftF2ColMapPrefix>, lf: usize) -> c_int {
+    let Some(m) = map else {
+        return lf as c_int;
+    };
     unsafe {
-        if map.is_null() {
-            return lf as c_int;
-        }
-        let m = &*map;
-        if *m.mode.add(lf) == 0 {
-            c_int::from(*m.phys_col.add(lf))
+        if sift_pg_base::guard::opt_slice(m.mode, lf + 1)[lf] == 0 {
+            c_int::from(sift_pg_base::guard::opt_slice(m.phys_col, lf + 1)[lf])
         } else {
             -1
         }
@@ -181,7 +181,8 @@ pub(crate) unsafe fn pr_spans_try(
                 )
             };
         }
-        ng = unsafe { (*pin.part).hdr.ngranules };
+        let part = unsafe { &*pin.part };
+        ng = part.hdr.ngranules;
         unsafe { sift_f2_pin_unhold(held.cast()) };
     }
     if ns >= 0 {
@@ -203,7 +204,9 @@ pub unsafe fn pr_granule_try(
     o: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let pm = unsafe { &mut *p_raw.cast_mut().cast::<PruneStateRs>() };
-    if !gm_raw.is_null() && (unsafe { (*gm_raw).attnum_bloom } & pm.attnum_bloom) != 0 {
+    if unsafe { sift_pg_base::view::opt_ref(gm_raw) }
+        .is_some_and(|gm| (gm.attnum_bloom & pm.attnum_bloom) != 0)
+    {
         unsafe { *o = false };
         return Ok(());
     }
@@ -221,10 +224,24 @@ pub unsafe fn pr_granule_try(
         unsafe { *o = true };
         return Ok(());
     }
-    let st = unsafe { &*st_raw };
-    let pin = unsafe { &*pin_raw };
-    let map = pin.col_map.cast::<CSiftF2ColMapPrefix>();
-    let np = pm.npreds.max(0) as usize;
+    let (pin, map, np, schema_cols, st_kinds, preds, psets) = unsafe {
+        let st = &*st_raw;
+        let pin = &*pin_raw;
+        let map = sift_pg_base::view::opt_ref(pin.col_map.cast::<CSiftF2ColMapPrefix>());
+        let np = pm.npreds.max(0) as usize;
+        let ncols = st.ncols.max(0) as usize;
+        let schema = &*st.schema;
+        let psets_ptr = pm.psets.cast::<CSiftPredSet>();
+        (
+            pin,
+            map,
+            np,
+            sift_pg_base::guard::opt_slice(schema.cols, ncols),
+            sift_pg_base::guard::opt_slice(st.kinds, ncols),
+            sift_pg_base::guard::opt_slice(pm.preds.cast::<[u8; 32]>(), np),
+            sift_pg_base::guard::opt_slice_mut(psets_ptr, np),
+        )
+    };
     if pm.part_cached != pin.part.cast() {
         if pm.part_cxt.is_null() {
             let cur = unsafe { sift_r3_mcxt_current() };
@@ -238,14 +255,14 @@ pub unsafe fn pr_granule_try(
         pm.part_sq = vec![ptr::null_mut(); np];
         pm.part_miss = vec![false; np];
         pm.part_skip = unsafe { sift_skip_open(rel, pin.part).cast() };
-        for k in 0..np {
-            let pr_ptr = unsafe { pm.preds.cast::<u8>().add(k * 32) };
+        for (k, pred_raw) in preds.iter().enumerate() {
+            let pr_ptr = pred_raw.as_ptr();
             let pr = unsafe { &*pr_ptr.cast::<CSiftColPredPrefix>() };
             let lf = pr.col as usize;
             let ph = cmap_direct(map, lf);
-            let df = unsafe { (*st.schema).cols.add(lf) };
+            let df = &raw const schema_cols[lf];
             if ph < 0
-                || unsafe { *st.kinds.add(lf) } != SIFT_CELL_STR as i32
+                || st_kinds[lf] != SIFT_CELL_STR as i32
                 || pr.op >= 100
                 || unsafe { sift_f2_undecided(df.cast(), pr_ptr.cast()) }
             {
@@ -269,10 +286,11 @@ pub unsafe fn pr_granule_try(
                 let _ = d_op(23, &mut pio);
                 let dc = pio.p2.cast::<CSiftDictPredCache>();
                 pm.part_dict[k] = dc;
-                pm.part_miss[k] = !dc.is_null() && unsafe { (*dc).n_matches + (*dc).n_maybe == 0 };
+                pm.part_miss[k] = unsafe { sift_pg_base::view::opt_ref(dc) }
+                    .is_some_and(|d| d.n_matches + d.n_maybe == 0);
             }
             if !pm.part_skip.is_null() {
-                let pset_k = unsafe { pm.psets.cast::<CSiftPredSet>().add(k) };
+                let pset_k = &raw mut psets[k];
                 pm.part_sq[k] = unsafe {
                     sift_skip_query(
                         pm.part_skip.cast(),
@@ -290,11 +308,11 @@ pub unsafe fn pr_granule_try(
     let mut nexc = 0i32;
     let exc = unsafe { sift_f2_pin_exc(rel, pin_raw.cast(), &mut nexc) };
     let mut ex = false;
-    for k in 0..np {
+    for (k, pred_raw) in preds.iter().enumerate() {
         if ex {
             break;
         }
-        let pr_ptr = unsafe { pm.preds.cast::<u8>().add(k * 32) };
+        let pr_ptr = pred_raw.as_ptr();
         let pr = unsafe { &*pr_ptr.cast::<CSiftColPredPrefix>() };
         let lf = pr.col as usize;
         let ph = cmap_direct(map, lf);
@@ -307,7 +325,7 @@ pub unsafe fn pr_granule_try(
                     rel,
                     pin_raw.cast(),
                     pin.part,
-                    (*st.schema).cols.add(lf),
+                    &raw const schema_cols[lf],
                     pr_ptr.cast(),
                     exc,
                     nexc,
@@ -319,8 +337,9 @@ pub unsafe fn pr_granule_try(
             ex = true;
         } else if !pm.part_sq[k].is_null() {
             let z = unsafe { sift_f2_pin_zones(rel, pin_raw.cast(), ph) };
-            let no_nulls =
-                !z.is_null() && unsafe { (*z.cast::<CSiftZone>().add(g as usize)).nnull == 0 };
+            let z_ptr = z.cast::<CSiftZone>();
+            let zones = unsafe { sift_pg_base::guard::opt_slice(z_ptr, g as usize + 1) };
+            let no_nulls = zones.get(g as usize).is_some_and(|zn| zn.nnull == 0);
             if unsafe {
                 sift_skip_probe(
                     rel,
@@ -345,35 +364,58 @@ pub(crate) unsafe fn pr_rows_try(
     sel: *mut u64,
     o: &mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    let st = unsafe { &*(*gb_raw).store };
-    let (p, gb) = unsafe { (&*p_raw, &mut *gb_raw) };
-    let map = unsafe { (*gb.pin).col_map.cast::<CSiftF2ColMapPrefix>() };
-    let nrows = usize::from(gb.nrows);
-    for k in 0..p.npreds.max(0) as usize {
-        let pr_ptr = unsafe { p.preds.cast::<u8>().add(k * 32) };
+    let (gb, map, nrows, schema, schema_cols, leaf_attno, st_kinds, att_first, preds, psets) = unsafe {
+        let (p, gb) = (&*p_raw, &mut *gb_raw);
+        let st = &*gb.store;
+        let pin = &*gb.pin;
+        let map = sift_pg_base::view::opt_ref(pin.col_map.cast::<CSiftF2ColMapPrefix>());
+        let nrows = usize::from(gb.nrows);
+        let np = p.npreds.max(0) as usize;
+        let ncols = st.ncols.max(0) as usize;
+        let natts = (st.natts.max(0) as usize) + 1;
+        let schema = &*st.schema;
+        let psets_ptr = p.psets.cast::<CSiftPredSet>();
+        (
+            gb,
+            map,
+            nrows,
+            schema,
+            sift_pg_base::guard::opt_slice(schema.cols, ncols),
+            sift_pg_base::guard::opt_slice(st.leaf_attno, ncols),
+            sift_pg_base::guard::opt_slice(st.kinds, ncols),
+            sift_pg_base::guard::opt_slice(st.att_first, natts),
+            sift_pg_base::guard::opt_slice(p.preds.cast::<[u8; 32]>(), np),
+            sift_pg_base::guard::opt_slice_mut(psets_ptr, np),
+        )
+    };
+    for (k, pred_raw) in preds.iter().enumerate() {
+        let pr_ptr = pred_raw.as_ptr();
         let pr = unsafe { &*pr_ptr.cast::<CSiftColPredPrefix>() };
         let lf = pr.col as usize;
-        let at = unsafe { *st.leaf_attno.add(lf) } as usize;
+        let at = leaf_attno[lf] as usize;
         let ph = cmap_direct(map, lf);
-        let kd = unsafe { *st.kinds.add(lf) } as u32;
+        let kd = st_kinds[lf] as u32;
         let mut nlio = CSiftF2PgIo {
-            cp0: unsafe { (*st.schema).cols }.cast(),
+            cp0: schema.cols.cast(),
             cp1: pr_ptr.cast(),
             a: 4,
             ..Default::default()
         };
         d_op(23, &mut nlio)?;
-        if unsafe { *st.att_first.add(at) } != lf as c_int
+        let kind_mismatch = map.is_some_and(|m| {
+            u32::from(unsafe { sift_pg_base::guard::opt_slice(m.phys_kind, lf + 1)[lf] }) != kd
+        });
+        if att_first[at] != lf as c_int
             || ph < 0
             || (kd != SIFT_CELL_INT && kd != SIFT_CELL_F8 && kd != SIFT_CELL_STR)
-            || (!map.is_null() && u32::from(unsafe { *(*map).phys_kind.add(lf) }) != kd)
+            || kind_mismatch
             || nlio.b != 1
         {
             continue;
         }
         let phu = ph as usize;
-        let pset_k = unsafe { p.psets.cast::<CSiftPredSet>().add(k) };
-        let df = unsafe { (*st.schema).cols.add(lf) };
+        let pset_k = &raw mut psets[k];
+        let df = &raw const schema_cols[lf];
         if kd == SIFT_CELL_STR {
             let mut done = false;
             if gb.patch.is_null() {
@@ -435,14 +477,14 @@ pub(crate) unsafe fn pr_rows_try(
                 }
             }
             if !done {
-                if !unsafe { *gb.col_decoded.add(phu) } {
+                if !unsafe { sift_pg_base::guard::opt_slice(gb.col_decoded, phu + 1)[phu] } {
                     unsafe { sift_r3_gbuf_decode(gb_raw.cast(), ph, SIFT_CELL_STR as c_int) }?;
                 }
-                let tg = unsafe { *gb.col_tag.add(phu) };
+                let tg = unsafe { sift_pg_base::guard::opt_slice(gb.col_tag, phu + 1)[phu] };
                 if !unsafe { sift_rs_f2_tags_has_wide(tg, gb.nrows) } {
                     let mut ss = Vec::with_capacity(nrows);
                     let mut ln = Vec::with_capacity(nrows);
-                    let col_s = unsafe { *gb.col_s.add(phu) };
+                    let col_s = unsafe { sift_pg_base::guard::opt_slice(gb.col_s, phu + 1)[phu] };
                     for &sc in unsafe { sift_pg_base::guard::opt_slice(col_s, nrows) } {
                         ss.push(sc.p);
                         ln.push(sc.len);
@@ -453,7 +495,9 @@ pub(crate) unsafe fn pr_rows_try(
                         f: ptr::null(),
                         s: ss.as_ptr(),
                         slen: ln.as_ptr(),
-                        isnull: unsafe { *gb.col_isnull.add(phu) },
+                        isnull: unsafe {
+                            sift_pg_base::guard::opt_slice(gb.col_isnull, phu + 1)[phu]
+                        },
                         tag: tg,
                         keyp: ptr::null(),
                         xpay: ptr::null(),
@@ -474,17 +518,17 @@ pub(crate) unsafe fn pr_rows_try(
                 }
             }
         } else {
-            if !unsafe { *gb.col_decoded.add(phu) } {
+            if !unsafe { sift_pg_base::guard::opt_slice(gb.col_decoded, phu + 1)[phu] } {
                 unsafe { sift_r3_gbuf_decode(gb_raw.cast(), ph, kd as c_int) }?;
             }
             let v = CColView {
                 kind: kd,
-                i: unsafe { *gb.col_i.add(phu) },
-                f: unsafe { *gb.col_f.add(phu) },
+                i: unsafe { sift_pg_base::guard::opt_slice(gb.col_i, phu + 1)[phu] },
+                f: unsafe { sift_pg_base::guard::opt_slice(gb.col_f, phu + 1)[phu] },
                 s: ptr::null(),
                 slen: ptr::null(),
-                isnull: unsafe { *gb.col_isnull.add(phu) },
-                tag: unsafe { *gb.col_tag.add(phu) },
+                isnull: unsafe { sift_pg_base::guard::opt_slice(gb.col_isnull, phu + 1)[phu] },
+                tag: unsafe { sift_pg_base::guard::opt_slice(gb.col_tag, phu + 1)[phu] },
                 keyp: ptr::null(),
                 xpay: ptr::null(),
                 xplen: ptr::null(),
@@ -558,32 +602,38 @@ pub unsafe fn sp_freeze_parts(
     let v = unsafe { &*view_raw };
     par.root.version = v.manifest_version;
     par.root.block = INVALID_BLOCK_NUMBER;
-    for i in 0..v.npartitions.max(0) as usize {
-        let mut tv = unsafe { *v.tails.add(i) };
+    let nparts = v.npartitions.max(0) as usize;
+    let tails = unsafe { sift_pg_base::guard::opt_slice(v.tails, nparts) };
+    let partlists = unsafe { sift_pg_base::guard::opt_slice(v.partlists, nparts) };
+    let partitions = unsafe { sift_pg_base::guard::opt_slice(v.partitions, nparts) };
+    for i in 0..nparts {
+        let mut tv = tails[i];
         let bytes = (tv.ncd_entries as usize) * size_of::<CSiftColDeltaDirEntry>();
         if bytes > 0 {
             end -= bytes;
             unsafe {
                 sift_pg_base::guard::copy_opt(
                     tv.cd_entries.cast::<u8>(),
-                    par_raw.cast::<u8>().add(end),
+                    par_raw.cast::<u8>().byte_add(end),
                     bytes,
                 );
             }
             tv.cd_entries = ptr::null_mut();
         }
-        let (pl, ent) = unsafe { (&*v.partlists.add(i), *v.partitions.add(i)) };
-        for j in 0..pl.nparts.max(0) as usize {
+        let (pl, ent) = (&partlists[i], partitions[i]);
+        let parts = unsafe { sift_pg_base::guard::opt_slice(pl.parts, pl.nparts.max(0) as usize) };
+        for &desc in parts {
             let idx = par.nfrozen as usize;
             par.nfrozen += 1;
             unsafe {
-                *par.frozen.as_mut_ptr().add(idx) = CScanPartRef {
-                    entry: ent,
-                    desc: *pl.parts.add(j),
-                    tail: tv,
-                    manifest_ver: v.manifest_version,
-                    cd_off: if bytes > 0 { end } else { 0 },
-                };
+                sift_pg_base::guard::opt_slice_mut(par.frozen.as_mut_ptr(), idx + 1)[idx] =
+                    CScanPartRef {
+                        entry: ent,
+                        desc,
+                        tail: tv,
+                        manifest_ver: v.manifest_version,
+                        cd_off: if bytes > 0 { end } else { 0 },
+                    };
             }
         }
     }
@@ -624,16 +674,22 @@ fn sp_rd_dir(
         w.directory_pages += 1;
         c.next[lv] = 0;
         c.count[lv] = n;
-        let body = page.as_ptr().add(SIFT_PAGE_HDR_SIZE + 24);
+        let body = &page[SIFT_PAGE_HDR_SIZE + 24..];
         if lv == 0 {
             sift_pg_base::guard::copy_opt(
-                body.cast::<CSiftPartitionEntry>(),
+                body.as_ptr().cast::<CSiftPartitionEntry>(),
                 c.entries.as_mut_ptr(),
                 usize::from(n),
             );
         } else {
-            for i in 0..usize::from(n) {
-                c.children[lv - 1][i] = body.add(i * 64).cast::<u32>().read_unaligned();
+            for (i, child) in c.children[lv - 1]
+                .iter_mut()
+                .enumerate()
+                .take(usize::from(n))
+            {
+                let off = i * 64;
+                *child =
+                    u32::from_ne_bytes([body[off], body[off + 1], body[off + 2], body[off + 3]]);
             }
         }
         Ok(())

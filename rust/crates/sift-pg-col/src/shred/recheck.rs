@@ -77,7 +77,9 @@ unsafe fn convert(
     text: *mut c_char,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let ty = (*(*rc.spec).cols.add(col as usize)).ty;
+        let spec = &*rc.spec;
+        let spec_cols = sift_pg_base::guard::opt_slice(spec.cols, spec.ncols.max(0) as usize);
+        let ty = spec_cols[col as usize].ty;
         let (mut ok, mut ival, mut fval) = (false, 0i64, 0.0f64);
         let edata = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_recheck_input_call_safe(
@@ -86,8 +88,9 @@ unsafe fn convert(
         })?;
         if !ok {
             keep_error(rc, edata);
-            let grp = (*(*rc.spec).cols.add(col as usize)).group;
-            if grp >= 0 && *rc.grp.add(grp as usize) == SRG_RECORDSET {
+            let grp = spec_cols[col as usize].group;
+            let grps = sift_pg_base::guard::opt_slice(rc.grp, spec.ngroups.max(0) as usize);
+            if grp >= 0 && grps[grp as usize] == SRG_RECORDSET {
                 rc.poison_grp = grp;
             }
             return Ok(false);
@@ -158,7 +161,9 @@ unsafe fn cast_number(
             save_error(rc, ERRCODE_NUMERIC_OUT_OF_RANGE_TAG, &msg)?;
             return Ok(false);
         }
-        let ty = (*(*rc.spec).cols.add(col as usize)).ty;
+        let spec = &*rc.spec;
+        let ty =
+            sift_pg_base::guard::opt_slice(spec.cols, spec.ncols.max(0) as usize)[col as usize].ty;
         if ty == SIFT_SHRED_FLOAT4 || ty == SIFT_SHRED_FLOAT8 {
             shred_value_f64_impl(sh, i as f64)?;
         } else {
@@ -174,10 +179,10 @@ unsafe fn recheck_leaf(
     col: c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let (mode, ty) = (
-            *rc.col.add(col as usize),
-            (*(*rc.spec).cols.add(col as usize)).ty,
-        );
+        let spec = &*rc.spec;
+        let ncols = spec.ncols.max(0) as usize;
+        let mode = sift_pg_base::guard::opt_slice(rc.col, ncols)[col as usize];
+        let ty = sift_pg_base::guard::opt_slice(spec.cols, ncols)[col as usize].ty;
         if mode == SRC_JSONCAST {
             let to = leaf_type(ty);
             if v.ty == JBV_NUMERIC {
@@ -200,10 +205,10 @@ unsafe fn recheck_leaf(
             return convert(sh, rc, col, text);
         }
         let len = sift_pg_base::cstr::cstr_bytes(text).len() as i32;
-        (*sh).any_length = true;
+        (&mut *sh).any_length = true;
         let res = shred_string_impl(sh, text, len);
         sift_host_free(text);
-        (*sh).any_length = false;
+        (&mut *sh).any_length = false;
         res?;
         Ok(true)
     }
@@ -233,7 +238,8 @@ pub unsafe fn recheck_value_impl(
                 if obj {
                     return Ok(false);
                 }
-                if *rc.grp.add(id as usize) == SRG_RECORDSET {
+                let ngroups = (&*rc.spec).ngroups.max(0) as usize;
+                if sift_pg_base::guard::opt_slice(rc.grp, ngroups)[id as usize] == SRG_RECORDSET {
                     save_error(
                         rc,
                         ERRCODE_INVALID_PARAM_TAG,
@@ -245,7 +251,10 @@ pub unsafe fn recheck_value_impl(
                 Ok(true)
             }
             SIFT_SHRED_T_LIST => {
-                if arr || *rc.grp.add(id as usize) != SRG_RECORDSET {
+                let ngroups = (&*rc.spec).ngroups.max(0) as usize;
+                if arr
+                    || sift_pg_base::guard::opt_slice(rc.grp, ngroups)[id as usize] != SRG_RECORDSET
+                {
                     return Ok(false);
                 }
                 save_error(
@@ -265,9 +274,10 @@ pub unsafe fn recheck_value_impl(
 }
 pub unsafe fn recheck_settle_impl(sh: *mut CSiftShred, rc: *mut CSiftShredRecheck) {
     unsafe {
-        if (*rc).poison_grp >= 0 {
+        let rc = &mut *rc;
+        if rc.poison_grp >= 0 {
             sift_shred_poison(sh);
-            (*rc).poison_grp = -1;
+            rc.poison_grp = -1;
         }
     }
 }
@@ -294,10 +304,8 @@ pub unsafe fn sift_rs_shred_recheck_create(
                 &eb,
             ));
         }
-        let (ncols, ngroups) = (
-            (*spec).ncols.max(1) as usize,
-            (*spec).ngroups.max(1) as usize,
-        );
+        let sp = &*spec;
+        let (ncols, ngroups) = (sp.ncols.max(1) as usize, sp.ngroups.max(1) as usize);
         let col = sift_host_alloc(mcxt, ptr::null_mut(), ncols, 1, true, &mut eb).cast::<u8>();
         if col.is_null() {
             return Err(SiftError::from_err_buf(
@@ -330,12 +338,10 @@ pub unsafe fn sift_rs_shred_recheck_create(
     }
 }
 pub unsafe fn sift_shred_recheck_begin(rc: *mut CSiftShredRecheck) {
-    if rc.is_null() {
+    let Some(rc) = (unsafe { sift_pg_base::view::opt_mut(rc) }) else {
         return;
-    }
-    unsafe {
-        sift_r3_memctx_reset((*rc).err_cx);
-        (*rc).err = ptr::null_mut();
-        (*rc).poison_grp = -1;
-    }
+    };
+    unsafe { sift_r3_memctx_reset(rc.err_cx) };
+    rc.err = ptr::null_mut();
+    rc.poison_grp = -1;
 }

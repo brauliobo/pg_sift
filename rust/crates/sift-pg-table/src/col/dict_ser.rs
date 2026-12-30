@@ -193,14 +193,17 @@ pub unsafe fn sift_cdict_tsig_fill(d: *const SiftCDictC, lg: u32, sig: *mut u8) 
         }
         let out = sift_pg_base::guard::opt_slice_mut(sig, total);
         out.fill(0);
-        for c in 0..(dr.n as usize) {
+        let n = dr.n as usize;
+        let offs = opt_slice(dr.off, n + 1);
+        let total_bytes = offs.last().copied().unwrap_or(0) as usize;
+        let all_bytes = opt_slice(dr.bytes, total_bytes);
+        for c in 0..n {
             let blk_base = (c / DICT_BLOCK) * bytes;
-            let (o0, o1) = (*dr.off.add(c) as usize, *dr.off.add(c + 1) as usize);
+            let (o0, o1) = (offs[c] as usize, offs[c + 1] as usize);
             if o1 - o0 < 3 {
                 continue;
             }
-            let s = opt_slice(dr.bytes.add(o0), o1 - o0);
-            for w in s.windows(3) {
+            for w in all_bytes[o0..o1].windows(3) {
                 let bit = tsig_bit(w[0], w[1], w[2], lg) as usize;
                 out[blk_base + (bit >> 3)] |= 1u8 << (bit & 7);
             }
@@ -213,19 +216,22 @@ fn tsig_lg(d: &SiftCDictC, nblk: usize) -> u32 {
         if ns == 0 {
             return DICT_TSIG_LO_LG;
         }
+        let n = d.n as usize;
+        let offs = opt_slice(d.off, n + 1);
+        let total_bytes = offs.last().copied().unwrap_or(0) as usize;
+        let all_bytes = opt_slice(d.bytes, total_bytes);
         let mut seen = vec![0u8; 1 << 21];
         let mut distinct = 0u64;
         for k in 0..ns {
             let lo = (k * nblk / ns) * DICT_BLOCK;
-            let hi = (lo + DICT_BLOCK).min(d.n as usize);
+            let hi = (lo + DICT_BLOCK).min(n);
             for pass in 0..2 {
                 for c in lo..hi {
-                    let (o0, o1) = (*d.off.add(c) as usize, *d.off.add(c + 1) as usize);
+                    let (o0, o1) = (offs[c] as usize, offs[c + 1] as usize);
                     if o1 - o0 < 3 {
                         continue;
                     }
-                    let s = sift_pg_base::guard::opt_slice(d.bytes.add(o0), o1 - o0);
-                    for w in s.windows(3) {
+                    for w in all_bytes[o0..o1].windows(3) {
                         let t = usize::from(w[0])
                             | (usize::from(w[1]) << 8)
                             | (usize::from(w[2]) << 16);
@@ -249,6 +255,9 @@ fn tsig_lg(d: &SiftCDictC, nblk: usize) -> u32 {
 }
 fn append_counts(d: &SiftCDictC, out: &mut Vec<u8>) {
     unsafe {
+        let n = d.n as usize;
+        let rows = opt_slice(d.rows, n);
+        let sorted = opt_slice(d.sorted, n);
         let nb = count_nb(d.n) as usize;
         let mut rec = vec![0u32; (nb + 1) * 2];
         let mut cmin = vec![0u8; nb.div_ceil(4) * 4];
@@ -256,17 +265,15 @@ fn append_counts(d: &SiftCDictC, out: &mut Vec<u8>) {
         let mut cum = 0u32;
         for b in 0..nb {
             let lo = b * DICT_BLOCK;
-            let cnt = DICT_BLOCK.min(d.n as usize - lo);
+            let cnt = DICT_BLOCK.min(n - lo);
             let mut least = u32::MAX;
             let mut most = 0u32;
-            for i in 0..cnt {
-                let r = *d.rows.add(*d.sorted.add(lo + i) as usize);
-                least = least.min(r);
+            for &sidx in &sorted[lo..lo + cnt] {
+                least = least.min(rows[sidx as usize]);
             }
             cmin[b] = least.min(255) as u8;
-            for i in 0..cnt {
-                let r = *d.rows.add(*d.sorted.add(lo + i) as usize);
-                most = most.max(r - u32::from(cmin[b]));
+            for &sidx in &sorted[lo..lo + cnt] {
+                most = most.max(rows[sidx as usize] - u32::from(cmin[b]));
             }
             let mut w = 0u32;
             while (most >> w) != 0 {
@@ -276,8 +283,8 @@ fn append_counts(d: &SiftCDictC, out: &mut Vec<u8>) {
             rec[2 * b + 1] = data.len() as u32;
             let at = data.len();
             data.resize(at + DICT_BLOCK * (w as usize) / 8, 0);
-            for i in 0..cnt {
-                let r = *d.rows.add(*d.sorted.add(lo + i) as usize);
+            for (i, &sidx) in sorted[lo..lo + cnt].iter().enumerate() {
+                let r = rows[sidx as usize];
                 let x = r - u32::from(cmin[b]);
                 cum += r;
                 for k in 0..(w as usize) {
@@ -299,12 +306,16 @@ fn append_counts(d: &SiftCDictC, out: &mut Vec<u8>) {
 }
 fn append_hash(d: &SiftCDictC, out: &mut Vec<u8>) {
     unsafe {
+        let n = d.n as usize;
+        let offs = opt_slice(d.off, n + 1);
+        let total_bytes = offs.last().copied().unwrap_or(0) as usize;
+        let all_bytes = opt_slice(d.bytes, total_bytes);
         let ns = hash_slots(d.n);
         let cb = hash_cb(d.n);
         let mut slot = vec![0u32; ns as usize];
         for c in 0..d.n {
-            let (o0, slen) = (*d.off.add(c as usize) as usize, cdict_len(d, c));
-            let h = sift_cdict_hash(d.bytes.add(o0).cast::<c_char>(), slen);
+            let (o0, slen) = (offs[c as usize] as usize, cdict_len(d, c));
+            let h = sift_cdict_hash(all_bytes[o0..].as_ptr().cast::<c_char>(), slen);
             let mut i = hash_pos(h, ns);
             while slot[i as usize] != 0 {
                 i = if i + 1 == ns { 0 } else { i + 1 };

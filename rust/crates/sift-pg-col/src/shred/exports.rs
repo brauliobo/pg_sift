@@ -28,42 +28,52 @@ use sift_abi::col::SIFT_COLTAG_UNKNOWN;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_shred::jsonb::shred_held_int as rs_shred_held_int;
 pub unsafe extern "C" fn sift_shred_reset_keys(sh: *mut CSiftShred) {
-    if sh.is_null() {
+    let Some(sh) = (unsafe { sift_pg_base::view::opt_mut(sh) }) else {
         return;
-    }
-    unsafe {
-        if !(*sh).dict_cx.is_null() {
-            ctx_delete((*sh).dict_cx);
-            (*sh).dict_cx = ptr::null_mut();
-            (*sh).dict = ptr::null_mut();
-        }
+    };
+    if !sh.dict_cx.is_null() {
+        ctx_delete(sh.dict_cx);
+        sh.dict_cx = ptr::null_mut();
+        sh.dict = ptr::null_mut();
     }
 }
 pub unsafe extern "C" fn sift_shred_free(sh: *mut CSiftShred) {
-    if sh.is_null() {
+    let Some(sh) = (unsafe { sift_pg_base::view::opt_ref(sh) }) else {
         return;
-    }
-    unsafe {
-        let mcxt = (*sh).mcxt;
-        ctx_delete(mcxt);
-    }
+    };
+    ctx_delete(sh.mcxt);
 }
 pub unsafe extern "C" fn sift_shred_leave(sh: *mut CSiftShred) {
     unsafe {
         let sh = &mut *sh;
         sh.nframes -= 1;
-        let f = &*sh.frames.add(sh.nframes as usize);
-        if (*f.node).kind != N_OBJ {
-            let p = ((*sh.doc.grp.add((*f.node).pgroup as usize)).n - 1) as usize;
-            let gr = &mut *sh.doc.grp.add((*f.node).group as usize);
-            *gr.end.add(p) = gr.n;
+        let idx = sh.nframes as usize;
+        let Some(f) = sift_pg_base::guard::opt_slice(sh.frames, idx + 1).get(idx) else {
+            return;
+        };
+        let node = &*f.node;
+        if node.kind != N_OBJ {
+            let ngroups = (&*sh.spec).ngroups.max(0) as usize;
+            let grps = sift_pg_base::guard::opt_slice_mut(sh.doc.grp, ngroups);
+            if let Some(pg) = grps.get(node.pgroup as usize) {
+                let p = (pg.n - 1) as usize;
+                if let Some(gr) = grps.get_mut(node.group as usize)
+                    && let Some(end_slot) =
+                        sift_pg_base::guard::opt_slice_mut(gr.end, p + 1).get_mut(p)
+                {
+                    *end_slot = gr.n;
+                }
+            }
         }
     }
 }
 pub unsafe extern "C" fn sift_shred_full(sh: *const CSiftShred) -> bool {
     unsafe {
         let sh = &*sh;
-        sh.nframes > 0 && (*sh.frames.add((sh.nframes - 1) as usize)).truncated
+        sh.nframes > 0
+            && sift_pg_base::guard::opt_slice(sh.frames, sh.nframes as usize)
+                .get((sh.nframes - 1) as usize)
+                .is_some_and(|f| f.truncated)
     }
 }
 pub unsafe extern "C" fn sift_shred_object_keys(sh: *const CSiftShred) -> c_int {
@@ -72,8 +82,13 @@ pub unsafe extern "C" fn sift_shred_object_keys(sh: *const CSiftShred) -> c_int 
         if sh.nframes <= 0 {
             return 0;
         }
-        let n = (*sh.frames.add((sh.nframes - 1) as usize)).node;
-        if (*n).kind == N_OBJ { (*n).nmembers } else { 0 }
+        let Some(f) = sift_pg_base::guard::opt_slice(sh.frames, sh.nframes as usize)
+            .get((sh.nframes - 1) as usize)
+        else {
+            return 0;
+        };
+        let n = &*f.node;
+        if n.kind == N_OBJ { n.nmembers } else { 0 }
     }
 }
 pub unsafe extern "C" fn sift_shred_object_key(
@@ -82,35 +97,48 @@ pub unsafe extern "C" fn sift_shred_object_key(
     len: *mut c_int,
 ) -> *const c_char {
     unsafe {
-        let n = (*(*sh).frames.add(((*sh).nframes - 1) as usize)).node;
-        let m = &*(*n).members.add(i as usize);
+        let sh = &*sh;
+        let Some(f) = sift_pg_base::guard::opt_slice(sh.frames, sh.nframes as usize)
+            .get((sh.nframes - 1) as usize)
+        else {
+            return ptr::null();
+        };
+        let n = &*f.node;
+        let Some(m) =
+            sift_pg_base::guard::opt_slice(n.members, n.nmembers.max(0) as usize).get(i as usize)
+        else {
+            return ptr::null();
+        };
         *len = m.len;
         m.key
     }
 }
 pub unsafe extern "C" fn sift_shred_wants_number(sh: *const CSiftShred) -> bool {
     unsafe {
-        let t = peek_target(&*sh);
-        !t.is_null() && (*t).kind == N_LEAF && is_numeric((*t).ty)
+        sift_pg_base::view::opt_ref(peek_target(&*sh))
+            .is_some_and(|t| t.kind == N_LEAF && is_numeric(t.ty))
     }
 }
 #[cfg(feature = "host-pg")]
 pub unsafe fn sift_shred_target(sh: *const CSiftShred, id: &mut c_int) -> c_int {
     unsafe {
         let sh = &*sh;
-        let t = peek_target(sh);
-        if t.is_null() {
+        let Some(t) = sift_pg_base::view::opt_ref(peek_target(sh)) else {
             return SIFT_SHRED_T_NONE;
-        }
-        match (*t).kind {
+        };
+        match t.kind {
             N_LEAF => {
-                *id = (*t).col;
+                *id = t.col;
                 SIFT_SHRED_T_LEAF
             }
             N_OBJ => {
-                *id = (*t).group;
+                *id = t.group;
                 if sh.nframes > 0
-                    && (*(*sh.frames.add((sh.nframes - 1) as usize)).node).kind != N_OBJ
+                    && (&*sift_pg_base::guard::opt_slice(sh.frames, sh.nframes as usize)
+                        [(sh.nframes - 1) as usize]
+                        .node)
+                        .kind
+                        != N_OBJ
                 {
                     SIFT_SHRED_T_ELEM
                 } else {
@@ -118,7 +146,7 @@ pub unsafe fn sift_shred_target(sh: *const CSiftShred, id: &mut c_int) -> c_int 
                 }
             }
             _ => {
-                *id = (*t).group;
+                *id = t.group;
                 SIFT_SHRED_T_LIST
             }
         }
@@ -137,13 +165,15 @@ pub unsafe fn sift_shred_at_root(sh: *const CSiftShred) -> bool {
 pub unsafe fn sift_shred_poison(sh: *mut CSiftShred) {
     unsafe {
         let sh = &mut *sh;
-        for i in (0..sh.nframes.max(0) as usize).rev() {
-            let n = (*sh.frames.add(i)).node;
-            if (*n).kind == N_OBJ {
+        let nf = sh.nframes.max(0) as usize;
+        for i in (0..nf).rev() {
+            let n_ptr = sift_pg_base::guard::opt_slice(sh.frames, nf)[i].node;
+            let n = &*n_ptr;
+            if n.kind == N_OBJ {
                 continue;
             }
-            list_set(sh, n, SIFT_SHRED_OVERFLOW, SIFT_COLTAG_UNKNOWN);
-            flag_leaves(sh, (*n).elem, SIFT_SHRED_OVF_SHAPE);
+            list_set(sh, n_ptr, SIFT_SHRED_OVERFLOW, SIFT_COLTAG_UNKNOWN);
+            flag_leaves(sh, n.elem, SIFT_SHRED_OVF_SHAPE);
             return;
         }
     }
@@ -157,13 +187,15 @@ pub unsafe fn sift_shred_pay(
 ) -> *const c_char {
     unsafe {
         let doc = &*doc;
+        let pays = sift_pg_base::guard::opt_slice(doc.pay, doc.npay as usize);
         let mut found = doc.npay;
         if !doc.pay_ht.is_null() {
+            let ht = sift_pg_base::guard::opt_slice(doc.pay_ht, doc.pay_ht_cap as usize);
             let mask = doc.pay_ht_cap - 1;
             let mut at = pay_hash(key, slot) & mask;
-            while *doc.pay_ht.add(at as usize) != 0 {
-                let idx = *doc.pay_ht.add(at as usize) - 1;
-                let p = &*doc.pay.add(idx as usize);
+            while ht[at as usize] != 0 {
+                let idx = ht[at as usize] - 1;
+                let p = &pays[idx as usize];
                 if p.key == key && p.slot == slot {
                     found = idx;
                     break;
@@ -171,12 +203,9 @@ pub unsafe fn sift_shred_pay(
                 at = (at + 1) & mask;
             }
         } else {
-            let mut i = doc.npay;
-            while i > 0 {
-                i -= 1;
-                let p = &*doc.pay.add(i as usize);
+            for (i, p) in pays.iter().enumerate().rev() {
                 if p.key == key && p.slot == slot {
-                    found = i;
+                    found = i as u32;
                     break;
                 }
             }
@@ -184,13 +213,14 @@ pub unsafe fn sift_shred_pay(
         if found >= doc.npay {
             return ptr::null();
         }
-        let p = &*doc.pay.add(found as usize);
+        let p = &pays[found as usize];
         *len = p.len;
         *tag = p.tag;
         if !p.ptr.is_null() {
             p.ptr
         } else {
-            doc.paytext.add(p.off as usize)
+            sift_pg_base::guard::opt_slice(doc.paytext, doc.npaytext as usize)[p.off as usize..]
+                .as_ptr()
         }
     }
 }
@@ -200,9 +230,13 @@ pub unsafe extern "C" fn sift_shred_expand_parents(
     parent: *mut u32,
 ) {
     unsafe {
-        let gr = &*(*doc).grp.add(g as usize);
-        let colk = crate::colk::SIFT_COLK_STORAGE.load(Ordering::Acquire);
-        ((*colk).expand_parents)(gr.end, gr.pn, parent);
+        let doc = &*doc;
+        let gu = g as usize;
+        let Some(gr) = sift_pg_base::guard::opt_slice(doc.grp, gu + 1).get(gu) else {
+            return;
+        };
+        let colk = &*crate::colk::SIFT_COLK_STORAGE.load(Ordering::Acquire);
+        (colk.expand_parents)(gr.end, gr.pn, parent);
     }
 }
 pub unsafe fn sift_rs_shred_held_int(payload: *const c_char, len: u32, out: *mut i64) -> c_int {

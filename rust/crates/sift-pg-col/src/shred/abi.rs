@@ -309,16 +309,18 @@ pub fn pay_hash(key: i32, slot: u32) -> u32 {
 fn reserve_elems(sh: &mut CSiftShred, g: usize, need: u32) -> Result<(), SiftError> {
     // SAFETY: caller guarantees `sh.spec` and `sh.doc` arrays are valid for `g < ngroups`.
     unsafe {
-        let gr = &mut *sh.doc.grp.add(g);
-        if need <= gr.cap {
+        let spec = &*sh.spec;
+        let ngroups = spec.ngroups.max(0) as usize;
+        let ncols = spec.ncols.max(0) as usize;
+        let gr_cap = sift_pg_base::guard::opt_slice(sh.doc.grp, ngroups)[g].cap;
+        if need <= gr_cap {
             return Ok(());
         }
-        let gd = &*(*sh.spec).groups.add(g);
-        let cap = grown_cap(gr.cap, need);
+        let gd = &sift_pg_base::guard::opt_slice(spec.groups, ngroups)[g];
+        let cap = grown_cap(gr_cap, need);
         let cap_sz = cap as usize;
-        for i in 0..(gd.ncols.max(0) as usize) {
-            let ci = *gd.cols.add(i) as usize;
-            let col = &mut *sh.doc.col.add(ci);
+        for &ci in sift_pg_base::guard::opt_slice(gd.cols, gd.ncols.max(0) as usize) {
+            let col = &mut sift_pg_base::guard::opt_slice_mut(sh.doc.col, ncols)[ci as usize];
             col.state = regrow(sh, col.state.cast(), cap_sz)?.cast();
             col.tag = regrow(sh, col.tag.cast(), cap_sz)?.cast();
             col.val = regrow(
@@ -328,6 +330,7 @@ fn reserve_elems(sh: &mut CSiftShred, g: usize, need: u32) -> Result<(), SiftErr
             )?
             .cast();
         }
+        let gr = &mut sift_pg_base::guard::opt_slice_mut(sh.doc.grp, ngroups)[g];
         if gd.kind == SIFT_SHRED_MAP {
             gr.keyid = regrow(sh, gr.keyid.cast(), cap_sz * core::mem::size_of::<u32>())?.cast();
         }
@@ -339,7 +342,8 @@ fn reserve_elems(sh: &mut CSiftShred, g: usize, need: u32) -> Result<(), SiftErr
 fn reserve_parents(sh: &mut CSiftShred, g: usize, need: u32) -> Result<(), SiftError> {
     // SAFETY: caller guarantees `g < ngroups`.
     unsafe {
-        let gr = &mut *sh.doc.grp.add(g);
+        let ngroups = (&*sh.spec).ngroups.max(0) as usize;
+        let gr = &mut sift_pg_base::guard::opt_slice_mut(sh.doc.grp, ngroups)[g];
         if need <= gr.pcap {
             return Ok(());
         }
@@ -356,29 +360,32 @@ fn reserve_parents(sh: &mut CSiftShred, g: usize, need: u32) -> Result<(), SiftE
 pub unsafe fn open_element(sh: &mut CSiftShred, g: usize, keyid: u32) -> Result<(), SiftError> {
     // SAFETY: `g < ngroups` and all spec/doc pointers are initialized.
     unsafe {
-        let i = (*sh.doc.grp.add(g)).n;
+        let spec = &*sh.spec;
+        let ngroups = spec.ngroups.max(0) as usize;
+        let ncols = spec.ncols.max(0) as usize;
+        let i = sift_pg_base::guard::opt_slice(sh.doc.grp, ngroups)[g].n;
         reserve_elems(sh, g, i + 1)?;
-        let gd = &*(*sh.spec).groups.add(g);
+        let gd = &sift_pg_base::guard::opt_slice(spec.groups, ngroups)[g];
         let idx = i as usize;
-        for k in 0..(gd.ncols.max(0) as usize) {
-            let ci = *gd.cols.add(k) as usize;
-            let col = &mut *sh.doc.col.add(ci);
-            *col.state.add(idx) = SIFT_SHRED_ABSENT;
-            *col.tag.add(idx) = SIFT_COLTAG_UNKNOWN;
-            (*col.val.add(idx)).i = 0;
+        let cols = sift_pg_base::guard::opt_slice_mut(sh.doc.col, ncols);
+        for &ci in sift_pg_base::guard::opt_slice(gd.cols, gd.ncols.max(0) as usize) {
+            let col = &mut cols[ci as usize];
+            sift_pg_base::guard::opt_slice_mut(col.state, idx + 1)[idx] = SIFT_SHRED_ABSENT;
+            sift_pg_base::guard::opt_slice_mut(col.tag, idx + 1)[idx] = SIFT_COLTAG_UNKNOWN;
+            sift_pg_base::guard::opt_slice_mut(col.val, idx + 1)[idx].i = 0;
         }
-        let gr = &mut *sh.doc.grp.add(g);
+        let gr = &mut sift_pg_base::guard::opt_slice_mut(sh.doc.grp, ngroups)[g];
         if gd.kind == SIFT_SHRED_MAP {
-            *gr.keyid.add(idx) = keyid;
+            sift_pg_base::guard::opt_slice_mut(gr.keyid, idx + 1)[idx] = keyid;
         }
         gr.n = i + 1;
-        for k in 0..(gd.nchildren.max(0) as usize) {
-            let ch_idx = *gd.children.add(k) as usize;
+        for &ch_i32 in sift_pg_base::guard::opt_slice(gd.children, gd.nchildren.max(0) as usize) {
+            let ch_idx = ch_i32 as usize;
             reserve_parents(sh, ch_idx, i + 1)?;
-            let ch = &mut *sh.doc.grp.add(ch_idx);
-            *ch.end.add(idx) = ch.n;
-            *ch.lstate.add(idx) = SIFT_SHRED_ABSENT;
-            *ch.ltag.add(idx) = SIFT_COLTAG_UNKNOWN;
+            let ch = &mut sift_pg_base::guard::opt_slice_mut(sh.doc.grp, ngroups)[ch_idx];
+            sift_pg_base::guard::opt_slice_mut(ch.end, idx + 1)[idx] = ch.n;
+            sift_pg_base::guard::opt_slice_mut(ch.lstate, idx + 1)[idx] = SIFT_SHRED_ABSENT;
+            sift_pg_base::guard::opt_slice_mut(ch.ltag, idx + 1)[idx] = SIFT_COLTAG_UNKNOWN;
             ch.pn = i + 1;
         }
     }
@@ -400,14 +407,16 @@ unsafe fn release_buf<T>(buf: &mut *mut T, cap: &mut u32, retain: u32) {
 pub unsafe fn release_large(sh: &mut CSiftShred) {
     // SAFETY: `sh.spec` and `sh.doc` arrays are valid.
     unsafe {
-        let ngroups = (*sh.spec).ngroups.max(0) as usize;
-        for g in 0..ngroups {
-            let gr = &mut *sh.doc.grp.add(g);
-            let gd = &*(*sh.spec).groups.add(g);
+        let spec = &*sh.spec;
+        let ngroups = spec.ngroups.max(0) as usize;
+        let ncols = spec.ncols.max(0) as usize;
+        let groups = sift_pg_base::guard::opt_slice(spec.groups, ngroups);
+        let doc_grps = sift_pg_base::guard::opt_slice_mut(sh.doc.grp, ngroups);
+        let doc_cols = sift_pg_base::guard::opt_slice_mut(sh.doc.col, ncols);
+        for (gr, gd) in doc_grps.iter_mut().zip(groups) {
             if gr.cap > SIFT_SHRED_RETAIN {
-                for i in 0..(gd.ncols.max(0) as usize) {
-                    let ci = *gd.cols.add(i) as usize;
-                    let col = &mut *sh.doc.col.add(ci);
+                for &ci in sift_pg_base::guard::opt_slice(gd.cols, gd.ncols.max(0) as usize) {
+                    let col = &mut doc_cols[ci as usize];
                     sift_host_free(col.state);
                     sift_host_free(col.tag);
                     sift_host_free(col.val);
@@ -448,18 +457,20 @@ pub unsafe fn release_large(sh: &mut CSiftShred) {
 fn pay_ht_insert(doc: &mut CSiftShredDoc, idx: u32) {
     // SAFETY: `doc.pay_ht` is a power-of-two array of `doc.pay_ht_cap` entries; `idx < doc.npay`.
     unsafe {
-        let p = &mut *doc.pay.add(idx as usize);
+        let pays = sift_pg_base::guard::opt_slice_mut(doc.pay, doc.npay as usize);
+        let ht = sift_pg_base::guard::opt_slice_mut(doc.pay_ht, doc.pay_ht_cap as usize);
+        let (pkey, pslot) = (pays[idx as usize].key, pays[idx as usize].slot);
         let mask = doc.pay_ht_cap - 1;
-        let mut at = pay_hash(p.key, p.slot) & mask;
-        while *doc.pay_ht.add(at as usize) != 0 {
-            let q = &*doc.pay.add((*doc.pay_ht.add(at as usize) - 1) as usize);
-            if q.key == p.key && q.slot == p.slot {
+        let mut at = pay_hash(pkey, pslot) & mask;
+        while ht[at as usize] != 0 {
+            let q = &pays[(ht[at as usize] - 1) as usize];
+            if q.key == pkey && q.slot == pslot {
                 break;
             }
             at = (at + 1) & mask;
         }
-        *doc.pay_ht.add(at as usize) = idx + 1;
-        p.hslot = at;
+        ht[at as usize] = idx + 1;
+        pays[idx as usize].hslot = at;
     }
 }
 
@@ -474,11 +485,12 @@ pub unsafe fn pay_ht_reset(doc: &mut CSiftShredDoc) {
         doc.pay_ht_cap = 0;
         return;
     }
-    for i in 0..(doc.npay as usize) {
-        // SAFETY: `doc.pay[i].hslot < doc.pay_ht_cap`.
-        unsafe {
-            let hslot = (*doc.pay.add(i)).hslot as usize;
-            *doc.pay_ht.add(hslot) = 0;
+    // SAFETY: `doc.pay[i].hslot < doc.pay_ht_cap`.
+    unsafe {
+        let pays = sift_pg_base::guard::opt_slice(doc.pay, doc.npay as usize);
+        let ht = sift_pg_base::guard::opt_slice_mut(doc.pay_ht, doc.pay_ht_cap as usize);
+        for p in pays {
+            ht[p.hslot as usize] = 0;
         }
     }
 }
@@ -587,8 +599,7 @@ pub unsafe fn pay_keep(
                 sift_pg_base::guard::copy_opt(bytes, copy, len as usize);
                 sift_host_free(bytes.cast_mut());
                 let idx = sh.doc.npay as usize;
-                ptr::write(
-                    sh.doc.pay.add(idx),
+                sift_pg_base::guard::opt_slice_mut(sh.doc.pay, sh.doc.paycap as usize)[idx] =
                     CSiftShredPay {
                         key,
                         slot,
@@ -597,8 +608,7 @@ pub unsafe fn pay_keep(
                         tag,
                         hslot: 0,
                         ptr: copy,
-                    },
-                );
+                    };
                 sh.doc.npay += 1;
                 sh.doc.pay_own_bytes += u64::from(len);
             }
@@ -618,16 +628,17 @@ pub unsafe fn pay_keep(
             }
             {
                 if len > 0 {
-                    sift_pg_base::guard::copy_opt(
-                        bytes,
-                        sh.doc.paytext.add(sh.doc.npaytext as usize),
-                        len as usize,
+                    let dst = sift_pg_base::guard::opt_slice_mut(
+                        sh.doc.paytext.cast::<u8>(),
+                        sh.doc.paytextcap as usize,
                     );
+                    let src = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), len as usize);
+                    let off = sh.doc.npaytext as usize;
+                    dst[off..off + len as usize].copy_from_slice(src);
                 }
                 sift_host_free(bytes.cast_mut());
                 let idx = sh.doc.npay as usize;
-                ptr::write(
-                    sh.doc.pay.add(idx),
+                sift_pg_base::guard::opt_slice_mut(sh.doc.pay, sh.doc.paycap as usize)[idx] =
                     CSiftShredPay {
                         key,
                         slot,
@@ -636,8 +647,7 @@ pub unsafe fn pay_keep(
                         tag,
                         hslot: 0,
                         ptr: ptr::null(),
-                    },
-                );
+                    };
                 sh.doc.npay += 1;
                 sh.doc.npaytext += len;
             }

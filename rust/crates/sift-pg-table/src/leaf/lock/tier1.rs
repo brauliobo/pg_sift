@@ -17,7 +17,8 @@ pub fn fi_layout_size() -> usize {
     size_of::<CSiftRowLockShmLayout>()
 }
 pub unsafe fn fi_layout_buckets(s: *const CSiftRowLockShmLayout) -> u32 {
-    unsafe { (*s).esc_buckets }
+    let layout = unsafe { &*s };
+    layout.esc_buckets
 }
 pub fn fi_get_top_xid() -> Result<u32, sift_host::SiftError> {
     crate::leaf::lock_top_xid().map(|u| u as u32)
@@ -105,22 +106,25 @@ pub(crate) unsafe fn lrow_tmfd_set_upd_del(tmfd: *mut CTmFailureData, tid: u64, 
     t.xmax = xmax;
 }
 pub(crate) unsafe fn lrow_tmfd_set_mod(tmfd: *mut CTmFailureData, xmax: u32, cmax: u32) {
-    unsafe {
-        (*tmfd).xmax = xmax;
-        (*tmfd).cmax = cmax;
-    }
+    let t = unsafe { &mut *tmfd };
+    t.xmax = xmax;
+    t.cmax = cmax;
 }
 pub(crate) unsafe fn lrow_tmfd_xmax(tmfd: *const CTmFailureData) -> u32 {
-    unsafe { (*tmfd).xmax }
+    let t = unsafe { &*tmfd };
+    t.xmax
 }
 pub(crate) unsafe fn lrow_tmfd_ctid(tmfd: *const CTmFailureData) -> CItemPointer {
-    unsafe { (*tmfd).ctid }
+    let t = unsafe { &*tmfd };
+    t.ctid
 }
 pub(crate) unsafe fn lrow_tmfd_set_ctid(tmfd: *mut CTmFailureData, ctid: CItemPointer) {
-    unsafe { (*tmfd).ctid = ctid };
+    let t = unsafe { &mut *tmfd };
+    t.ctid = ctid;
 }
 pub(crate) unsafe fn lrow_tmfd_set_traversed(tmfd: *mut CTmFailureData, tr: bool) {
-    unsafe { (*tmfd).traversed = tr };
+    let t = unsafe { &mut *tmfd };
+    t.traversed = tr;
 }
 pub fn lrow_ctid_moved_parts(ctid: CItemPointer) -> bool {
     ctid.blkid_hi == 0xFFFF && ctid.blkid_lo == 0xFFFF && ctid.posid == 0xFFFD
@@ -213,8 +217,8 @@ pub unsafe fn lrow_drop_overflow_try(
         let mut mx = 0u32;
         let e =
             unsafe { sift_tbl_rowlock_find_locked(rel, tid, LW_SHARED, &mut si, ptr::null_mut()) };
-        if !e.is_null() {
-            mx = unsafe { (*e).overflow_mxid };
+        if let Some(entry) = unsafe { sift_pg_base::view::opt_ref(e) } {
+            mx = entry.overflow_mxid;
             sift_tbl_rowlock_unlock(si);
         }
         if mx != 0 {
@@ -229,9 +233,9 @@ pub unsafe fn lrow_drop_overflow_try(
             let e2 = unsafe {
                 sift_tbl_rowlock_find_locked(rel, tid, LW_EXCLUSIVE, &mut si, ptr::null_mut())
             };
-            if !e2.is_null() {
-                if unsafe { (*e2).overflow_mxid } == mx {
-                    unsafe { (*e2).overflow_mxid = lowered };
+            if let Some(entry2) = unsafe { sift_pg_base::view::opt_mut(e2) } {
+                if entry2.overflow_mxid == mx {
+                    entry2.overflow_mxid = lowered;
                 }
                 sift_tbl_rowlock_unlock(si);
             }
@@ -327,23 +331,28 @@ pub unsafe fn ovf_stripe_view(t: *mut CSiftRowLockTable, si: c_int, out: *mut CS
     }
 }
 pub unsafe fn ovf_total_n_add(t: *mut CSiftRowLockTable, si: c_int, d: c_int) {
-    let a = unsafe { &(*t).hdr[si as usize].total_n };
+    let tbl = unsafe { &*t };
+    let a = &tbl.hdr[si as usize].total_n;
     a.store(
         a.load(Ordering::Relaxed).wrapping_add(d as u32),
         Ordering::Relaxed,
     );
 }
 pub unsafe fn ovf_kept_read(t: *mut CSiftRowLockTable, si: c_int) -> u64 {
-    unsafe { (*t).kept[si as usize].load(Ordering::Relaxed) }
+    let tbl = unsafe { &*t };
+    tbl.kept[si as usize].load(Ordering::Relaxed)
 }
 pub unsafe fn ovf_kept_write(t: *mut CSiftRowLockTable, si: c_int, v: u64) {
-    unsafe { (*t).kept[si as usize].store(v, Ordering::Relaxed) };
+    let tbl = unsafe { &*t };
+    tbl.kept[si as usize].store(v, Ordering::Relaxed);
 }
 pub unsafe fn ovf_chunks_out_read(t: *mut CSiftRowLockTable) -> u32 {
-    unsafe { (*t).chunks_out.load(Ordering::Relaxed) }
+    let tbl = unsafe { &*t };
+    tbl.chunks_out.load(Ordering::Relaxed)
 }
 pub unsafe fn ovf_chunks_out_add(t: *mut CSiftRowLockTable, d: c_int) {
-    let a = unsafe { &(*t).chunks_out };
+    let tbl = unsafe { &*t };
+    let a = &tbl.chunks_out;
     if d >= 0 {
         a.fetch_add(d as u32, Ordering::SeqCst);
     } else {
@@ -354,11 +363,13 @@ pub unsafe fn ovf_dsa_alloc_chunk(a: *mut sift_abi::PgDsaArea) -> u64 {
     unsafe { sift_shm_host_dsa_alloc_nooom(a.cast(), SIFT_ROWLOCK_CHUNK_BYTES) }
 }
 pub unsafe fn ovf_handle_of(t: *mut CSiftRowLockTable) -> u32 {
-    unsafe { (*t).area_handle.load(Ordering::SeqCst) }
+    let tbl = unsafe { &*t };
+    tbl.area_handle.load(Ordering::SeqCst)
 }
 pub unsafe fn ovf_stripe_lwlock(t: *mut CSiftRowLockTable, si: c_int, mode: c_int, acq: bool) {
     unsafe {
-        let lock = (*t).hdr[si as usize].lock.as_mut_ptr().cast();
+        let tbl = &mut *t;
+        let lock = tbl.hdr[si as usize].lock.as_mut_ptr().cast();
         if acq {
             sift_shm_host_lwlock_acq(lock, mode == LW_EXCLUSIVE);
         } else {
@@ -375,7 +386,8 @@ pub unsafe fn t1_stripe_of(k: *const RowLockKey) -> c_int {
         % (SIFT_ROWLOCK_PARTITIONS as u32)) as c_int
 }
 pub unsafe fn t1_stripe_empty(t: *mut CSiftRowLockTable, si: c_int) -> bool {
-    let empty = unsafe { (*t).hdr[si as usize].total_n.load(Ordering::Relaxed) } == 0;
+    let tbl = unsafe { &*t };
+    let empty = tbl.hdr[si as usize].total_n.load(Ordering::Relaxed) == 0;
     fence(Ordering::Acquire);
     empty
 }
@@ -396,12 +408,14 @@ pub unsafe fn t1_stripe_unlock(t: *mut CSiftRowLockTable, si: c_int) {
 }
 pub unsafe fn t1_stripe_cond_acquire(t: *mut CSiftRowLockTable, si: c_int) -> bool {
     unsafe {
-        let lock = (*t).hdr[si as usize].lock.as_mut_ptr().cast();
+        let tbl = &mut *t;
+        let lock = tbl.hdr[si as usize].lock.as_mut_ptr().cast();
         sift_shm_host_lwlock_try(lock)
     }
 }
 pub unsafe fn t1_grow_lock(t: *mut CSiftRowLockTable, si: c_int) -> *mut c_void {
-    unsafe { (*t).grow_lock[si as usize].as_mut_ptr().cast() }
+    let tbl = unsafe { &mut *t };
+    tbl.grow_lock[si as usize].as_mut_ptr().cast()
 }
 pub fn t1_rel_loc(rel: *mut sift_abi::HostRel) -> RelFileLocator {
     let loc = crate::leaf::file_locator(rel);
@@ -430,8 +444,7 @@ pub fn t1_oldest_needed() -> u64 {
 pub unsafe fn t1_spin_backoff(spins: *mut u32) {
     unsafe {
         let n = *spins;
-        let mut eb = SiftErrBuf::default();
-        let _ = sift_f2_pg_check_interrupts_try(&mut eb);
+        let _ = sift_pg_base::pg::check_interrupts();
         sift_shm_host_backoff_no_cfi(spins);
         if n >= 10 {
             std::thread::sleep(core::time::Duration::from_micros(10));
@@ -503,7 +516,8 @@ pub fn esc_reset_txn_cx() {
 }
 pub unsafe fn esc_dir_lock(s: *mut CSiftRowLockShmLayout, si: u32, acq: bool) {
     unsafe {
-        let lock = (*s).esc[si as usize].lock.as_mut_ptr().cast();
+        let layout = &mut *s;
+        let lock = layout.esc[si as usize].lock.as_mut_ptr().cast();
         if acq {
             sift_shm_host_lwlock_acq(lock, true);
         } else {
@@ -512,11 +526,13 @@ pub unsafe fn esc_dir_lock(s: *mut CSiftRowLockShmLayout, si: u32, acq: bool) {
     }
 }
 pub unsafe fn esc_dir_n_ptr(s: *mut CSiftRowLockShmLayout, si: u32) -> *mut u32 {
-    unsafe { ptr::from_mut(&mut (*s).esc[si as usize].n) }
+    let layout = unsafe { &mut *s };
+    ptr::from_mut(&mut layout.esc[si as usize].n)
 }
 pub unsafe fn esc_dir_overflow_inc_and_log(s: *mut CSiftRowLockShmLayout, si: u32, cap: u32) {
     unsafe {
-        (*s).dir_overflows.fetch_add(1, Ordering::SeqCst);
+        let layout = &*s;
+        layout.dir_overflows.fetch_add(1, Ordering::SeqCst);
         if let Ok(msg) = std::ffi::CString::new(format!(
             "sift: row-lock directory stripe {si} is full ({cap} buckets); coarse lock held via lock manager fallback"
         )) {
@@ -525,12 +541,14 @@ pub unsafe fn esc_dir_overflow_inc_and_log(s: *mut CSiftRowLockShmLayout, si: u3
     }
 }
 pub unsafe fn esc_prepared_epoch_read(s: *mut CSiftRowLockShmLayout) -> u32 {
-    let v = unsafe { (*s).prepared_epoch.load(Ordering::Relaxed) };
+    let layout = unsafe { &*s };
+    let v = layout.prepared_epoch.load(Ordering::Relaxed);
     fence(Ordering::Acquire);
     v
 }
 pub unsafe fn esc_prepared_epoch_inc(s: *mut CSiftRowLockShmLayout) {
-    unsafe { (*s).prepared_epoch.fetch_add(1, Ordering::SeqCst) };
+    let layout = unsafe { &*s };
+    layout.prepared_epoch.fetch_add(1, Ordering::SeqCst);
 }
 pub unsafe fn esc_rel_ids(
     rel: *mut sift_abi::HostRel,
@@ -580,7 +598,8 @@ pub fn esc_xact_wait_try(xid: u32) -> Result<(), sift_host::SiftError> {
     crate::leaf::lock_xact_wait(xid)
 }
 pub unsafe fn esc_tmfd_set_xmax(tmfd: *mut CTmFailureData, xmax: u32) {
-    unsafe { (*tmfd).xmax = xmax };
+    let t = unsafe { &mut *tmfd };
+    t.xmax = xmax;
 }
 pub unsafe fn esc_release_cb_try(
     cb: unsafe extern "C" fn(*const RelFileLocator, u64, u32),

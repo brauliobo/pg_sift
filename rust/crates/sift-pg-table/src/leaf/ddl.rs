@@ -84,7 +84,7 @@ fn ids_hash(ids: *const CSiftPartColIdentity, n: usize) -> Result<u32, SiftError
     Ok(io.a)
 }
 fn leaf_is_path(s: &CSiftF2Store, leaf: usize) -> bool {
-    !s.path_def.is_null() && !unsafe { (*s.path_def.add(leaf)).path }.is_null()
+    !s.path_def.is_null() && !unsafe { opt_slice(s.path_def, leaf + 1)[leaf].path }.is_null()
 }
 fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Result<(), SiftError> {
     unsafe {
@@ -134,7 +134,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Res
         let x = &mut *tbl_extra(&*st_p.cast::<CSiftF2Store>());
         let mut n = 0i32;
         for a in 1..=natts {
-            *st.att_first.add(a as usize) = -1;
+            opt_slice_mut(st.att_first, natts as usize + 1)[a as usize] = -1;
             let mut io = CSiftF2PgIo {
                 p0: rel.cast(),
                 a: a as u32,
@@ -145,16 +145,16 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Res
                 continue;
             }
             let nu = n as usize;
-            *st.att_first.add(a as usize) = n;
-            *st.leaf_attno.add(nu) = a as i16;
-            *st.kinds.add(nu) = io.b as i32;
+            opt_slice_mut(st.att_first, natts as usize + 1)[a as usize] = n;
+            opt_slice_mut(st.leaf_attno, cap)[nu] = a as i16;
+            opt_slice_mut(st.kinds, cap)[nu] = io.b as i32;
             if (io.u0 & 2) != 0 {
-                *st.scales.add(nu) = io.u1 as u8;
-                *st.hints.add(nu) = SIFT_CHINT_NUM64;
+                opt_slice_mut(st.scales, cap)[nu] = io.u1 as u8;
+                opt_slice_mut(st.hints, cap)[nu] = SIFT_CHINT_NUM64;
             } else if io.c == FLOAT4OID {
-                *st.hints.add(nu) = SIFT_CHINT_F4;
+                opt_slice_mut(st.hints, cap)[nu] = SIFT_CHINT_F4;
             } else if st.headerless && io.c == UUIDOID {
-                *st.hints.add(nu) = SIFT_CHINT_UUID;
+                opt_slice_mut(st.hints, cap)[nu] = SIFT_CHINT_UUID;
             }
             if io.b == SIFT_CELL_STR && (io.u0 & 8) != 0 {
                 x.has_wide = true;
@@ -171,19 +171,21 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Res
         }
         sift_rs_tbl_f2_check_ncols(rel, n)?;
         st.ncols = n;
+        let nu_total = n.max(0) as usize;
         let mut mk: *mut bool = ptr::null_mut();
-        for c in 0..n as usize {
+        for c in 0..nu_total {
             if leaf_is_path(st, c) {
+                let pdefs = opt_slice(st.path_def, nu_total);
                 let mut mio = CSiftF2PgIo {
-                    cp0: st.path_def.add(c).cast(),
+                    cp0: (&raw const pdefs[c]).cast(),
                     ..Default::default()
                 };
                 c_op(44, &mut mio)?;
                 if mio.b0 {
                     if mk.is_null() {
-                        mk = alloc_cx(cx.cast(), n as usize, true)?.cast();
+                        mk = alloc_cx(cx.cast(), nu_total, true)?.cast();
                     }
-                    *mk.add(c) = true;
+                    opt_slice_mut(mk, nu_total)[c] = true;
                 }
             }
         }
@@ -199,6 +201,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Res
             ptr::null_mut()
         };
         st.spec.map_key = mk;
+        let att_first = opt_slice(st.att_first, natts as usize + 1);
         let mut t = 0usize;
         for a in 1..=natts {
             if t >= SIFT_MANIFEST_TIME_COLS {
@@ -211,7 +214,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Res
             };
             c_op(32, &mut io)?;
             if (io.u0 & 1) != 0 && sift_rs_f2_ddl_is_time(io.c) {
-                st.spec.time_cols[t] = (*st.att_first.add(a as usize)) + 1;
+                st.spec.time_cols[t] = att_first[a as usize] + 1;
                 st.time_unit[t] = if io.c == DATEOID { USECS_PER_DAY } else { 1 };
                 t += 1;
             }
@@ -243,14 +246,15 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Res
         st.spec.nsort = st.nkey;
         let ids = alloc_cx(
             cx.cast(),
-            (n as usize).max(1) * size_of::<CSiftPartColIdentity>(),
+            nu_total.max(1) * size_of::<CSiftPartColIdentity>(),
             false,
         )?
         .cast::<CSiftPartColIdentity>();
-        for (c, &attno) in opt_slice(st.leaf_attno, n.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        let st_kinds = opt_slice(st.kinds, nu_total);
+        let st_hints = opt_slice(st.hints, nu_total);
+        let st_scales = opt_slice(st.scales, nu_total);
+        let ids_slice = opt_slice_mut(ids, nu_total);
+        for (c, &attno) in opt_slice(st.leaf_attno, nu_total).iter().enumerate() {
             let mut io = CSiftF2PgIo {
                 p0: rel.cast(),
                 a: attno as u32,
@@ -259,9 +263,9 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Res
             c_op(32, &mut io)?;
             let mut cid = CSiftPartColIdentity {
                 attnum: attno,
-                phys_kind: (*st.kinds.add(c)) as u8,
-                phys_hint: *st.hints.add(c),
-                phys_scale: *st.scales.add(c),
+                phys_kind: st_kinds[c] as u8,
+                phys_hint: st_hints[c],
+                phys_scale: st_scales[c],
                 flags: if st.headerless && (io.u0 & 4) != 0 {
                     SIFT_COLID_HEADERLESS
                 } else {
@@ -277,7 +281,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Res
                     &mut cid.path_hash16,
                 );
             }
-            *ids.add(c) = cid;
+            ids_slice[c] = cid;
         }
         st.spec.col_ids = ids.cast();
         st.spec.ncol_ids = n;
@@ -370,9 +374,11 @@ pub unsafe fn ddl_adopt_layout_try(
     to.opts.skip_index = strdup_cx(cx, fr.opts.skip_index)?;
     ddl_define_from(tr.cast(), to_p, fr.relid)?;
     to.nkey = 0;
+    let fr_leaf_attno = unsafe { opt_slice(fr.leaf_attno, fr.ncols.max(0) as usize) };
+    let to_att_first = unsafe { opt_slice(to.att_first, (to.natts.max(0) as usize) + 1) };
     for k in 0..fr.nkey.max(0) as usize {
-        let src_att = unsafe { *fr.leaf_attno.add(usize::from(fr.key_cols[k])) } as usize;
-        let dst_lf = unsafe { *to.att_first.add(src_att) };
+        let src_att = fr_leaf_attno[usize::from(fr.key_cols[k])] as usize;
+        let dst_lf = to_att_first[src_att];
         if dst_lf < 0 {
             break;
         }

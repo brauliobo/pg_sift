@@ -15,10 +15,9 @@ use crate::shred::exports::{
 use crate::shred::recheck::{CSiftShredRecheck, recheck_settle_impl, recheck_value_impl};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID};
 use sift_host::SiftError;
-use sift_pg_core::c::{sift_host_check_interrupts, sift_host_free};
+use sift_pg_core::c::sift_host_free;
 use sift_shred::dec::f8_exact_int;
 const LOOKUP_RATIO: u32 = 3;
 pub const JBV_NULL: c_int = 0;
@@ -57,13 +56,7 @@ pub use crate::shred::host::{
 const JBV_SCRATCH_WORDS: usize = 8;
 #[inline]
 fn check_interrupts() -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_host_check_interrupts(&mut eb) };
-    if st.is_ok() {
-        Ok(())
-    } else {
-        Err(SiftError::from_err_buf(st, &eb))
-    }
+    sift_pg_base::pg::check_interrupts()
 }
 fn numeric_fast_float(num: *const c_void, scale: c_int, f4: bool) -> Option<f64> {
     const POWERS: [f64; 16] = [
@@ -94,7 +87,9 @@ unsafe fn walk_number(sh: *mut CSiftShred, num: *const c_void) -> Result<(), Sif
         if sift_shred_target(sh, &mut col) != SIFT_SHRED_T_LEAF {
             return shred_number_impl(sh, ptr::null(), 0);
         }
-        let ty = (*(*(*sh).spec).cols.add(col as usize)).ty;
+        let spec = &*(&*sh).spec;
+        let ty =
+            sift_pg_base::guard::opt_slice(spec.cols, spec.ncols.max(0) as usize)[col as usize].ty;
         let scale = if (SIFT_SHRED_INT2..=SIFT_SHRED_FLOAT8).contains(&ty) {
             sift_r3_numeric_scale(num)?
         } else {

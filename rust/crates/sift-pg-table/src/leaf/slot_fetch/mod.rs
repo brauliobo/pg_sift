@@ -190,45 +190,47 @@ fn fill_att(
     unsafe {
         let si = slot_info(slot.cast())?;
         let copy_all = !si.b0;
-        let vals = si.p4.cast::<usize>();
-        let nulls = si.cp0.cast_mut().cast::<bool>();
+        let natts = (si.a as usize).max(1);
+        let vals_ptr = si.p4.cast::<usize>();
+        let nulls_ptr = si.cp0.cast_mut().cast::<bool>();
+        let vals = sift_pg_base::guard::opt_slice_mut(vals_ptr, natts);
+        let nulls = sift_pg_base::guard::opt_slice_mut(nulls_ptr, natts);
         let au = (a - 1) as usize;
-        *nulls.add(au) = true;
-        *vals.add(au) = 0;
+        nulls[au] = true;
+        vals[au] = 0;
         let store = &*store_p;
         if a > store.natts {
             return Ok(false);
         }
-        let lf = *store.att_first.add(a as usize);
+        let lf =
+            sift_pg_base::guard::opt_slice(store.att_first, (store.natts + 1) as usize)[a as usize];
         if lf < 0 {
             return Ok(false);
         }
         let lfu = lf as usize;
-        let map = (*src.pin).col_map.cast::<CSiftF2ColMapPrefix>();
-        let ph = if !map.is_null() {
-            c_int::from(*(*map).phys_col.add(lfu))
-        } else {
-            lf
+        let pin = &*src.pin;
+        let map = sift_pg_base::view::opt_ref(pin.col_map.cast::<CSiftF2ColMapPrefix>());
+        let ph = match map {
+            Some(m) => c_int::from(sift_pg_base::guard::opt_slice(m.phys_col, lfu + 1)[lfu]),
+            None => lf,
         };
+        let store_kind = sift_pg_base::guard::opt_slice(store.kinds, lfu + 1)[lfu];
+        let map_kind = map.map(|m| sift_pg_base::guard::opt_slice(m.phys_kind, lfu + 1)[lfu]);
         if gm.is_null()
-            && !(*src.gb).is_null()
-            && !(ph >= 0
-                && (map.is_null()
-                    || i32::from(*(*map).phys_kind.add(lfu)) == *store.kinds.add(lfu)))
+            && let Some(gb) = sift_pg_base::view::opt_ref(*src.gb)
+            && !(ph >= 0 && map_kind.is_none_or(|mk| i32::from(mk) == store_kind))
         {
-            gm = (**src.gb).patch_arg;
+            gm = gb.patch_arg;
         }
         if !gm.is_null() {
             let p = sift_col_delta_find_row(gm.cast(), a as i16, src.row);
-            if !p.is_null() {
-                let pr = &*p;
+            if let Some(pr) = sift_pg_base::view::opt_ref(p) {
                 let isnull = (pr.flags & SIFT_CDCOL_IS_NULL) != 0;
-                *nulls.add(au) = isnull;
+                nulls[au] = isnull;
                 if !isnull {
-                    let sc = if !map.is_null() {
-                        *(*map).old_scale.add(lfu)
-                    } else {
-                        *store.scales.add(lfu)
+                    let sc = match map {
+                        Some(m) => sift_pg_base::guard::opt_slice(m.old_scale, lfu + 1)[lfu],
+                        None => sift_pg_base::guard::opt_slice(store.scales, lfu + 1)[lfu],
                     };
                     let mut at_io = CSiftF2PgIo {
                         p2: slot.cast(),
@@ -238,15 +240,18 @@ fn fill_att(
                     let mut _unused = &mut at_io;
                     let k = c_int::from((pr.flags & 0x06) >> 1);
                     let dv = sl_patch_datum_slot_try(store_p.cast(), slot, a, k, sc, p.cast(), cx)?;
-                    *vals.add(au) = dv;
+                    vals[au] = dv;
                 }
                 return Ok(false);
             }
         }
         if ph < 0 {
-            let m = &*map;
-            let (mnull, mval) = (*m.missing_null.add(lfu), *m.missing_val.add(lfu));
-            *nulls.add(au) = mnull;
+            let Some(m) = map else {
+                return Ok(false);
+            };
+            let mnull = sift_pg_base::guard::opt_slice(m.missing_null, lfu + 1)[lfu];
+            let mval = sift_pg_base::guard::opt_slice(m.missing_val, lfu + 1)[lfu];
+            nulls[au] = mnull;
             if copy_all && !mnull {
                 let mut cio = CSiftF2PgIo {
                     p2: slot.cast(),
@@ -256,16 +261,15 @@ fn fill_att(
                     ..Default::default()
                 };
                 d2_op(3, &mut cio)?;
-                *vals.add(au) = cio.u0 as usize;
+                vals[au] = cio.u0 as usize;
             } else {
-                *vals.add(au) = mval;
+                vals[au] = mval;
             }
             return Ok(false);
         }
-        let k = if !map.is_null() {
-            u32::from(*(*map).phys_kind.add(lfu))
-        } else {
-            (*store.kinds.add(lfu)) as u32
+        let k = match map_kind {
+            Some(mk) => u32::from(mk),
+            None => store_kind as u32,
         };
         let mut cell: CSiftF2Cell = FromZeros::new_zeroed();
         let dec;
@@ -286,7 +290,11 @@ fn fill_att(
             let g = &**src.gb;
             let lazy_ptr = g.lazy;
             let mut framed = false;
-            if k != SIFT_CELL_INT && !lazy_ptr.is_null() && !*g.col_decoded.add(ph as usize) {
+            let phu = ph as usize;
+            if k != SIFT_CELL_INT
+                && !lazy_ptr.is_null()
+                && !sift_pg_base::guard::opt_slice(g.col_decoded, phu + 1)[phu]
+            {
                 d2_op(
                     4,
                     &mut CSiftF2PgIo {
@@ -297,8 +305,8 @@ fn fill_att(
                     },
                 )?;
                 let kp = if !src.frames.is_null() {
-                    let fslot = src.frames.add(au);
-                    if (*fslot).is_null() {
+                    let fslot = &mut sift_pg_base::guard::opt_slice_mut(src.frames, au + 1)[au];
+                    if fslot.is_null() {
                         *fslot = sift_f2_gcache_frame_new(src.frames_cx);
                     }
                     *fslot
@@ -338,7 +346,7 @@ fn fill_att(
         {
             return Ok(dec);
         }
-        *nulls.add(au) = false;
+        nulls[au] = false;
         let datum = if k == SIFT_CELL_INT && cell.isnull {
             let mut pio = CSiftF2PgIo {
                 cp0: (*src.gb).cast(),
@@ -352,10 +360,9 @@ fn fill_att(
             d2_op(3, &mut pio)?;
             pio.u1 as usize
         } else if k == SIFT_CELL_INT {
-            let sc = if !map.is_null() {
-                *(*map).old_scale.add(lfu)
-            } else {
-                *store.scales.add(lfu)
+            let sc = match map {
+                Some(m) => sift_pg_base::guard::opt_slice(m.old_scale, lfu + 1)[lfu],
+                None => sift_pg_base::guard::opt_slice(store.scales, lfu + 1)[lfu],
             };
             let mut dio = CSiftF2PgIo {
                 p2: slot.cast(),
@@ -391,12 +398,8 @@ fn fill_att(
             sift_rs_tbl_blob_read(rel, pio.cp1.cast(), pio.u0 as u32, cx, &mut out_d)?;
             out_d
         } else {
-            let lazy_ptr = if (*src.gb).is_null() {
-                ptr::null_mut()
-            } else {
-                (**src.gb).lazy
-            };
-            let stable = !copy_all && ((*src.gb).is_null() || lazy_ptr.is_null());
+            let lazy_ptr = sift_pg_base::view::opt_ref(*src.gb).map_or(ptr::null_mut(), |g| g.lazy);
+            let stable = !copy_all && lazy_ptr.is_null();
             let mut dio = CSiftF2PgIo {
                 p2: slot.cast(),
                 p3: cx.cast(),
@@ -411,7 +414,7 @@ fn fill_att(
             d2_op(3, &mut dio)?;
             dio.u0 as usize
         };
-        *vals.add(au) = datum;
+        vals[au] = datum;
         Ok(dec)
     }
 }
@@ -516,7 +519,7 @@ fn fill_atts(
     let pin = if !ss.pin.is_null() {
         ss.pin
     } else {
-        unsafe { (*ss.gb).pin }
+        unsafe { (&*ss.gb).pin }
     };
     let mut ctx = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe { crate::host::sift_errctx_push(&mut ctx, crate::leaf::rel_id(ss.rel)) };
@@ -534,15 +537,19 @@ fn fill_atts(
             frames: frames_ptr,
             frames_cx: si.p3.cast(),
         };
-        let vals = si.p4.cast::<usize>();
-        let nulls = si.cp0.cast_mut().cast::<bool>();
+        let (vals, nulls) = unsafe {
+            let vals_ptr = si.p4.cast::<usize>();
+            let nulls_ptr = si.cp0.cast_mut().cast::<bool>();
+            (
+                sift_pg_base::guard::opt_slice_mut(vals_ptr, natts),
+                sift_pg_base::guard::opt_slice_mut(nulls_ptr, natts),
+            )
+        };
         for a in from..=to {
             let au = (a - 1) as usize;
             if ss.has_want && (ss.want_mask[au / 64] & (1u64 << (au % 64))) == 0 {
-                unsafe {
-                    *nulls.add(au) = true;
-                    *vals.add(au) = 0;
-                }
+                nulls[au] = true;
+                vals[au] = 0;
                 continue;
             }
             if (ss.decoded_ahead[au / 64] & (1u64 << (au % 64))) == 0 {
@@ -555,7 +562,7 @@ fn fill_atts(
         crate::common::tbl_pg_void(ss.rel, || res);
         crate::host::sift_errctx_pop(&mut ctx);
     }
-    if dec && !ss.gb.is_null() && unsafe { (*ss.gb).cached } {
+    if dec && unsafe { sift_pg_base::view::opt_ref(ss.gb) }.is_some_and(|g| g.cached) {
         let _ = unsafe { sift_cache_commit() };
     }
     Ok(())

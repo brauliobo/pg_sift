@@ -131,14 +131,17 @@ fn field_of(z: &CZone, kind: c_int, all_null: bool, out: &mut CSiftVkChunk) -> b
 }
 unsafe fn unwrap_chunk(out: &mut CSiftVkChunk, body_off: u32, why: *mut *const c_char) -> bool {
     unsafe {
-        let raw = out.bytes.cast::<u8>();
+        let bo = body_off as usize;
         if u64::from(body_off) + 8 > u64::from(out.len) {
             return refuse(why, c"a chunk is shorter than its blob");
         }
-        let blen = u32::from_ne_bytes({
-            let p = raw.add(body_off as usize);
-            [*p, *p.add(1), *p.add(2), *p.add(3)]
-        });
+        let raw_slice = sift_pg_base::guard::opt_slice(out.bytes, out.len as usize);
+        let blen = u32::from_ne_bytes([
+            raw_slice[bo],
+            raw_slice[bo + 1],
+            raw_slice[bo + 2],
+            raw_slice[bo + 3],
+        ]);
         let tail = u64::from(body_off) + 8 + ((u64::from(blen) + 7) & !7u64);
         if tail > u64::from(out.len) {
             return refuse(why, c"the blob of a chunk is longer than the chunk");
@@ -146,7 +149,7 @@ unsafe fn unwrap_chunk(out: &mut CSiftVkChunk, body_off: u32, why: *mut *const c
         let mut blob = CStringInfoData::EMPTY;
         sift_r3_gpu_init_stringinfo((&raw mut blob).cast());
         if !sift_gpu_blob_unwrap(
-            raw.add(body_off as usize + 8),
+            raw_slice[bo + 8..].as_ptr(),
             blen,
             (&raw mut blob).cast(),
             why,
@@ -157,8 +160,11 @@ unsafe fn unwrap_chunk(out: &mut CSiftVkChunk, body_off: u32, why: *mut *const c
             return true;
         }
         let head = [blob.len as u32, 0u32];
-        let tail_len = (out.len as usize) - (tail as usize);
-        let total = (body_off as usize) + 8 + (blob.len as usize) + tail_len;
+        let head_bytes = [head[0].to_ne_bytes(), head[1].to_ne_bytes()];
+        let tail_us = tail as usize;
+        let tail_len = (out.len as usize) - tail_us;
+        let blob_len = blob.len.max(0) as usize;
+        let total = bo + 8 + blob_len + tail_len;
         let mut eb = SiftErrBuf::default();
         let dst = sift_host_alloc(
             ptr::null_mut(),
@@ -172,21 +178,20 @@ unsafe fn unwrap_chunk(out: &mut CSiftVkChunk, body_off: u32, why: *mut *const c
         if dst.is_null() {
             return refuse(why, c"out of memory unwrapping a chunk for the device");
         }
+        let dst_slice = sift_pg_base::guard::opt_slice_mut(dst, total);
         let mut at = 0usize;
-        if body_off > 0 {
-            sift_pg_base::guard::copy_opt(raw, dst.add(at), body_off as usize);
-            at += body_off as usize;
+        if bo > 0 {
+            dst_slice[at..at + bo].copy_from_slice(&raw_slice[..bo]);
+            at += bo;
         }
-        sift_pg_base::guard::copy_opt(head.as_ptr().cast::<u8>(), dst.add(at), 8);
+        dst_slice[at..at + 4].copy_from_slice(&head_bytes[0]);
+        dst_slice[at + 4..at + 8].copy_from_slice(&head_bytes[1]);
         at += 8;
-        sift_pg_base::guard::copy_opt(
-            blob.data.cast::<u8>(),
-            dst.add(at),
-            blob.len.max(0) as usize,
-        );
-        at += blob.len as usize;
+        let blob_src = sift_pg_base::guard::opt_slice(blob.data.cast::<u8>(), blob_len);
+        dst_slice[at..at + blob_len].copy_from_slice(blob_src);
+        at += blob_len;
         if tail_len > 0 {
-            sift_pg_base::guard::copy_opt(raw.add(tail as usize), dst.add(at), tail_len);
+            dst_slice[at..at + tail_len].copy_from_slice(&raw_slice[tail_us..tail_us + tail_len]);
         }
         out.bytes = dst.cast();
         out.len = total as u32;
@@ -262,12 +267,13 @@ pub unsafe fn sift_gpu_chunk_fill(
             return refuse(why, c"the column is not in the granule");
         }
         let idx = (phys + 1) as usize;
-        let ref_ptr = view
-            .hdr
-            .byte_add(core::mem::size_of::<CGranuleHeader>())
-            .cast::<CChunkRef>()
-            .add(idx);
-        let r = &*ref_ptr;
+        let refs = sift_pg_base::guard::opt_slice(
+            view.hdr
+                .byte_add(core::mem::size_of::<CGranuleHeader>())
+                .cast::<CChunkRef>(),
+            usize::from(hdr.nchunks),
+        );
+        let r = &refs[idx];
         let enc = u32::from(r.enc & SIFT_ENC_MASK);
         if (r.flags & (SIFT_CHUNK_HAS_KINDS | SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_ELEMS)) != 0
             || (r.enc & (SIFT_ENC_KEY_ANY | SIFT_ENC_FRAMED)) != 0
@@ -336,7 +342,7 @@ pub unsafe fn sift_gpu_chunk_fill(
         o.vlen = if (flags & (SIFT_VK_CF_ALL_NULL | SIFT_VK_CF_ALL_VALID)) != 0 {
             0
         } else {
-            sift_chunk_validity_len(ref_ptr.cast(), nrows as i32)
+            sift_chunk_validity_len(ptr::from_ref(r).cast(), nrows as i32)
         };
         if (flags & SIFT_VK_CF_ALL_NULL) == 0 && (flags & SIFT_VK_CF_LZ4) == 0 && blob_enc(enc) {
             let body_off = o.vlen + if enc == SIFT_VK_ENC_NUM64 { 8 } else { 0 };

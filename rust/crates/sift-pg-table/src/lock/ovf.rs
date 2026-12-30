@@ -64,11 +64,11 @@ pub unsafe fn sift_rowlock_find_tagged(
         }
         let p = dsa_addr::<COvfRoot>(area, ovf);
         if !is_root(p) {
-            let c = p.cast::<CSiftRowLockChunk>();
+            let c = &mut *p.cast::<CSiftRowLockChunk>();
             return find_tagged_slice(
-                (*c).tags.as_mut_ptr(),
-                (*c).n,
-                (*c).entries.as_mut_ptr(),
+                c.tags.as_mut_ptr(),
+                c.n,
+                c.entries.as_mut_ptr(),
                 key,
                 tag_out,
             );
@@ -76,11 +76,11 @@ pub unsafe fn sift_rowlock_find_tagged(
         let r = &*p;
         if r.nhash_pages == 0 {
             for cid in 0..r.nchunks {
-                let c = root_chunk(area, r, cid);
+                let c = &mut *root_chunk(area, r, cid);
                 let hit = find_tagged_slice(
-                    (*c).tags.as_mut_ptr(),
-                    (*c).n,
-                    (*c).entries.as_mut_ptr(),
+                    c.tags.as_mut_ptr(),
+                    c.n,
+                    c.entries.as_mut_ptr(),
                     key,
                     tag_out,
                 );
@@ -102,7 +102,8 @@ pub unsafe fn sift_rowlock_find(
 }
 unsafe fn root_at_cap(area: *mut sift_abi::PgDsaArea, r: &COvfRoot) -> bool {
     let need_chunk = if r.nchunks > 0 {
-        unsafe { (*root_chunk(area, r, r.nchunks - 1)).n >= SIFT_ROWLOCK_CHUNK_ENTRIES as u32 }
+        let last = unsafe { &*root_chunk(area, r, r.nchunks - 1) };
+        last.n >= SIFT_ROWLOCK_CHUNK_ENTRIES as u32
     } else {
         true
     };
@@ -124,14 +125,15 @@ pub unsafe fn sift_rowlock_has_room(
         }
         let p = dsa_addr::<COvfRoot>(area, ovf);
         if !is_root(p) {
-            return (*p.cast::<CSiftRowLockChunk>()).n < (SIFT_ROWLOCK_CHUNK_ENTRIES as u32) - 2;
+            let chunk = &*p.cast::<CSiftRowLockChunk>();
+            return chunk.n < (SIFT_ROWLOCK_CHUNK_ENTRIES as u32) - 2;
         }
         let r = &*p;
         if r.nchunks == 0 || r.nentries >= root_max_entries() {
             return false;
         }
-        let head = root_chunk(area, r, r.nchunks - 1);
-        if (*head).n >= SIFT_ROWLOCK_CHUNK_ENTRIES as u32 {
+        let head = &*root_chunk(area, r, r.nchunks - 1);
+        if head.n >= SIFT_ROWLOCK_CHUNK_ENTRIES as u32 {
             return false;
         }
         !root_needs_dir_spare(r.nchunks, r.ndir_pages)
@@ -206,11 +208,11 @@ unsafe fn find_entry_in_chunks(
     let span = SIFT_ROWLOCK_CHUNK_ENTRIES * size_of::<RowLockEntry>();
     unsafe {
         for cid in 0..r.nchunks {
-            let c = root_chunk(area, r, cid);
-            let base = (*c).entries.as_ptr() as usize;
+            let c = &mut *root_chunk(area, r, cid);
+            let base = c.entries.as_ptr() as usize;
             if ep >= base && ep < base + span {
                 let idx = (ep - base) / size_of::<RowLockEntry>();
-                return Some((cid, idx as u32, (*c).tags.as_mut_ptr().add(idx)));
+                return Some((cid, idx as u32, &raw mut c.tags[idx]));
             }
         }
     }
@@ -224,18 +226,20 @@ unsafe fn tag_of(
     unsafe {
         if in_table_ptr(v, e) {
             let idx = e.offset_from(v.entries) as usize;
-            return v.tags.add(idx);
+            let tags = sift_pg_base::guard::opt_slice_mut(v.tags, SIFT_ROWLOCK_BUCKETS);
+            return &raw mut tags[idx];
         }
         let p = dsa_addr::<COvfRoot>(area, *v.overflow);
         if !is_root(p) {
-            let c = p.cast::<CSiftRowLockChunk>();
-            let idx = e.offset_from((*c).entries.as_ptr()) as usize;
-            return (*c).tags.as_mut_ptr().add(idx);
+            let c = &mut *p.cast::<CSiftRowLockChunk>();
+            let idx = e.offset_from(c.entries.as_ptr()) as usize;
+            return &raw mut c.tags[idx];
         }
         let r = &*p;
         let mut tg = ptr::null_mut();
         if r.nhash_pages > 0 {
-            let found = ovf_hash_find(area, r, &(*e).key, None, None, None, &mut tg);
+            let key = &(&*e).key;
+            let found = ovf_hash_find(area, r, key, None, None, None, &mut tg);
             if found == e.cast_mut() {
                 return tg;
             }
@@ -260,11 +264,12 @@ pub unsafe fn sift_rowlock_reset(
                 let r = &mut *p;
                 let mut cid = 0u32;
                 let mut idx = 0u32;
+                let old_key = (&*e).key;
                 if r.nhash_pages > 0
-                    && ovf_hash_delete_key(area, r, &(*e).key, Some(&mut cid), Some(&mut idx))
+                    && ovf_hash_delete_key(area, r, &old_key, Some(&mut cid), Some(&mut idx))
                 {
-                    let c = root_chunk(area, r, cid);
-                    let tg_ptr = (*c).tags.as_mut_ptr().add(idx as usize);
+                    let c = &mut *root_chunk(area, r, cid);
+                    let tg_ptr = &raw mut c.tags[idx as usize];
                     reset_tagged(e, tg_ptr, key);
                     ovf_hash_insert(area, r, key, cid, idx, *tg_ptr);
                     if root_needs_rehash(r.nhash_pages, r.nused, r.ntomb) {
@@ -287,16 +292,17 @@ unsafe fn root_add(
         if root_at_cap(area, r) {
             return ptr::null_mut();
         }
-        let mut head = if r.nchunks > 0 {
+        let mut head_ptr = if r.nchunks > 0 {
             root_chunk(area, r, r.nchunks - 1)
         } else {
             ptr::null_mut()
         };
-        if head.is_null() || (*head).n >= SIFT_ROWLOCK_CHUNK_ENTRIES as u32 {
+        if head_ptr.is_null() || (&*head_ptr).n >= SIFT_ROWLOCK_CHUNK_ENTRIES as u32 {
             let dp = take_spare();
-            head = dsa_addr::<CSiftRowLockChunk>(area, dp);
-            (*head).next = 0;
-            (*head).n = 0;
+            head_ptr = dsa_addr::<CSiftRowLockChunk>(area, dp);
+            let h = &mut *head_ptr;
+            h.next = 0;
+            h.n = 0;
             let cid = r.nchunks;
             r.nchunks += 1;
             root_chunk_set(area, r, cid, dp);
@@ -324,10 +330,11 @@ unsafe fn root_add(
             ovf_hash_rebuild(area, r, r.nhash_pages);
         }
         let cid = r.nchunks - 1;
-        let idx = (*head).n;
-        (*head).n += 1;
-        let e = (*head).entries.as_mut_ptr().add(idx as usize);
-        let tg_ptr = (*head).tags.as_mut_ptr().add(idx as usize);
+        let head = &mut *head_ptr;
+        let idx = head.n;
+        head.n += 1;
+        let e = &raw mut head.entries[idx as usize];
+        let tg_ptr = &raw mut head.tags[idx as usize];
         reset_tagged(e, tg_ptr, k);
         r.nentries += 1;
         if r.nhash_pages > 0 {
@@ -348,42 +355,46 @@ pub unsafe fn sift_rowlock_add(
         let (tn, ovf0) = (*v.table_n, *v.overflow);
         let e: *mut RowLockEntry = if usize::from(tn) < SIFT_ROWLOCK_BUCKETS {
             *v.table_n = tn + 1;
-            let slot = v.entries.add(usize::from(tn));
-            reset_tagged(slot, v.tags.add(usize::from(tn)), key);
+            let entries = sift_pg_base::guard::opt_slice_mut(v.entries, SIFT_ROWLOCK_BUCKETS);
+            let tags = sift_pg_base::guard::opt_slice_mut(v.tags, SIFT_ROWLOCK_BUCKETS);
+            let idx = usize::from(tn);
+            let slot = &raw mut entries[idx];
+            reset_tagged(slot, &raw mut tags[idx], key);
             slot
         } else if ovf0 == 0 {
             let dp = take_spare();
-            let c = dsa_addr::<CSiftRowLockChunk>(area, dp);
-            (*c).next = 0;
-            (*c).n = 1;
+            let c = &mut *dsa_addr::<CSiftRowLockChunk>(area, dp);
+            c.next = 0;
+            c.n = 1;
             *v.overflow = dp;
-            let slot = (*c).entries.as_mut_ptr();
-            reset_tagged(slot, (*c).tags.as_mut_ptr(), key);
+            let slot = c.entries.as_mut_ptr();
+            reset_tagged(slot, c.tags.as_mut_ptr(), key);
             slot
         } else {
             let p = dsa_addr::<COvfRoot>(area, ovf0);
             if !is_root(p) {
-                let c = p.cast::<CSiftRowLockChunk>();
-                let idx = (*c).n;
+                let c = &mut *p.cast::<CSiftRowLockChunk>();
+                let idx = c.n;
                 if idx < (SIFT_ROWLOCK_CHUNK_ENTRIES as u32) - 2 {
-                    (*c).n = idx + 1;
+                    c.n = idx + 1;
                 } else {
                     let rdp = take_spare();
-                    let r = dsa_addr::<COvfRoot>(area, rdp);
-                    (*c).n = idx + 1;
+                    let r_ptr = dsa_addr::<COvfRoot>(area, rdp);
+                    c.n = idx + 1;
                     sift_pg_base::guard::opt_slice_mut(
-                        r.cast::<u8>(),
+                        r_ptr.cast::<u8>(),
                         offset_of!(COvfRoot, hash_pages),
                     )
                     .fill(0);
-                    (*r).magic = OVF_ROOT_MAGIC;
-                    (*r).nchunks = 1;
-                    (*r).nentries = (*c).n;
-                    (*r).chunks[0] = ovf0;
+                    let r = &mut *r_ptr;
+                    r.magic = OVF_ROOT_MAGIC;
+                    r.nchunks = 1;
+                    r.nentries = c.n;
+                    r.chunks[0] = ovf0;
                     *v.overflow = rdp;
                 }
-                let slot = (*c).entries.as_mut_ptr().add(idx as usize);
-                reset_tagged(slot, (*c).tags.as_mut_ptr().add(idx as usize), key);
+                let slot = &raw mut c.entries[idx as usize];
+                reset_tagged(slot, &raw mut c.tags[idx as usize], key);
                 slot
             } else {
                 root_add(area, &mut *p, key)
@@ -425,13 +436,15 @@ unsafe fn remove_from_root(
     let e_in_tbl = in_table_ptr(v, e);
     let last_cid = r.nchunks - 1;
     unsafe {
-        let head = root_chunk(area, r, last_cid);
-        let hn = (*head).n;
+        let head_ptr = root_chunk(area, r, last_cid);
+        let hn = (&*head_ptr).n;
         if hn == 0 || hn > SIFT_ROWLOCK_CHUNK_ENTRIES as u32 {
             return;
         }
-        let last_idx = hn - 1;
-        let last = (*head).entries.as_mut_ptr().add(last_idx as usize);
+        let last_idx = (hn - 1) as usize;
+        let last = (&raw mut (*head_ptr).entries)
+            .cast::<RowLockEntry>()
+            .add(last_idx);
         let mut e_cid = 0u32;
         let mut e_idx = 0u32;
         let mut have_e_loc = false;
@@ -439,13 +452,15 @@ unsafe fn remove_from_root(
         let mut have_last_pos = false;
         if r.nhash_pages > 0 {
             if !e_in_tbl {
+                let e_key = (&*e).key;
                 have_e_loc =
-                    ovf_hash_delete_key(area, r, &(*e).key, Some(&mut e_cid), Some(&mut e_idx));
+                    ovf_hash_delete_key(area, r, &e_key, Some(&mut e_cid), Some(&mut e_idx));
                 if e != last {
+                    let last_key = (&*last).key;
                     have_last_pos = !ovf_hash_find(
                         area,
                         r,
-                        &(*last).key,
+                        &last_key,
                         Some(&mut last_pos),
                         None,
                         None,
@@ -454,33 +469,36 @@ unsafe fn remove_from_root(
                     .is_null();
                 }
             } else if e != last {
-                let _ = ovf_hash_delete_key(area, r, &(*last).key, None, None);
+                let last_key = (&*last).key;
+                let _ = ovf_hash_delete_key(area, r, &last_key, None, None);
             }
         }
-        (*head).n -= 1;
+        let last_tag = (&*head_ptr).tags[last_idx];
+        let new_hn = hn - 1;
+        (&raw mut (*head_ptr).n).write(new_hn);
         r.nentries -= 1;
         if e != last {
             *e = *last;
-            *tag = (*head).tags[last_idx as usize];
+            *tag = last_tag;
             if r.nhash_pages > 0 && !e_in_tbl {
                 if !have_e_loc && let Some((cid, idx, _)) = find_entry_in_chunks(area, r, e) {
                     e_cid = cid;
                     e_idx = idx;
                 }
                 if have_last_pos {
-                    let hp = dsa_addr::<COvfHashPage>(
+                    let hp = &mut *dsa_addr::<COvfHashPage>(
                         area,
                         r.hash_pages[(last_pos >> OVF_HPAGE_SHIFT) as usize],
                     );
-                    (*hp).slots[(last_pos & OVF_HPAGE_MASK) as usize] =
-                        slot_pack(e_cid, *tag, e_idx);
+                    hp.slots[(last_pos & OVF_HPAGE_MASK) as usize] = slot_pack(e_cid, *tag, e_idx);
                 } else {
-                    ovf_hash_insert(area, r, &(*e).key, e_cid, e_idx, *tag);
+                    let moved_key = (&*e).key;
+                    ovf_hash_insert(area, r, &moved_key, e_cid, e_idx, *tag);
                 }
             }
         }
         sift_r3_ovf_total_n_add(t, si, -1);
-        if (*head).n == 0 {
+        if new_hn == 0 {
             let hdp = root_chunk_dp(area, r, last_cid);
             r.nchunks -= 1;
             push_emptied(area, hdp);
@@ -532,24 +550,27 @@ unsafe fn remove_tagged_inner(
         } else {
             ptr::null_mut()
         };
-        let last = if !c.is_null() {
-            (*c).n -= 1;
-            (*c).entries.as_mut_ptr().add((*c).n as usize)
+        let (last, last_tag, chunk_empty, chunk_next) = if !c.is_null() {
+            let new_n = (&*c).n - 1;
+            (&raw mut (*c).n).write(new_n);
+            let idx = new_n as usize;
+            let last_ptr = (&raw mut (*c).entries).cast::<RowLockEntry>().add(idx);
+            let tg = (&*c).tags[idx];
+            (last_ptr, tg, new_n == 0, (&*c).next)
         } else {
             *v.table_n -= 1;
-            v.entries.add(usize::from(*v.table_n))
+            let idx = usize::from(*v.table_n);
+            let entries = sift_pg_base::guard::opt_slice_mut(v.entries, SIFT_ROWLOCK_BUCKETS);
+            let tags = sift_pg_base::guard::opt_slice(v.tags, SIFT_ROWLOCK_BUCKETS);
+            (&raw mut entries[idx], tags[idx], false, 0)
         };
         if e != last {
             *e = *last;
-            *tag = if !c.is_null() {
-                (*c).tags[(*c).n as usize]
-            } else {
-                *v.tags.add(usize::from(*v.table_n))
-            };
+            *tag = last_tag;
         }
         sift_r3_ovf_total_n_add(t, si, -1);
-        if !c.is_null() && (*c).n == 0 {
-            *v.overflow = (*c).next;
+        if chunk_empty {
+            *v.overflow = chunk_next;
             push_emptied(area, head);
         }
     }
@@ -661,7 +682,7 @@ pub unsafe fn sift_rowlock_sweep(
                     break;
                 }
                 let nchunks = if !r_ptr.is_null() {
-                    (*r_ptr).nchunks
+                    (&*r_ptr).nchunks
                 } else {
                     1
                 };
@@ -676,20 +697,17 @@ pub unsafe fn sift_rowlock_sweep(
                 let mut j = 0u32;
                 loop {
                     if *v.overflow == 0
-                        || (!r_ptr.is_null() && cid >= (*r_ptr).nchunks)
-                        || j >= (*c).n
+                        || (!r_ptr.is_null() && cid >= (&*r_ptr).nchunks)
+                        || j >= (&*c).n
                     {
                         break;
                     }
-                    let e = (*c).entries.as_mut_ptr().add(j as usize);
+                    let idx = j as usize;
+                    let e = (&raw mut (*c).entries).cast::<RowLockEntry>().add(idx);
                     if drop_fn(e, arg) {
                         dropped = true;
-                        sift_rowlock_remove_tagged_deferred(
-                            t,
-                            si,
-                            e,
-                            (*c).tags.as_mut_ptr().add(j as usize),
-                        );
+                        let tg = (&raw mut (*c).tags).cast::<u8>().add(idx);
+                        sift_rowlock_remove_tagged_deferred(t, si, e, tg);
                     } else {
                         note_kept(&*e, &mut oldest);
                         j += 1;
@@ -728,7 +746,8 @@ pub unsafe fn sift_rowlock_count(
             n.in_chunks = u64::from(r.nentries);
             n.chunks = u64::from(r.nchunks);
         } else {
-            n.in_chunks = u64::from((*p.cast::<CSiftRowLockChunk>()).n);
+            let chunk = &*p.cast::<CSiftRowLockChunk>();
+            n.in_chunks = u64::from(chunk.n);
             n.chunks = 1;
         }
         n
@@ -744,8 +763,8 @@ pub unsafe extern "C" fn sift_tbl_test_rowlock_stats_run(
         let mut in_table = 0i64;
         let mut in_chunks = 0i64;
         let mut chunks_out = 0i64;
-        if !layout.is_null() {
-            let rows = &raw mut (*layout).rows;
+        if let Some(layout_ref) = sift_pg_base::view::opt_mut(layout) {
+            let rows = &raw mut layout_ref.rows;
             for si in 0..256 {
                 sift_rowlock_stripe_acquire(rows, si, 1);
                 let c = sift_rowlock_count(rows, si);
@@ -767,18 +786,20 @@ struct FlagCount {
 unsafe extern "C" fn count_flag_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bool {
     unsafe {
         let c = &mut *(arg.cast::<FlagCount>());
-        if ((*e).flags & c.flag) != 0 {
+        let entry = &*e;
+        if (entry.flags & c.flag) != 0 {
             c.n += 1;
         }
     }
     false
 }
 pub extern "C" fn sift_tbl_test_rowlock_flag_count(flag: u16) -> i64 {
-    let layout = crate::lock::esc::sift_lock_shm_attach();
-    if layout.is_null() {
+    let Some(layout) =
+        (unsafe { sift_pg_base::view::opt_mut(crate::lock::esc::sift_lock_shm_attach()) })
+    else {
         return 0;
-    }
-    let rows = unsafe { &raw mut (*layout).rows };
+    };
+    let rows = &raw mut layout.rows;
     let mut fc = FlagCount { flag, n: 0 };
     for si in 0..256 {
         unsafe {

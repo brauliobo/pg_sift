@@ -37,7 +37,7 @@ unsafe fn adopt_dict(
         d.n = n;
         d.cap = n.max(DICT_MINCAP);
         d.off = off;
-        d.nbytes = (*off.add(n as usize)) as usize;
+        d.nbytes = sift_pg_base::guard::opt_slice(off, (n as usize) + 1)[n as usize] as usize;
         d.bytescap = nbytes.max(256);
         d.bytes = bytes;
         if d.nbytes != nbytes || !sift_cdict_plain_valid(d_ptr) {
@@ -128,6 +128,8 @@ unsafe fn parse_blocks(
             return ptr::null_mut();
         }
         let mut raw = vec![0u8; DICT_BLOCK_RAW_MAX];
+        let off_slice = sift_pg_base::guard::opt_slice_mut(off, (n as usize) + 1);
+        let bytes_slice = sift_pg_base::guard::opt_slice_mut(bytes, nbytes as usize);
         let (mut pos, mut ok) = (0usize, true);
         for b in 0..nblk {
             if !ok {
@@ -195,8 +197,8 @@ unsafe fn parse_blocks(
                         ok = false;
                         (&[][..], 0usize)
                     } else {
-                        for i in 0..cnt {
-                            *off.add(lo + i) = (pos + i * (fixed as usize)) as u32;
+                        for (i, slot) in off_slice[lo..lo + cnt].iter_mut().enumerate() {
+                            *slot = (pos + i * (fixed as usize)) as u32;
                         }
                         (src_slice, rawlen)
                     }
@@ -205,8 +207,8 @@ unsafe fn parse_blocks(
                     (&[][..], 0usize)
                 } else {
                     let mut sum = 0usize;
-                    for (i, &l) in src_slice[..cnt].iter().enumerate() {
-                        *off.add(lo + i) = (pos + sum) as u32;
+                    for (slot, &l) in off_slice[lo..lo + cnt].iter_mut().zip(&src_slice[..cnt]) {
+                        *slot = (pos + sum) as u32;
                         sum += usize::from(l);
                     }
                     if sum != rawlen - cnt {
@@ -216,7 +218,7 @@ unsafe fn parse_blocks(
                 };
                 if ok && pos + sum <= nbytes as usize {
                     if sum > 0 {
-                        sift_pg_base::guard::copy_opt(payload.as_ptr(), bytes.add(pos), sum);
+                        bytes_slice[pos..pos + sum].copy_from_slice(payload);
                     }
                     pos += sum;
                 } else {
@@ -225,7 +227,7 @@ unsafe fn parse_blocks(
             }
         }
         let d_ptr = if ok && pos == nbytes as usize {
-            *off.add(n as usize) = pos as u32;
+            off_slice[n as usize] = pos as u32;
             adopt_dict(mcxt, n, off, bytes, nbytes as usize)
         } else {
             ptr::null_mut()
