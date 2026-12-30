@@ -417,57 +417,15 @@ pub(crate) unsafe fn bm25a_am_iter_end(it: *mut crate::eval_abi::CSiftMatchIter)
         unsafe { crate::iter::sift_iter_end(it) };
     }
 }
-pub(crate) unsafe fn bm25a_ts_regconfig_oid_try(
-    qualified: *const c_char,
-    oid_out: &mut u32,
-    found_out: &mut bool,
-) -> Result<(), SiftError> {
-    let request = requests::RegConfig { name: qualified.cast_mut(), ..Default::default() };
+pub(crate) fn bm25a_ts_regconfig_oid_try(qualified: &core::ffi::CStr) -> Result<Option<u32>, SiftError> {
+    let request = requests::RegConfig { name: qualified.as_ptr().cast_mut(), ..Default::default() };
     let a = unsafe { request.invoke() }?;
-    *oid_out = a.oid as u32;
-    *found_out = a.valid;
-    Ok(())
+    Ok(a.valid.then_some(a.oid as u32))
 }
 pub(crate) fn bm25a_ts_config_lenmap_try(cfg: u32) -> Result<c_int, SiftError> {
     let request = requests::ConfigMap { config: u64::from(cfg), ..Default::default() };
     let a = unsafe { request.invoke() }?;
     Ok(a.token as c_int)
-}
-pub(crate) fn bm25a_ts_dict_count_try(cfg: u32, tok_type: c_int) -> Result<c_int, SiftError> {
-    let request = requests::ConfigMap {
-        token: i64::from(tok_type),
-        config: u64::from(cfg),
-        lookup_token: true,
-        ..Default::default()
-    };
-    let a = unsafe { request.invoke() }?;
-    Ok(a.count as c_int)
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn bm25a_ts_dict_lexize_try(
-    cfg: u32,
-    tok_type: c_int,
-    dict_idx: c_int,
-    w: *const u8,
-    len: c_int,
-    out_buf: *mut u8,
-    out_cap: c_int,
-    res_out: *mut Bm25aLexRes,
-) -> Result<(), SiftError> {
-    unsafe {
-        requests::Lexize {
-            token: i64::from(tok_type),
-            dictionary: i64::from(dict_idx),
-            length: i64::from(len),
-            count: i64::from(out_cap),
-            config: u64::from(cfg),
-            word: crate::host::ffi_input(w),
-            lexemes: out_buf.cast(),
-            result: res_out.cast(),
-        }
-        .invoke()
-    }?;
-    Ok(())
 }
 pub(crate) use crate::bm25::sift_cache_room as bm25a_ts_cache_room;
 pub(crate) use crate::bm25::sift_cache_tick as bm25a_ts_cache_tick;

@@ -1,10 +1,11 @@
 use crate::analyze::sift_analyze_stemmer;
 use crate::consts::{ERR_INVALID_PARAM, SIFT_STEM_TS};
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice;
 use crate::index_access::host::system::{
     Bm25aLexRes, bm25a_palloc_try, bm25a_ts_cache_room, bm25a_ts_cache_tick, bm25a_ts_config_lenmap_try,
-    bm25a_ts_dict_count_try, bm25a_ts_dict_lexize_try, bm25a_ts_regconfig_oid_try, bm25a_ts_register_hooks,
+    bm25a_ts_regconfig_oid_try, bm25a_ts_register_hooks,
 };
+use crate::index_access::requests::{ConfigMap, Lexize, Request};
 use crate::index_access::{pg_call, pg_ereport};
 use crate::lru_cache::lock_unpoison;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -14,12 +15,14 @@ use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_host::SiftError;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
-const TS_ASCIIWORD: c_int = 1;
-const TS_WORD: c_int = 2;
-const TS_NUMWORD: c_int = 3;
-const LEX_OK: c_int = 1;
+#[derive(Copy, Clone)]
+enum TokenKind {
+    AsciiWord = 1,
+    Word = 2,
+    NumWord = 3,
+}
 const LEX_STOP: c_int = -1;
-const LEX_UNKNOWN: c_int = 0;
+
 const MEMO_MAX_BYTES: usize = 8 * 1024 * 1024;
 struct TsMemoSlot {
     cfg: u32,
@@ -103,9 +106,7 @@ fn ts_config_oid(name: &str) -> Result<u32, SiftError> {
         if !name.contains('.') && !name.starts_with('"') { format!("pg_catalog.{name}") } else { name.to_owned() };
     let q_c = std::ffi::CString::new(qualified)
         .map_err(|_| SiftError::invalid(format!("unknown sift stemmer \"{name}\"")))?;
-    let (mut oid, mut found) = (0u32, false);
-    unsafe { bm25a_ts_regconfig_oid_try(q_c.as_ptr(), &mut oid, &mut found) }?;
-    if !found {
+    let Some(oid) = bm25a_ts_regconfig_oid_try(&q_c)? else {
         return Err(pg_ereport(
             ERR_INVALID_PARAM,
             &format!("unknown sift stemmer \"{name}\""),
@@ -114,7 +115,7 @@ fn ts_config_oid(name: &str) -> Result<u32, SiftError> {
                 "Valid stemmers are \"en\", \"none\" and the names of text search configurations (with their schema unless they are in pg_catalog).",
             ),
         ));
-    }
+    };
     let mut c = lock_unpoison(&TS_CACHE);
     c.cached_oid = oid;
     c.cached_gen = cur_gen;
@@ -122,7 +123,7 @@ fn ts_config_oid(name: &str) -> Result<u32, SiftError> {
     c.cached_name.push_str(name);
     Ok(oid)
 }
-fn classify_word(word: &[u8]) -> Option<c_int> {
+fn classify_word(word: &[u8]) -> Option<TokenKind> {
     let (mut digit, mut alpha, mut ascii) = (false, false, true);
     for &b in word {
         if b.is_ascii_digit() {
@@ -136,123 +137,77 @@ fn classify_word(word: &[u8]) -> Option<c_int> {
         return None;
     }
     Some(if digit {
-        TS_NUMWORD
+        TokenKind::NumWord
     } else if ascii {
-        TS_ASCIIWORD
+        TokenKind::AsciiWord
     } else {
-        TS_WORD
+        TokenKind::Word
     })
 }
-fn lexize_pg(cfg: u32, tok_type: c_int, input: &[u8]) -> Result<(c_int, Vec<u8>), SiftError> {
-    let ndicts = bm25a_ts_dict_count_try(cfg, tok_type)?;
-    if ndicts <= 0 {
-        return Ok((LEX_UNKNOWN, Vec::new()));
-    }
-    let mut cur: Vec<u8> = input.to_vec();
+fn lexize_pg(cfg: u32, kind: TokenKind, input: &[u8]) -> Result<Option<Vec<u8>>, SiftError> {
+    let token = kind as i64;
+    let config = u64::from(cfg);
+    let lookup = ConfigMap { token, config, lookup_token: true, ..Default::default() };
+    let ndicts = unsafe { lookup.invoke() }?.count;
+    let mut cur = input.to_vec();
     let mut buf = [0u8; SIFT_MAX_TERM_BYTES * 2 + 64];
-    for d in 0..ndicts {
+    for dictionary in 0..ndicts {
         let mut res = Bm25aLexRes::default();
-        unsafe {
-            bm25a_ts_dict_lexize_try(
-                cfg,
-                tok_type,
-                d,
-                cur.as_ptr(),
-                cur.len() as i32,
-                buf.as_mut_ptr(),
-                buf.len() as i32,
-                &mut res,
-            )
-        }?;
+        let request = Lexize {
+            token,
+            dictionary,
+            length: cur.len() as i64,
+            count: buf.len() as i64,
+            config,
+            word: cur.as_mut_ptr().cast(),
+            lexemes: buf.as_mut_ptr().cast(),
+            result: core::ptr::from_mut(&mut res).cast(),
+        };
+        unsafe { request.invoke() }?;
+        let bytes = &buf[..(res.len.max(0) as usize).min(buf.len())];
         match res.status {
             0 => continue,
-            1 => return Ok((LEX_STOP, Vec::new())),
+            1 => return Ok(None),
             2 => {
                 cur.clear();
-                cur.extend_from_slice(&buf[..(res.len.max(0) as usize).min(buf.len())]);
-                continue;
+                cur.extend_from_slice(bytes);
             }
             3 => {
-                let n = (res.len.max(0) as usize).min(buf.len());
-                return Ok((LEX_OK, buf[..n].to_vec()));
+                return Ok(Some(if bytes.len() > SIFT_MAX_TERM_BYTES { input } else { bytes }.to_vec()));
             }
-            _ => return Ok((LEX_UNKNOWN, Vec::new())),
+            _ => break,
         }
     }
-    Ok((LEX_UNKNOWN, Vec::new()))
+    Ok(Some(Vec::new()))
 }
-fn stem_uncached(cfg: u32, word: &mut [u8]) -> Result<c_int, SiftError> {
-    let Some(tok_type) = classify_word(word) else {
-        return Ok(word.len() as i32);
-    };
-    let lenmap = bm25a_ts_config_lenmap_try(cfg)?;
-    if lenmap <= tok_type {
-        return Ok(LEX_UNKNOWN);
-    }
-    let (rc, out) = lexize_pg(cfg, tok_type, word)?;
-    if rc != LEX_OK {
-        return Ok(rc);
-    }
-    if out.len() > SIFT_MAX_TERM_BYTES || out.len() > word.len().max(SIFT_MAX_TERM_BYTES) {
-        Ok(word.len() as i32)
-    } else {
-        Ok(out.len() as i32)
-    }
-}
-fn ts_stem_impl(cfg: u32, w: *mut c_char, n: c_int) -> Result<c_int, SiftError> {
-    unsafe {
-        ensure_memo_init();
-        let len = n.max(0) as usize;
-        let in_bytes = (opt_slice(w.cast::<u8>(), len)).to_vec();
-        let cur_gen = MEMO_GEN.load(Ordering::Relaxed);
-        let tick = bm25a_ts_cache_tick();
+fn ts_stem_impl(cfg: u32, input: &[u8]) -> Result<Option<Vec<u8>>, SiftError> {
+    ensure_memo_init();
+    let cur_gen = MEMO_GEN.load(Ordering::Relaxed);
+    let tick = bm25a_ts_cache_tick();
+    {
+        let mut cache = lock_unpoison(&TS_CACHE);
+        if let Some(idx) = cache.touch_or_create(cfg, cur_gen, tick)
+            && let Some(hit) = cache.slots[idx].map.get(input)
         {
-            let mut cache = lock_unpoison(&TS_CACHE);
-            if let Some(idx) = cache.touch_or_create(cfg, cur_gen, tick) {
-                if let Some(hit) = cache.slots[idx].map.get(in_bytes.as_slice()) {
-                    return match hit {
-                        None => Ok(LEX_STOP),
-                        Some(stemmed) => {
-                            let dst = opt_slice_mut(w.cast::<u8>(), stemmed.len());
-                            dst.copy_from_slice(stemmed);
-                            Ok(stemmed.len() as i32)
-                        }
-                    };
-                }
-            }
+            return Ok(hit.as_deref().map(<[u8]>::to_vec));
         }
-        let Some(tok_type) = classify_word(&in_bytes) else {
-            return Ok(n);
-        };
-        let lenmap = bm25a_ts_config_lenmap_try(cfg)?;
-        let (rc, out) =
-            if lenmap <= tok_type { (LEX_UNKNOWN, Vec::new()) } else { lexize_pg(cfg, tok_type, &in_bytes)? };
-        let (ret_len, store_val): (c_int, Option<Option<Box<[u8]>>>) = if rc != LEX_OK {
-            (rc, if rc < 0 { Some(None) } else { Some(Some(Vec::new().into_boxed_slice())) })
-        } else if out.len() > SIFT_MAX_TERM_BYTES {
-            (n, Some(Some(in_bytes.as_slice().into())))
-        } else {
-            let dst = opt_slice_mut(w.cast::<u8>(), out.len());
-            dst.copy_from_slice(&out);
-            (out.len() as i32, Some(Some(out.into_boxed_slice())))
-        };
-        if let Some(entry_val) = store_val {
-            let mut cache = lock_unpoison(&TS_CACHE);
-            let tick2 = bm25a_ts_cache_tick();
-            if let Some(idx) = cache.touch_or_create(cfg, cur_gen, tick2) {
-                let slot = &mut cache.slots[idx];
-                let entry_bytes = 64 + in_bytes.len() + entry_val.as_ref().map_or(0, |b| b.len());
-                if slot.bytes + entry_bytes > MEMO_MAX_BYTES {
-                    slot.map.clear();
-                    slot.bytes = 0;
-                }
-                slot.bytes += entry_bytes;
-                slot.map.insert(in_bytes.into_boxed_slice(), entry_val);
-            }
-        }
-        let _ = stem_uncached;
-        Ok(ret_len)
     }
+    let Some(kind) = classify_word(input) else {
+        return Ok(Some(input.to_vec()));
+    };
+    let result = lexize_pg(cfg, kind, input)?;
+    let mut cache = lock_unpoison(&TS_CACHE);
+    if let Some(idx) = cache.touch_or_create(cfg, cur_gen, bm25a_ts_cache_tick()) {
+        let slot = &mut cache.slots[idx];
+        let entry_bytes = 64 + input.len() + result.as_ref().map_or(0, Vec::len);
+        if slot.bytes + entry_bytes > MEMO_MAX_BYTES {
+            slot.map.clear();
+            slot.bytes = 0;
+        }
+        slot.bytes += entry_bytes;
+        slot.map.insert(input.into(), result.as_deref().map(Into::into));
+    }
+    Ok(result)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ts_open(config: *const c_char, mcxt: *mut sift_abi::HostMemCtx) -> *mut SiftTsStem {
@@ -276,7 +231,7 @@ pub unsafe extern "C" fn sift_analyze_validate_stemmer(name: *const c_char) {
             let s = sift_pg_base::guard::cstr_or_empty(name);
             let oid = ts_config_oid(s)?;
             let lenmap = bm25a_ts_config_lenmap_try(oid)?;
-            if lenmap <= TS_NUMWORD {
+            if lenmap <= TokenKind::NumWord as c_int {
                 return Err(pg_ereport(
                     ERR_INVALID_PARAM,
                     &format!("text search configuration \"{s}\" maps no word tokens"),
@@ -304,7 +259,12 @@ pub unsafe extern "C" fn sift_ts_begin(ts: *mut SiftTsStem) {
 pub unsafe extern "C" fn sift_ts_stem(ts: *mut SiftTsStem, w: *mut c_char, n: c_int) -> c_int {
     pg_call(core::ptr::null_mut(), || {
         let cfg = unsafe { ts.cast::<u32>().read_unaligned() };
-        ts_stem_impl(cfg, w, n)
+        let input = unsafe { opt_slice(w.cast::<u8>(), n.max(0) as usize) };
+        let Some(stem) = ts_stem_impl(cfg, input)? else {
+            return Ok(LEX_STOP);
+        };
+        unsafe { sift_pg_base::guard::write_slice(w.cast::<u8>(), &stem) };
+        Ok(stem.len() as c_int)
     })
 }
 pub unsafe extern "C" fn sift_rs_bm25a_test_syn_lookup(
@@ -327,8 +287,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_test_syn_lookup(
             {
                 let val = &entry[eq + 1..];
                 if !out_ptr.is_null() {
-                    let val_off = val.as_ptr().offset_from(mbytes.as_ptr()) as usize;
-                    *out_ptr = map.add(val_off);
+                    *out_ptr = val.as_ptr().cast();
                 }
                 sift_pg_base::guard::write_opt(out_len, val.len() as i32);
                 return true;
