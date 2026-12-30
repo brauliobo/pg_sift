@@ -71,21 +71,27 @@ impl Function {
                 for part in slice {
                     raw.extend(tokens(&format!("{part}:")));
                     raw.extend(if *part == name {
-                        projection("*mut", &of, "FromPgSlice", "Item")
+                        projection("*mut", &of, "FromPgSlice<'static>", "Item")
                     } else {
                         tokens("i32,")
                     });
                 }
                 let count = slice.iter().find(|part| **part != name).map_or("", String::as_str);
-                args.extend(tokens(&format!("::sift_pg_base::pg::entry::FromPgSlice::from_pg({name}, {count})?,")));
+                args.extend(from_pg("FromPgSlice", &format!("{name}, {count}")));
             } else {
                 raw.extend(tokens(&format!("{name}:")));
-                raw.extend(projection("", &of, "FromPg", "Raw"));
-                args.extend(tokens(&format!("::sift_pg_base::pg::entry::FromPg::from_pg({name})?,")));
+                raw.extend(projection("", &of, "FromPg<'static>", "Raw"));
+                args.extend(from_pg("FromPg", &name));
             }
         }
         Ok((raw, args))
     }
+}
+
+/// The argument for the function as written, which borrows the running call.
+fn from_pg(name: &str, raw: &str) -> TokenStream {
+    let entry = "::sift_pg_base::pg::entry";
+    tokens(&format!("{entry}::{name}::from_pg({raw}, &{entry}::CallScope::default())?,"))
 }
 
 /// `<of as entry::Trait>::Type,` after `prefix`.

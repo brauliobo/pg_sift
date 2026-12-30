@@ -525,7 +525,7 @@ unsafe fn release_err_buf(eb: *mut SiftErrBuf, st: SiftStatus) -> Result<(), Sif
 #[cold]
 #[inline(never)]
 unsafe fn pg_call_raise_cold(frame: *mut u8, st: SiftStatus, lease: ErrBufLease) -> ! {
-    kept::take();
+    kept::discard();
     // SAFETY: `lease.0` is valid and exclusively leased; copy out, clear, and release
     // the pool slot before `sift_pg_raise_status` longjmps out of Rust.
     let raised = unsafe {

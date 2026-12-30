@@ -32,6 +32,8 @@ SELECT sift._test_guard(21);
 SELECT * FROM fields(18) WHERE field IN ('detail', 'hint', 'context', 'table');
 SELECT sift._test_guard(18);
 SELECT sift._test_guard(19);
+-- An error that was handled does not replace a later one.
+SELECT sift._test_guard(28);
 SELECT sift._test_guard(12) IS NULL AS is_null;
 SELECT sift._test_guard(99);
 
@@ -76,6 +78,10 @@ SELECT sift._test_guard(0) - :before AS dropped;
 SELECT sift._test_guard(0) AS before \gset
 SELECT sift._test_guard(9);
 SELECT sift._test_guard(0) - :before AS dropped_with_context;
+
+-- A destructor that raises in a reset stops the guards of its transaction, not of the next one.
+SELECT sift._test_guard(29) AS guard_failed;
+SELECT sift._test_guard(2) AS usable;
 
 -- Savepoints.
 CREATE TABLE guarded (id int);

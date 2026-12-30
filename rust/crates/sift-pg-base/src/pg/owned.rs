@@ -13,6 +13,11 @@ pub(super) fn in_reset_callback() -> bool {
     RESETTING.get()
 }
 
+/// Lets guards work again after a destructor that jumped out of a reset. Call when a transaction ends.
+pub fn forget_reset() {
+    RESETTING.set(false);
+}
+
 #[repr(C)]
 #[derive(Debug)]
 struct OwnedHeader {
@@ -26,17 +31,32 @@ struct OwnedHeader {
 /// after an error. The second case runs inside PostgreSQL cleanup, where [`guard`](super::guard())
 /// refuses to call PostgreSQL. `T: 'static` keeps out palloc owners and child contexts, which
 /// PostgreSQL has already freed by then.
-#[repr(C)]
+///
+/// PostgreSQL links the state by its address, so safe code cannot reach the struct behind the handle:
+///
+/// ```compile_fail,E0308
+/// use sift_pg_base::pg::McxtRef;
+/// fn swap(a: McxtRef<'_>, b: McxtRef<'_>) -> Result<(), sift_host::SiftError> {
+///     core::mem::swap(a.own(1u8)?, b.own(2u8)?);
+///     Ok(())
+/// }
+/// ```
 #[derive(Debug)]
-pub struct PgOwned<T> {
+pub struct PgOwned<'a, T> {
+    value: &'a mut Option<T>,
+    state: *mut OwnedState<T>,
+}
+
+#[repr(C)]
+struct OwnedState<T> {
     header: OwnedHeader,
     value: Option<T>,
 }
 
 impl<'a> McxtRef<'a> {
     /// Moves `value` into this context and drops it with the context.
-    pub fn own<T: 'static>(self, value: T) -> Result<&'a mut PgOwned<T>, SiftError> {
-        let owned = self.boxed(PgOwned {
+    pub fn own<T: 'static>(self, value: T) -> Result<PgOwned<'a, T>, SiftError> {
+        let owned = self.boxed(OwnedState {
             header: OwnedHeader {
                 callback: PgMemoryContextCallback {
                     func: Some(drop_value::<T>),
@@ -52,12 +72,12 @@ impl<'a> McxtRef<'a> {
         unsafe {
             (*owned).header.callback.arg = owned.cast();
             MemoryContextRegisterResetCallback(self.as_ptr(), owned.cast());
-            Ok(&mut *owned)
+            Ok(PgOwned { value: &mut (*owned).value, state: owned })
         }
     }
 }
 
-impl<T: 'static> PgOwned<T> {
+impl<T: 'static> PgOwned<'_, T> {
     /// The value, or `None` after [`take`](Self::take).
     #[inline]
     pub fn get(&mut self) -> Option<&mut T> {
@@ -66,30 +86,31 @@ impl<T: 'static> PgOwned<T> {
 
     /// Moves the value out. The context then has nothing left to drop.
     #[inline]
-    pub fn take(&mut self) -> Option<T> {
+    pub fn take(self) -> Option<T> {
         self.value.take()
     }
 
     /// The pointer to store in a PostgreSQL struct.
     #[inline]
-    pub fn as_opaque(&mut self) -> *mut c_void {
-        self.header.callback.arg
+    pub const fn as_opaque(&self) -> *mut c_void {
+        self.state.cast()
     }
 
     /// Borrows the value behind a pointer from [`as_opaque`](Self::as_opaque). Fails when the pointer
     /// is null or the value has another type.
     ///
     /// # Safety
-    /// A non-null `opaque` must come from `as_opaque`, its context must stay alive for `'s`, and no
-    /// other borrow of the value may be live.
+    /// A non-null `opaque` must come from `as_opaque`, its context must stay alive for the lifetime of
+    /// the handle, and no other borrow of the value may be live.
     #[inline]
-    pub unsafe fn from_opaque<'s>(opaque: *mut c_void) -> Result<&'s mut Self, SiftError> {
+    pub unsafe fn from_opaque(opaque: *mut c_void) -> Result<Self, SiftError> {
         // SAFETY: every owned value starts with a header, and the type is checked before the cast.
         unsafe {
             if opaque.is_null() || (*opaque.cast::<OwnedHeader>()).type_id != TypeId::of::<T>() {
                 return Err(SiftError::invariant("PostgreSQL holds a different scan state"));
             }
-            Ok(&mut *opaque.cast::<Self>())
+            let state = opaque.cast::<OwnedState<T>>();
+            Ok(Self { value: &mut (*state).value, state })
         }
     }
 }
@@ -97,6 +118,6 @@ impl<T: 'static> PgOwned<T> {
 unsafe extern "C" fn drop_value<T>(arg: *mut c_void) {
     let outer = RESETTING.replace(true);
     // SAFETY: PostgreSQL calls this once, before it frees the chunk, and all borrows have ended.
-    crate::ffi_catch_or!((), drop(unsafe { (*arg.cast::<PgOwned<T>>()).value.take() }));
+    crate::ffi_catch_or!((), drop(unsafe { (*arg.cast::<OwnedState<T>>()).value.take() }));
     RESETTING.set(outer);
 }

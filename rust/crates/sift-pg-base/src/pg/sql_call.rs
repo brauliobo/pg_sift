@@ -77,7 +77,15 @@ impl<T: IntoDatum> IntoDatum for Option<T> {
     }
 }
 
-/// The arguments of the running SQL function.
+/// The arguments of the running SQL function, which cannot be kept after it returns:
+///
+/// ```compile_fail,E0308
+/// use sift_pg_base::pg::{PgError, SqlCall, pg_entry};
+/// #[pg_entry(sql)]
+/// pub fn keep(call: SqlCall<'static>) -> Result<Option<i64>, PgError> {
+///     Ok(call.arg(0))
+/// }
+/// ```
 #[derive(Debug)]
 pub struct SqlCall<'a>(&'a CCallInfo, &'a [CNullableDatum]);
 
@@ -96,7 +104,7 @@ impl SqlCall<'_> {
 /// # Safety
 /// As [`entry::run`]; the function manager passed `call`.
 #[inline]
-pub unsafe fn run<'a, T: IntoDatum, E>(call: *mut CCallInfo, body: fn(SqlCall<'a>) -> Result<T, E>) -> u64
+pub unsafe fn run<T: IntoDatum, E>(call: *mut CCallInfo, body: for<'a> fn(SqlCall<'a>) -> Result<T, E>) -> u64
 where
     PgError: From<E>,
 {

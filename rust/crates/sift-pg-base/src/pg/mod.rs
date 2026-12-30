@@ -68,7 +68,7 @@ pub use mcxt::{McxtRef, PgMcxtGuard, PgMemCtx, mcxt_current, mcxt_switch};
 pub use mem::{alloc_typed, alloc_typed_in, grow_typed};
 pub use mem::{checked_array_bytes, checked_grow_cap, zero_grown_tail};
 #[cfg(feature = "host-pg")]
-pub use owned::PgOwned;
+pub use owned::{PgOwned, forget_reset};
 #[cfg(feature = "host-pg")]
 pub use scratch::{PgBox, PgSlice};
 #[cfg(feature = "host-pg")]

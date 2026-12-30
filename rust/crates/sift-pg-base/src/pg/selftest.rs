@@ -2,6 +2,7 @@
 
 use core::{
     hint::black_box,
+    panic::AssertUnwindSafe,
     ptr,
     sync::atomic::{AtomicI64, Ordering},
 };
@@ -11,7 +12,7 @@ use std::time::Instant;
 
 use super::{
     McxtRef, Pg, PgError, PgMemCtx, PgOwned, PgVec, SqlCall, SqlState,
-    entry::{FromPg, IntoPg},
+    entry::{CallScope, FromPg, IntoPg},
     externs,
     frame::pg_result_out,
     guard, guard_with, pg_entry,
@@ -21,7 +22,9 @@ use crate::kept;
 unsafe extern "C-unwind" {
     fn OidFunctionCall4Coll(function: u32, collation: u32, a: u64, b: u64, c: u64, d: u64) -> u64;
     static TopMemoryContext: *mut HostMemCtx;
-    static CurrentResourceOwner: *mut u8;
+    static TopTransactionResourceOwner: *mut u8;
+    static mut CurrentResourceOwner: *mut u8;
+    static mut CurrentMemoryContext: *mut HostMemCtx;
     static mut InterruptHoldoffCount: u32;
     static mut QueryCancelHoldoffCount: u32;
 }
@@ -147,18 +150,27 @@ fn owned_state() -> Result<bool, PgError> {
     Ok(types_checked && alive && with_context && taken && once && dropped() == 102)
 }
 
-fn backend_state_survives(calls: Calls) -> bool {
-    // SAFETY: the backend thread owns these globals, and the counts return to their old values.
+/// `fail` raises or panics after the body changed everything that a guard restores.
+fn restores_backend_state(fail: impl Fn() -> i64) -> bool {
+    // SAFETY: the backend thread owns these globals, and they return to their old values.
     unsafe {
-        let owner = CurrentResourceOwner;
+        let state = || (CurrentMemoryContext, CurrentResourceOwner, InterruptHoldoffCount, QueryCancelHoldoffCount);
         InterruptHoldoffCount += 2;
         QueryCancelHoldoffCount += 3;
-        let before = (InterruptHoldoffCount, QueryCancelHoldoffCount);
-        let failed = calls.raise().is_err();
-        let after = (InterruptHoldoffCount, QueryCancelHoldoffCount);
+        let before = state();
+        let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            guard(|| {
+                CurrentMemoryContext = TopMemoryContext;
+                CurrentResourceOwner = TopTransactionResourceOwner;
+                InterruptHoldoffCount += 5;
+                QueryCancelHoldoffCount += 5;
+                fail()
+            })
+        }));
+        let same = before == state();
         InterruptHoldoffCount -= 2;
         QueryCancelHoldoffCount -= 3;
-        failed && before == after && owner == CurrentResourceOwner
+        same && !matches!(result, Ok(Ok(_)))
     }
 }
 
@@ -178,6 +190,28 @@ fn mixed_failures(calls: Calls) -> Result<i64, PgError> {
         worked += i64::from(error && panic && error_after_panic && inner_panic && outer.is_err());
     }
     guard(|| worked)
+}
+
+/// An error made in Rust after another one was handled as a [`SiftError`].
+fn raise_after_a_handled_error(calls: Calls) -> Result<i64, PgError> {
+    drop(calls.raise().map_err(SiftError::from));
+    Err(PgError::new(SqlState::new(b"22012"), "made in Rust").context("a line below"))
+}
+
+struct RaisesDirectly;
+
+impl Drop for RaisesDirectly {
+    fn drop(&mut self) {
+        divide_by_zero();
+    }
+}
+
+/// A destructor that breaks the rules: guards fail until the transaction ends.
+fn guard_fails_after_a_raising_destructor() -> Result<bool, PgError> {
+    let owner = child(current())?;
+    owner.mcxt().own(RaisesDirectly)?;
+    drop(owner);
+    Ok(failed(guard(|| ())))
 }
 
 /// An error that is kept while another one is caught and dropped.
@@ -209,12 +243,12 @@ fn token(calls: Calls) -> Result<bool, PgError> {
 
 struct Handle<'a>(McxtRef<'a>);
 
-impl FromPg for Handle<'_> {
+impl<'a> FromPg<'a> for Handle<'a> {
     type Raw = *mut HostMemCtx;
 
-    unsafe fn from_pg(raw: *mut HostMemCtx) -> Result<Self, PgError> {
+    unsafe fn from_pg(raw: *mut HostMemCtx, call: &'a CallScope) -> Result<Self, PgError> {
         // SAFETY: the caller upholds the same contract.
-        unsafe { McxtRef::from_pg(raw) }.map(Self)
+        unsafe { McxtRef::from_pg(raw, call) }.map(Self)
     }
 }
 
@@ -306,7 +340,10 @@ pub fn sift_test_guard(call: SqlCall<'_>) -> Result<Option<i64>, PgError> {
         11 => return Err(PgError::new(SqlState::new(b"22012"), "made in Rust")),
         12 => return Ok(None),
         13 => return Err(SiftError::limit("too many", "Use fewer.").into()),
-        14 => i64::from(backend_state_survives(calls)),
+        14 => {
+            let after_error = restores_backend_state(|| calls.invoke(calls.raiser));
+            i64::from(after_error && restores_backend_state(|| panics(7)))
+        }
         15 => panics(8),
         16 => i64::from(token(calls)?),
         17 => i64::from(entry_arguments()?),
@@ -320,6 +357,8 @@ pub fn sift_test_guard(call: SqlCall<'_>) -> Result<Option<i64>, PgError> {
             kept::keep("in a callback".into());
             calls.raise()?
         }
+        28 => raise_after_a_handled_error(calls)?,
+        29 => i64::from(guard_fails_after_a_raising_destructor()?),
         20 => Err(PgError::new(SqlState::new(b"22012"), "made in Rust").detail("a detail").hint("a hint"))?,
         21 => Err(PgError::from(SiftError::limit("too many", "Use fewer.")).context("while counting"))?,
         _ => return Err(SiftError::invalid("unknown case").into()),

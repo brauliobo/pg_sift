@@ -11,14 +11,48 @@ use super::{
 use crate::kept;
 
 /// An argument that PostgreSQL passes to an entry.
-pub trait FromPg: Sized {
+///
+/// It cannot be used after the entry returns, so a parameter that claims to live longer does not compile:
+///
+/// ```compile_fail,E0716
+/// use sift_pg_base::pg::{McxtRef, PgError, pg_entry};
+/// type Forever = McxtRef<'static>;
+/// #[pg_entry]
+/// fn keep(cx: Forever) -> Result<(), PgError> {
+///     let _ = cx;
+///     Ok(())
+/// }
+/// ```
+///
+/// ```compile_fail,E0716
+/// use sift_pg_base::pg::{PgError, pg_entry};
+/// #[pg_entry(slice(values, count))]
+/// fn keep(values: &'static [i64]) -> Result<i64, PgError> {
+///     Ok(values.iter().sum())
+/// }
+/// ```
+///
+/// ```
+/// use sift_pg_base::pg::{McxtRef, PgError, pg_entry};
+/// #[pg_entry(slice(values, count))]
+/// fn borrow(cx: McxtRef<'_>, values: &[i64]) -> Result<i64, PgError> {
+///     let _ = cx;
+///     Ok(values.iter().sum())
+/// }
+/// ```
+pub trait FromPg<'a>: Sized {
     type Raw: Copy;
 
     /// # Safety
     /// `raw` must be what PostgreSQL passed for this parameter, and the result must not be used after
     /// the entry returns.
-    unsafe fn from_pg(raw: Self::Raw) -> Result<Self, PgError>;
+    unsafe fn from_pg(raw: Self::Raw, call: &'a CallScope) -> Result<Self, PgError>;
 }
+
+/// The running call of an entry. Arguments borrow it, so that none can claim a longer life.
+#[derive(Debug, Default)]
+#[non_exhaustive]
+pub struct CallScope;
 
 /// A value that an entry returns to PostgreSQL.
 pub trait IntoPg {
@@ -29,11 +63,11 @@ pub trait IntoPg {
 
 macro_rules! plain {
     ($($t:ty),*) => {$(
-        impl FromPg for $t {
+        impl FromPg<'_> for $t {
             type Raw = $t;
 
             #[inline]
-            unsafe fn from_pg(raw: $t) -> Result<Self, PgError> {
+            unsafe fn from_pg(raw: $t, _: &CallScope) -> Result<Self, PgError> {
                 Ok(raw)
             }
         }
@@ -67,11 +101,11 @@ impl IntoPg for (bool, u64) {
     }
 }
 
-impl FromPg for McxtRef<'_> {
+impl<'a> FromPg<'a> for McxtRef<'a> {
     type Raw = *mut HostMemCtx;
 
     #[inline]
-    unsafe fn from_pg(raw: *mut HostMemCtx) -> Result<Self, PgError> {
+    unsafe fn from_pg(raw: *mut HostMemCtx, _: &'a CallScope) -> Result<Self, PgError> {
         // SAFETY: PostgreSQL passed a context that lives for the call.
         Ok(unsafe { McxtRef::from_raw(raw) })
     }
@@ -82,24 +116,24 @@ impl FromPg for McxtRef<'_> {
 ///
 /// `&[T]` and `&mut [T]` refuse a null pointer with a count above zero. `Option<&[T]>` is `None` for a
 /// null pointer, whatever the count is.
-pub trait FromPgSlice: Sized {
+pub trait FromPgSlice<'a>: Sized {
     type Item;
 
     /// # Safety
     /// As [`FromPg::from_pg`], for both parameters. The items must be initialized, and nothing else may
     /// use them during the entry if `Self` can change them.
-    unsafe fn from_pg(first: *mut Self::Item, count: i32) -> Result<Self, PgError>;
+    unsafe fn from_pg(first: *mut Self::Item, count: i32, call: &'a CallScope) -> Result<Self, PgError>;
 }
 
 fn no_array(count: i32) -> PgError {
     sift_host::SiftError::invariant(format!("PostgreSQL passed no array for {count} values")).into()
 }
 
-impl<T> FromPgSlice for &[T] {
+impl<'a, T> FromPgSlice<'a> for &'a [T] {
     type Item = T;
 
     #[inline]
-    unsafe fn from_pg(first: *mut T, count: i32) -> Result<Self, PgError> {
+    unsafe fn from_pg(first: *mut T, count: i32, _: &'a CallScope) -> Result<Self, PgError> {
         match usize::try_from(count) {
             Ok(0) => Ok(&[]),
             // SAFETY: PostgreSQL passed this many items, which live for the call.
@@ -109,11 +143,11 @@ impl<T> FromPgSlice for &[T] {
     }
 }
 
-impl<T> FromPgSlice for &mut [T] {
+impl<'a, T> FromPgSlice<'a> for &'a mut [T] {
     type Item = T;
 
     #[inline]
-    unsafe fn from_pg(first: *mut T, count: i32) -> Result<Self, PgError> {
+    unsafe fn from_pg(first: *mut T, count: i32, _: &'a CallScope) -> Result<Self, PgError> {
         match usize::try_from(count) {
             Ok(0) => Ok(&mut []),
             // SAFETY: as above, and the caller promises exclusive use.
@@ -123,16 +157,16 @@ impl<T> FromPgSlice for &mut [T] {
     }
 }
 
-impl<T> FromPgSlice for Option<&[T]> {
+impl<'a, T> FromPgSlice<'a> for Option<&'a [T]> {
     type Item = T;
 
     #[inline]
-    unsafe fn from_pg(first: *mut T, count: i32) -> Result<Self, PgError> {
+    unsafe fn from_pg(first: *mut T, count: i32, call: &'a CallScope) -> Result<Self, PgError> {
         if first.is_null() {
             return Ok(None);
         }
         // SAFETY: the caller upholds the same contract.
-        unsafe { FromPgSlice::from_pg(first, count) }.map(Some)
+        unsafe { FromPgSlice::from_pg(first, count, call) }.map(Some)
     }
 }
 
@@ -143,15 +177,7 @@ impl<T> FromPgSlice for Option<&[T]> {
 /// Call from PostgreSQL on the backend thread, from a frame without values that need `Drop`.
 /// `relation` is null or a relation that stays open for the call.
 #[inline]
-pub unsafe fn run<T: IntoPg, F: FnOnce() -> Result<T, PgError>>(relation: *mut HostRel, body: F) -> T::Raw {
-    // SAFETY: the caller upholds the same contract.
-    unsafe { run_value(relation, || body().map(T::into_pg)) }
-}
-
-/// # Safety
-/// As [`run`].
-#[inline]
-pub(super) unsafe fn run_value<T, F: FnOnce() -> Result<T, PgError>>(relation: *mut HostRel, body: F) -> T {
+pub unsafe fn run<T, F: FnOnce() -> Result<T, PgError>>(relation: *mut HostRel, body: F) -> T {
     struct EntryCall<T, F> {
         body: Option<F>,
         out: Option<T>,
@@ -183,7 +209,7 @@ pub(super) unsafe fn run_raw(relation: *mut HostRel, state: *mut (), call: unsaf
         sift_ffi_frame_pop(&raw mut frame);
         let result = outcome.map_or_else(|panic| Err(panic_error(panic)), fail_with_kept_panic);
         if let Err(error) = result {
-            kept::take();
+            kept::discard();
             error.raise(&raw mut frame);
         }
     }
@@ -204,7 +230,7 @@ pub struct CFinfo {
 }
 
 /// The record that `PG_FUNCTION_INFO_V1` defines.
-pub static FINFO_V1: CFinfo = CFinfo { api_version: 1 };
+pub static FUNCTION_INFO: CFinfo = CFinfo { api_version: 1 };
 
 /// Expansion of [`pg_entry`](crate::pg::pg_entry).
 #[doc(hidden)]
@@ -237,7 +263,7 @@ macro_rules! __pg_entry {
         #[doc(hidden)]
         #[unsafe(no_mangle)]
         pub extern "C" fn $finfo() -> *const $crate::pg::entry::CFinfo {
-            &raw const $crate::pg::entry::FINFO_V1
+            &raw const $crate::pg::entry::FUNCTION_INFO
         }
 
         $(#[$meta])*
@@ -264,7 +290,7 @@ macro_rules! __pg_entry {
             // SAFETY: PostgreSQL passed these arguments, and this frame holds only plain values.
             unsafe {
                 $crate::pg::entry::run(relation, move || {
-                    body($($arg),*).map_err($crate::pg::PgError::from)
+                    body($($arg),*).map($crate::pg::entry::IntoPg::into_pg).map_err($crate::pg::PgError::from)
                 })
             }
         }

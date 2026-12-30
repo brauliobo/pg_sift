@@ -116,6 +116,10 @@ HINT:  hint 3
 QUERY:  select inner_query
 CONTEXT:  context of the raiser
 a line below
+-- An error that was handled does not replace a later one.
+SELECT sift._test_guard(28);
+ERROR:  made in Rust
+CONTEXT:  a line below
 SELECT sift._test_guard(12) IS NULL AS is_null;
  is_null 
 ---------
@@ -254,6 +258,19 @@ SELECT sift._test_guard(0) - :before AS dropped_with_context;
  dropped_with_context 
 ----------------------
                     3
+(1 row)
+
+-- A destructor that raises in a reset stops the guards of its transaction, not of the next one.
+SELECT sift._test_guard(29) AS guard_failed;
+ guard_failed 
+--------------
+            1
+(1 row)
+
+SELECT sift._test_guard(2) AS usable;
+ usable 
+--------
+      1
 (1 row)
 
 -- Savepoints.

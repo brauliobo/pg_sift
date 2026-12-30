@@ -72,11 +72,11 @@ sift-pg-agg-plan-cold raw_ptr 122
 sift-pg-base extern_c 6
 sift-pg-base many_args 5
 sift-pg-base out_param 25
-sift-pg-base raw_ptr 483
-sift-pg-bm25 extern_c 447
-sift-pg-bm25 many_args 129
-sift-pg-bm25 out_param 372
-sift-pg-bm25 raw_ptr 2340
+sift-pg-base raw_ptr 482
+sift-pg-bm25 extern_c 445
+sift-pg-bm25 many_args 125
+sift-pg-bm25 out_param 366
+sift-pg-bm25 raw_ptr 2329
 sift-pg-col extern_c 304
 sift-pg-col many_args 43
 sift-pg-col out_param 374

@@ -7,7 +7,7 @@ use core::{
 };
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::pg_types::PgMemoryContextCallback;
-use sift_pg_base::pg::entry::FromPgSlice;
+use sift_pg_base::pg::entry::{CallScope, FromPgSlice};
 use sift_pg_base::pg::{McxtRef, PgBox, PgMemCtx, PgOwned, PgSlice, PgVec, guard, mcxt_current, pg_try_call};
 use std::{
     alloc::{Layout, alloc, alloc_zeroed, dealloc},
@@ -369,7 +369,7 @@ fn owned_state_drops_once_with_its_context() {
         unsafe {
             assert!(PgOwned::<u64>::from_opaque(opaque).is_err());
             assert!(PgOwned::<u64>::from_opaque(ptr::null_mut()).is_err());
-            let state = PgOwned::<Rc<()>>::from_opaque(opaque).unwrap();
+            let mut state = PgOwned::<Rc<()>>::from_opaque(opaque).unwrap();
             assert!(Rc::ptr_eq(state.get().unwrap(), &shared));
         }
         assert_eq!(Rc::strong_count(&shared), 2);
@@ -377,9 +377,11 @@ fn owned_state_drops_once_with_its_context() {
         assert_eq!(Rc::strong_count(&shared), 1);
 
         let state = context.mcxt().own(Rc::clone(&shared)).unwrap();
+        let opaque = state.as_opaque();
         drop(state.take());
         assert_eq!(Rc::strong_count(&shared), 1);
-        assert!(state.get().is_none());
+        // SAFETY: the chunk is live, and `take` ended the only borrow.
+        assert!(unsafe { PgOwned::<Rc<()>>::from_opaque(opaque) }.unwrap().get().is_none());
 
         context.mcxt().own(UsesGuard(Rc::clone(&refused))).unwrap();
         FAIL_ALLOC.set(true);
@@ -395,20 +397,20 @@ fn owned_state_drops_once_with_its_context() {
 #[test]
 fn a_pointer_and_a_count_become_one_slice() {
     let mut values = [1, 2, 3];
-    let (first, none) = (values.as_mut_ptr(), ptr::null_mut::<i32>());
+    let (first, none, call) = (values.as_mut_ptr(), ptr::null_mut::<i32>(), CallScope::default());
     // SAFETY: the array holds at least as many values as each accepted count.
     unsafe {
-        assert_eq!(<&[i32]>::from_pg(first, 2).unwrap(), [1, 2]);
-        assert_eq!(<Option<&[i32]>>::from_pg(first, 3).unwrap(), Some(&[1, 2, 3][..]));
-        <&mut [i32]>::from_pg(first, 3).unwrap()[2] = 9;
-        assert!(<&[i32]>::from_pg(none, 0).unwrap().is_empty());
-        assert!(<&mut [i32]>::from_pg(none, 0).unwrap().is_empty());
-        assert_eq!(<Option<&[i32]>>::from_pg(none, 4).unwrap(), None);
+        assert_eq!(<&[i32]>::from_pg(first, 2, &call).unwrap(), [1, 2]);
+        assert_eq!(<Option<&[i32]>>::from_pg(first, 3, &call).unwrap(), Some(&[1, 2, 3][..]));
+        <&mut [i32]>::from_pg(first, 3, &call).unwrap()[2] = 9;
+        assert!(<&[i32]>::from_pg(none, 0, &call).unwrap().is_empty());
+        assert!(<&mut [i32]>::from_pg(none, 0, &call).unwrap().is_empty());
+        assert_eq!(<Option<&[i32]>>::from_pg(none, 4, &call).unwrap(), None);
         for (at, count) in [(none, 1), (first, -1)] {
-            assert!(<&[i32]>::from_pg(at, count).is_err());
-            assert!(<&mut [i32]>::from_pg(at, count).is_err());
+            assert!(<&[i32]>::from_pg(at, count, &call).is_err());
+            assert!(<&mut [i32]>::from_pg(at, count, &call).is_err());
         }
-        assert!(<Option<&[i32]>>::from_pg(first, -1).is_err());
+        assert!(<Option<&[i32]>>::from_pg(first, -1, &call).is_err());
     }
     assert_eq!(values, [1, 2, 9]);
 }

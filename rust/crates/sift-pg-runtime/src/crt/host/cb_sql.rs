@@ -325,13 +325,15 @@ pub(crate) unsafe extern "C" fn xact_entry(ev: c_int, _arg: *mut c_void) {
     );
     let is_pre_end = matches!(ev, XACT_EVENT_PRE_COMMIT | XACT_EVENT_PRE_PREPARE);
     if is_end {
+        sift_pg_base::pg::forget_reset();
         sift_pg_base::kept::discard();
     }
     crate::crt::dispatch::sift_rs_r3_dispatch_xact(ev, is_end, is_pre_end);
     if is_end {
         sift_pg_base::kept::discard();
     } else {
-        sift_pg_base::pg::frame::raise_kept();
+        // SAFETY: PostgreSQL called this function, and it holds only plain values.
+        unsafe { sift_pg_base::pg::frame::raise_kept() };
     }
 }
 pub(crate) unsafe extern "C" fn subxact_entry(ev: c_int, sub: u32, parent: u32, _arg: *mut c_void) {

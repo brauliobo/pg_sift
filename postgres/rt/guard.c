@@ -5,15 +5,29 @@
 #error "a Rust panic passes through sift_guard: compile this file with -fexceptions"
 #endif
 
-typedef struct ErrorHandlers
+typedef struct BackendState
 {
 	sigjmp_buf *jump;
 	ErrorContextCallback *context;
-} ErrorHandlers;
+	MemoryContext cx;
+	ResourceOwner owner;
+	SiftFfiFrame *top;
+	uint32		interrupt_holdoff;
+	uint32		cancel_holdoff;
+	volatile bool returned;
+} BackendState;
 
-static void restore_handlers(ErrorHandlers *saved) {
+/* Also runs when a panic passes through sift_guard. */
+static void restore_after_failure(BackendState *saved) {
+	if (saved->returned)
+		return;
 	PG_exception_stack = saved->jump;
 	error_context_stack = saved->context;
+	CurrentMemoryContext = saved->cx;
+	CurrentResourceOwner = saved->owner;
+	sift_ffi_top = saved->top;
+	InterruptHoldoffCount = saved->interrupt_holdoff;
+	QueryCancelHoldoffCount = saved->cancel_holdoff;
 }
 
 static void capture_error(SiftCaught *out) {
@@ -23,7 +37,7 @@ static void capture_error(SiftCaught *out) {
 	out->sqlerrcode = geterrcode();
 	PG_TRY();
 	{
-		cx = AllocSetContextCreate(TopMemoryContext, "sift caught error", ALLOCSET_SMALL_SIZES);
+		cx = AllocSetContextCreate(sift_pg_backend_context(), "sift caught error", ALLOCSET_SMALL_SIZES);
 		MemoryContextSwitchTo(cx);
 		out->data = CopyErrorData();
 		out->cx = cx;
@@ -47,30 +61,24 @@ static void capture_error(SiftCaught *out) {
 }
 
 bool sift_guard(void (*body) (void *), void *arg, SiftCaught *out) {
-	ErrorHandlers saved __attribute__((cleanup(restore_handlers))) = {PG_exception_stack, error_context_stack};
-	MemoryContext const cx = CurrentMemoryContext;
-	ResourceOwner const owner = CurrentResourceOwner;
-	SiftFfiFrame *const top = sift_ffi_top;
-	uint32 const interrupt_holdoff = InterruptHoldoffCount;
-	uint32 const cancel_holdoff = QueryCancelHoldoffCount;
-	volatile bool returned = true;
+	BackendState saved __attribute__((cleanup(restore_after_failure))) = {
+		.jump = PG_exception_stack, .context = error_context_stack, .cx = CurrentMemoryContext,
+		.owner = CurrentResourceOwner, .top = sift_ffi_top,
+		.interrupt_holdoff = InterruptHoldoffCount, .cancel_holdoff = QueryCancelHoldoffCount,
+	};
 	sift_ffi_check_backend();
 	PG_TRY();
 	{
 		body(arg);
+		saved.returned = true;
 	}
 	PG_CATCH();
 	{
-		returned = false;
-		CurrentResourceOwner = owner;
-		sift_ffi_top = top;
-		MemoryContextSwitchTo(cx);
+		restore_after_failure(&saved);
 		capture_error(out);
-		InterruptHoldoffCount = interrupt_holdoff;
-		QueryCancelHoldoffCount = cancel_holdoff;
 	}
 	PG_END_TRY();
-	return returned;
+	return saved.returned;
 }
 
 typedef struct StatusRaise
@@ -81,7 +89,8 @@ typedef struct StatusRaise
 
 static void raise_status(void *arg) {
 	const StatusRaise *raise = arg;
-	sift_pg_raise_status(sift_ffi_top, raise->st, raise->err);
+	SiftFfiFrame frame = {.rel = sift_ffi_top != NULL ? sift_ffi_top->rel : NULL};
+	sift_pg_raise_status(&frame, raise->st, raise->err);
 }
 
 void sift_status_to_caught(SiftStatus st, const SiftErrBuf *err, SiftCaught *out) {

@@ -48,7 +48,7 @@ where
         sift_ffi_frame_pop(&mut frame);
         let st = kept::settle(st, Some(&mut eb));
         if st != SiftStatus::Ok {
-            kept::take();
+            kept::discard();
             before_raise(st, &eb);
             sift_pg_raise_status((&raw mut frame).cast(), st, &eb);
         }
@@ -104,7 +104,7 @@ pub unsafe fn pg_rs_call_out<T, F: FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus
 #[inline]
 pub unsafe fn pg_result<F: FnOnce() -> Result<(), sift_host::SiftError>>(rel: *mut HostRel, f: F) {
     // SAFETY: the caller upholds the frame contract.
-    unsafe { entry::run_value(rel, || Ok(f()?)) }
+    unsafe { entry::run(rel, || Ok(f()?)) }
 }
 
 /// # Safety
@@ -120,12 +120,15 @@ pub unsafe fn pg_result_out<T, F: FnOnce(&mut T) -> Result<(), sift_host::SiftEr
         Ok(out)
     };
     // SAFETY: the caller upholds the frame contract.
-    unsafe { entry::run_value(rel, body) }
+    unsafe { entry::run(rel, body) }
 }
 
-/// Raises the panic that a callback of this thread kept, if any. The caller holds no value that needs a drop.
-pub fn raise_kept() {
-    // SAFETY: the closure holds nothing, and the frame is popped before the raise.
+/// Raises the panic that a callback of this thread kept, if any.
+///
+/// # Safety
+/// As [`pg_rs_call_or`].
+pub unsafe fn raise_kept() {
+    // SAFETY: the caller upholds the frame contract.
     unsafe { pg_result(ptr::null_mut(), || Ok(())) };
 }
 
