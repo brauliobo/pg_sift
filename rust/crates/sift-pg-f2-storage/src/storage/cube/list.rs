@@ -8,6 +8,7 @@ use sift_f2_cube::list_cube::{
     ListCubeBuilder, ListCubeReader, SiftScopeListCubeCell, SiftScopeListCubeGroup,
     SiftScopeListCubeHdr, merge_list_cubes,
 };
+use sift_f2_cube::list_cube_dim::{SiftScopeListCubeDimElemCell, SiftScopeListCubeDimPfKey};
 use sift_f2_cube::list_cube_pf::SiftScopeListCubePfKey;
 /// C-ABI mirror of `SiftScopeListCubeGroup` in `col/f2/cube/list_cube.h`.
 #[repr(C)]
@@ -115,8 +116,14 @@ impl From<SiftScopeListCubeCell> for CListCubeCell {
         }
     }
 }
-pub(crate) struct RsListCubeBuilder {
+#[derive(Debug)]
+pub struct RsListCubeBuilder {
     inner: Option<ListCubeBuilder>,
+}
+impl RsListCubeBuilder {
+    pub fn inner_mut(&mut self) -> Option<&mut ListCubeBuilder> {
+        self.inner.as_mut()
+    }
 }
 pub fn sift_rs_slc_builder_new(groups: &[CListCubeGroup], ngroups: u16) -> *mut c_void {
     if groups.is_empty() || ngroups == 0 {
@@ -191,6 +198,18 @@ pub fn slc_read_pf_key(
     scope_key: i64,
 ) -> Result<Option<SiftScopeListCubePfKey>, sift_host::SiftError> {
     r.read_pf_key(scope_key, Some(&CAbiHost))
+}
+pub fn slc_read_dim_elem_key(
+    r: &ListCubeReader<'_>,
+    scope_key: i64,
+) -> Result<Vec<SiftScopeListCubeDimElemCell>, sift_host::SiftError> {
+    r.read_dim_elem_key(scope_key, Some(&CAbiHost))
+}
+pub fn slc_read_dim_pf_key(
+    r: &ListCubeReader<'_>,
+    scope_key: i64,
+) -> Result<Option<SiftScopeListCubeDimPfKey>, sift_host::SiftError> {
+    r.read_dim_pf_key(scope_key, Some(&CAbiHost))
 }
 pub unsafe fn sift_rs_slc_builder_finish(
     b: *mut c_void,

@@ -5,6 +5,8 @@ mod two_level;
 #[cfg(feature = "host-pg")]
 mod two_level_arm;
 #[cfg(feature = "host-pg")]
+mod two_level_dim;
+#[cfg(feature = "host-pg")]
 mod two_level_lookup;
 #[cfg(feature = "host-pg")]
 mod two_level_mat_cte;

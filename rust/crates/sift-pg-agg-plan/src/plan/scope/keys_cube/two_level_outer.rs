@@ -378,6 +378,7 @@ where
                 Some(InnerCol::LcStr(sidx)) => Ok(
                     pl.spec.lc_group_str[..usize::from(pl.spec.lc_ngroup_strs)].contains(&sidx),
                 ),
+                Some(InnerCol::FactDim(_)) => Ok(pl.spec.ngroup_dims > 0),
                 Some(InnerCol::Period(_)) => Ok(pl.spec.nperiods > 0),
                 Some(InnerCol::Month) => Ok(pl.spec.by_month),
                 Some(InnerCol::Const(_)) | None => on_extra_var(node),

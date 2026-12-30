@@ -46,6 +46,7 @@ pub(super) struct DirectArmResult {
     pub(super) period_col_atts: Vec<i16>,
     pub(super) period_rows: Vec<Vec<u64>>,
     pub(super) period_rel_rti: u64,
+    pub(super) fact_dim: Option<super::two_level_dim::FactDimMatch>,
 }
 
 fn arm_has_unsupported_features(cand: &CScopePlan) -> bool {
@@ -385,6 +386,7 @@ pub(super) unsafe fn compile_direct_arm(
                     let mut id_attno = 0i16;
                     let mut id_notnull = false;
                     let mut inner_mask = 0u8;
+                    let mut fact_dim: Option<super::two_level_dim::FactDimMatch> = None;
                     let mut union_period_atts = Vec::new();
                     let up_relid = if union_rows.is_some() {
                         period_rel_rti
@@ -422,25 +424,35 @@ pub(super) unsafe fn compile_direct_arm(
                             continue;
                         }
                         let (t, bare) = strip_relabel(ptr_addr(expr))?;
-                        if t != ST_VAR {
-                            grp_ok = false;
-                            break;
+                        if t == ST_VAR {
+                            let v0 = scope_pg::variable(bare, 0)?;
+                            let att = v0[1] as i16;
+                            if v0[0] == fid && v0[2] == 0 && att > 0 {
+                                if index_col(&cand, addr_ptr(bare))? == cand.layout.member_col
+                                    || att == fact_attno(&cand, cand.layout.member_col)?
+                                {
+                                    continue;
+                                }
+                                if table_col_is_unique(fact_relid, att)? {
+                                    id_attno = att;
+                                    id_notnull = bms_is_member(i32::from(att), fnn)?;
+                                    continue;
+                                }
+                            }
                         }
-                        let v0 = scope_pg::variable(bare, 0)?;
-                        let att = v0[1] as i16;
-                        if v0[0] != fid || v0[2] != 0 || att <= 0 {
-                            grp_ok = false;
-                            break;
-                        }
-                        if index_col(&cand, addr_ptr(bare))? == cand.layout.member_col
-                            || att == fact_attno(&cand, cand.layout.member_col)?
+                        if let Some(fd) =
+                            super::two_level_dim::match_fact_dim_expr(&cand, ptr_addr(expr))?
                         {
-                            continue;
-                        }
-                        if table_col_is_unique(fact_relid, att)? {
-                            id_attno = att;
-                            id_notnull = bms_is_member(i32::from(att), fnn)?;
-                            continue;
+                            if fact_dim.is_none() {
+                                fact_dim = Some(fd);
+                                continue;
+                            }
+                            if super::two_level_dim::fact_dim_compatible(
+                                fact_dim.as_ref(),
+                                Some(&fd),
+                            )? {
+                                continue;
+                            }
                         }
                         grp_ok = false;
                         break;
@@ -519,14 +531,31 @@ pub(super) unsafe fn compile_direct_arm(
                             if v0[0] == fid && v0[2] == 0 {
                                 if att == id_attno {
                                     cols[sub_i] = InnerCol::FactId;
+                                    continue;
                                 } else if index_col(&cand, addr_ptr(bare))?
                                     == cand.layout.member_col
                                     || att == fact_attno(&cand, cand.layout.member_col)?
                                 {
                                     cols[sub_i] = InnerCol::MemberId;
+                                    continue;
                                 }
                             }
-                            continue;
+                        }
+                        if t != ST_AGGREF
+                            && let Some(fd) = super::two_level_dim::match_fact_dim_expr(&cand, e)?
+                        {
+                            if fact_dim.is_none() {
+                                fact_dim = Some(fd);
+                                cols[sub_i] = InnerCol::FactDim(fd.dim_idx);
+                                continue;
+                            }
+                            if super::two_level_dim::fact_dim_compatible(
+                                fact_dim.as_ref(),
+                                Some(&fd),
+                            )? {
+                                cols[sub_i] = InnerCol::FactDim(fd.dim_idx);
+                                continue;
+                            }
                         }
                         if t == ST_AGGREF
                             && let Some(ic) = classify_inner_aggref(
@@ -571,6 +600,7 @@ pub(super) unsafe fn compile_direct_arm(
                         period_col_atts,
                         period_rows,
                         period_rel_rti,
+                        fact_dim,
                     }));
                 }
                 let _ = crate::plan::host::scope::summary::scope_close((&raw mut cand).cast());

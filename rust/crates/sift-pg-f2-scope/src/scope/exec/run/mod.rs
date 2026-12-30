@@ -5,6 +5,7 @@ pub mod dim_fetch;
 pub mod exec;
 pub mod execution;
 pub mod gsets;
+pub mod list_cube_dim;
 pub mod list_cube_overlay;
 pub mod lookup;
 pub mod member_read;

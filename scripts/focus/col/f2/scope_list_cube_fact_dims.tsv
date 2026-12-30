@@ -1,0 +1,1 @@
+col/f2/scope_list_cube_fact_dims	rust/crates/sift-f2-cube/src/list_cube_dim.rs:add_fact rust/crates/sift-pg-agg-plan/src/plan/scope/keys_cube/two_level_dim.rs:match_fact_dim_expr rust/crates/sift-pg-f2-scope-maint/src/scope/store/list/cube_dim.rs:read_granule_dims rust/crates/sift-pg-f2-scope/src/scope/exec/run/list_cube_dim.rs:list_cube_dim_run

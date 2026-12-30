@@ -383,3 +383,102 @@ fn slc2_spill_matches_in_memory_and_isolates_group_dicts() {
     assert_eq!(c10.len(), 1);
     assert_eq!(c10[0].group_idx, 1);
 }
+
+#[test]
+fn slc2_dim_trailer_roundtrip_spill_and_merge() {
+    use sift_f2_cube::list_cube_dim::{
+        SLCD_KIND_INT, SLCD_KIND_TEXT, SiftScopeListCubeDimDesc, SlcDimVal,
+    };
+
+    let host = TestLz4Host::default();
+    let g = SiftScopeListCubeGroup {
+        parent_leaf: 1,
+        nstr: 2,
+        nval: 1,
+        complete: 1,
+        str_leaf: [2, 3, 0],
+        val_leaf: [4, 0],
+        val_is_float: [1, 0],
+    };
+    let dims = [
+        SiftScopeListCubeDimDesc {
+            dim_idx: 0,
+            dim_kind: SLCD_KIND_INT,
+            complete: 1,
+            pad: 0,
+            leaf: 10,
+        },
+        SiftScopeListCubeDimDesc {
+            dim_idx: 1,
+            dim_kind: SLCD_KIND_TEXT,
+            complete: 1,
+            pad: 0,
+            leaf: 11,
+        },
+    ];
+
+    let mut b1 = ListCubeBuilder::new(&[g]);
+    b1.set_day_bucketed(true);
+    b1.set_group_bins(0, 0, [6.0, 8.0]);
+    b1.set_spill_cells(2);
+    b1.configure_dims(&dims);
+    b1.add_fact_with_dims(
+        0,
+        10,
+        1,
+        100,
+        &[[Some(b"C0"), Some(b"S0"), None]],
+        &[[Some(7.0), None]],
+        &[
+            (0, SlcDimVal::Int(Some(42))),
+            (1, SlcDimVal::Text(Some(b"alpha"))),
+        ],
+    );
+    b1.add_fact_with_dims(
+        0,
+        10,
+        2,
+        100,
+        &[[Some(b"C0"), Some(b"S0"), None]],
+        &[[Some(9.0), None]],
+        &[(0, SlcDimVal::Int(None)), (1, SlcDimVal::Text(None))],
+    );
+    let s1 = b1.finish(Some(&host)).unwrap().unwrap();
+
+    let r1 = ListCubeReader::open(&s1).unwrap();
+    assert!(r1.has_per_fact());
+    assert!(r1.has_dim());
+    assert_eq!(r1.dim_descs().unwrap().len(), 2);
+    assert_eq!(r1.read_dim_dict().unwrap(), vec![b"alpha".as_slice()]);
+    assert_eq!(r1.read_dim_elem_key(10, Some(&host)).unwrap().len(), 4);
+    let pf = r1.read_dim_pf_key(10, Some(&host)).unwrap().unwrap();
+    assert_eq!(pf.members, vec![1, 2]);
+    assert!(!pf.cells.is_empty());
+
+    let mut b2 = ListCubeBuilder::new(&[g]);
+    b2.set_day_bucketed(true);
+    b2.set_group_bins(0, 0, [6.0, 8.0]);
+    b2.configure_dims(&dims);
+    b2.add_fact_with_dims(
+        0,
+        10,
+        3,
+        100,
+        &[[Some(b"C0"), Some(b"S0"), None]],
+        &[[Some(5.0), None]],
+        &[
+            (0, SlcDimVal::Int(Some(42))),
+            (1, SlcDimVal::Text(Some(b"beta"))),
+        ],
+    );
+    let s2 = b2.finish(Some(&host)).unwrap().unwrap();
+
+    let merged = merge_list_cubes(&[s1.as_slice(), s2.as_slice()], Some(&host))
+        .unwrap()
+        .unwrap();
+    let rm = ListCubeReader::open(&merged).unwrap();
+    assert!(rm.has_dim());
+    assert_eq!(rm.read_dim_dict().unwrap().len(), 2);
+    let mpf = rm.read_dim_pf_key(10, Some(&host)).unwrap().unwrap();
+    assert_eq!(mpf.members, vec![1, 2, 3]);
+}

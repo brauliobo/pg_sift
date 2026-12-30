@@ -165,6 +165,7 @@ pub(super) unsafe fn run_list_cube_overlay<'a>(
                     ov_res.distinct_members[i],
                     false,
                     &dict,
+                    None,
                 )?;
                 emitted += 1;
             }
@@ -180,7 +181,7 @@ pub(super) unsafe fn run_list_cube_overlay<'a>(
                     str_id: [-1; SCOPE_LAYOUT_LC_STR],
                 };
                 let zeros = vec![LcAggAccC::default(); stride];
-                super::summary_read::lc_emit_group(st_ptr, &gk, &zeros, 0, true, &dict)?;
+                super::summary_read::lc_emit_group(st_ptr, &gk, &zeros, 0, true, &dict, None)?;
             }
             Ok(true)
         })();

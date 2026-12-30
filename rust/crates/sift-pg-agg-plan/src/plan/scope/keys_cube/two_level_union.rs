@@ -34,6 +34,10 @@ fn add_scope_col(cand: *mut CScopePlan, expr: *mut sift_abi::PgNode, slot: i32) 
     unsafe { sift_rs_scope_plan_add_col(cand, expr, slot) };
 }
 
+fn bms_iter_u64(bms: u64) -> impl Iterator<Item = i32> {
+    unsafe { sift_pg_base::pg::ast::bms_iter(bms as *const _) }
+}
+
 fn add_lc_group_str(
     cand: &mut CScopePlan,
     gexpr: *mut sift_abi::PgNode,
@@ -224,9 +228,7 @@ fn detect_outer_ad_and_sub(
 ) -> Result<Option<(i32, Option<OuterAd>)>, SiftError> {
     let n = bms_count(rels)?;
     if n == 1 {
-        let sub_rti = unsafe { sift_pg_base::pg::ast::bms_iter(rels as *const _) }
-            .next()
-            .unwrap_or(-1);
+        let sub_rti = bms_iter_u64(rels).next().unwrap_or(-1);
         let sub_rel = rel_at(root.cast(), sub_rti)?;
         if sub_rel.is_null() || list_len(scope_pg::relation_base(sub_rel)?.1)? != 0 {
             return Ok(None);
@@ -240,7 +242,7 @@ fn detect_outer_ad_and_sub(
     if n != 2 {
         return Ok(None);
     }
-    let mut it = unsafe { sift_pg_base::pg::ast::bms_iter(rels as *const _) };
+    let mut it = bms_iter_u64(rels);
     let a = it.next().unwrap_or(-1);
     let b = it.next().unwrap_or(-1);
     for swap in 0..2 {
@@ -354,9 +356,7 @@ fn try_unwrap_select_star(
     if bms_count(base)? != 1 {
         return Ok(None);
     }
-    let child_rti = unsafe { sift_pg_base::pg::ast::bms_iter(base as *const _) }
-        .next()
-        .unwrap_or(-1);
+    let child_rti = bms_iter_u64(base).next().unwrap_or(-1);
     let child_rel = rel_at(root.cast(), child_rti)?;
     if child_rel.is_null() || list_len(scope_pg::relation_base(child_rel)?.1)? != 0 {
         return Ok(None);
@@ -582,6 +582,7 @@ fn merge_arm_cols(
                 | (InnerCol::Month, InnerCol::Month)
                 | (InnerCol::Other, InnerCol::Other) => true,
                 (InnerCol::FactAvg(x), InnerCol::FactAvg(y)) => x == y,
+                (InnerCol::FactDim(x), InnerCol::FactDim(y)) => x == y,
                 (InnerCol::ElemCount { fclause: x }, InnerCol::ElemCount { fclause: y }) => x == y,
                 (InnerCol::Const(x), InnerCol::Const(y)) => expr_eq(addr_ptr(x), addr_ptr(y))?,
                 _ => false,
@@ -681,7 +682,11 @@ pub(super) fn try_two_level_union_list_cube(tc: &TryAuxCtx) -> Result<bool, Sift
             && expr_eq(ar.cand.lo_exprs.cast(), compiled[0].cand.lo_exprs.cast())?
             && expr_eq(ar.cand.hi_exprs.cast(), compiled[0].cand.hi_exprs.cast())?
             && expr_eq(ar.cand.lo_strats.cast(), compiled[0].cand.lo_strats.cast())?
-            && expr_eq(ar.cand.hi_strats.cast(), compiled[0].cand.hi_strats.cast())?;
+            && expr_eq(ar.cand.hi_strats.cast(), compiled[0].cand.hi_strats.cast())?
+            && super::two_level_dim::fact_dim_compatible(
+                compiled[0].fact_dim.as_ref(),
+                ar.fact_dim.as_ref(),
+            )?;
         if same && ar.cand.spec.has_period_shift {
             same = period_shifts_eq(
                 ar.cand.spec.period_shift,
@@ -773,6 +778,7 @@ pub(super) fn try_two_level_union_list_cube(tc: &TryAuxCtx) -> Result<bool, Sift
         .collect();
     let arm0_period_col_atts = compiled[0].period_col_atts.clone();
     let arm0_period_rows = compiled[0].period_rows.clone();
+    let arm0_fact_dim = compiled[0].fact_dim;
     let mut cand = compiled.swap_remove(0).cand;
     if arm_specs.len() > 1 {
         let mut keep = 0usize;
@@ -860,6 +866,16 @@ pub(super) fn try_two_level_union_list_cube(tc: &TryAuxCtx) -> Result<bool, Sift
                         .add_or_find(&mut cand, gaddr, vec![c; nperiods])?
                         .is_none()
                     {
+                        grp_ok = false;
+                        break;
+                    }
+                }
+                InnerCol::FactDim(_) => {
+                    if !super::two_level_dim::register_outer_fact_dim_opt(
+                        &mut cand,
+                        gexpr,
+                        arm0_fact_dim.as_ref(),
+                    )? {
                         grp_ok = false;
                         break;
                     }

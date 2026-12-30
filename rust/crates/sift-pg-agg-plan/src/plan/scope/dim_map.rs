@@ -72,6 +72,47 @@ pub unsafe fn sift_agg_scope_is_dim_col(p: *const CScopePlan, col: c_int) -> boo
     }
     ok
 }
+pub(crate) fn add_dim_group_entry(
+    plan: &mut CScopePlan,
+    dg: CScopeDimGroup,
+    derived_node: *mut sift_abi::PgNode,
+    gexpr: *mut sift_abi::PgNode,
+    col_slot_base: c_int,
+    reuse_existing: bool,
+) -> Result<c_int, SiftError> {
+    let mut entry = dg;
+    if !reuse_existing && !derived_node.is_null() {
+        entry.attr = append_dim_str_node(plan, derived_node)?;
+    }
+    let slot = unsafe {
+        let s = if reuse_existing {
+            0
+        } else {
+            let s = sift_agg_scope_add_dim_group(plan);
+            let ng = plan.spec.ngroup_dims.max(0) as usize;
+            opt_slice_mut(plan.spec.dim_groups, ng)[s as usize] = entry;
+            s
+        };
+        crate::plan::scope::plan_driver::sift_rs_scope_plan_add_col(
+            plan,
+            gexpr,
+            crate::plan::scope::compile::scope_col_slot(col_slot_base, s),
+        );
+        s
+    };
+    Ok(slot)
+}
+fn append_dim_str_node(
+    plan: &mut CScopePlan,
+    node: *mut sift_abi::PgNode,
+) -> Result<c_int, SiftError> {
+    let idx = list_len((plan.spec.dim_strs) as usize as u64)?;
+    plan.spec.dim_strs = u2p(lappend(
+        (plan.spec.dim_strs) as usize as u64,
+        (node) as usize as u64,
+    )?);
+    Ok(idx)
+}
 pub unsafe fn sift_agg_scope_add_dim_group(p: *mut CScopePlan) -> c_int {
     unsafe {
         let mut slot = 0;
@@ -229,11 +270,8 @@ pub unsafe fn sift_agg_scope_finalize_dims(p: *mut CScopePlan) -> bool {
                     if re.is_null() {
                         return Ok(());
                     }
-                    dg.attr = list_len((plan.spec.dim_strs) as usize as u64)?;
-                    plan.spec.dim_strs = u2p(lappend(
-                        (plan.spec.dim_strs) as usize as u64,
-                        (re) as usize as u64,
-                    )?);
+                    let idx = append_dim_str_node(plan, re)?;
+                    opt_slice_mut(plan.spec.dim_groups, ng)[s].attr = idx;
                 }
             }
             ok = true;

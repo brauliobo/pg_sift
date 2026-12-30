@@ -14,7 +14,7 @@ use crate::list_cube_pf::{
     write_pf_trailer,
 };
 
-fn remap_lazy(
+pub(crate) fn remap_lazy(
     src: &[i32; SIFT_SLC_MAX_STR],
     dict: &[&[u8]],
     smap: &mut [i32],
@@ -331,5 +331,16 @@ pub fn merge_list_cubes(
     if all_pf {
         write_pf_trailer(&pf_groups, &pf_kdir, &pf_payload, &mut out);
     }
+    crate::list_cube_dim::merge_dim_trailers(
+        &readers,
+        &out_groups,
+        &src_to_out,
+        &reader_dicts,
+        &mut reader_smaps,
+        &mut unified,
+        dict_limit,
+        host,
+        &mut out,
+    )?;
     Ok(Some(out))
 }

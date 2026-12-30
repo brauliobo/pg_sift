@@ -13,6 +13,10 @@ use std::collections::HashMap;
 use sift_host::{Host, SiftError};
 
 use crate::le;
+use crate::list_cube_dim::{
+    DimReader, ListDimCubeBuilder, SIFT_SLC_FLAG_DIM, SiftScopeListCubeDimDesc,
+    SiftScopeListCubeDimElemCell, SiftScopeListCubeDimPfKey, SlcDimVal,
+};
 pub use crate::list_cube_merge::merge_list_cubes;
 use crate::list_cube_pf::{
     PfBuilder, PfReader, SIFT_SLC_FLAG_DAY_BUCKET, SIFT_SLC_FLAG_PER_FACT, SIFT_SLC_VER_V2,
@@ -439,6 +443,7 @@ pub struct ListCubeBuilder {
     cells: HashMap<SlcCellKey, SlcCellAcc>,
     day_bucketed: bool,
     pf: PfBuilder,
+    dim: ListDimCubeBuilder,
     spill_cells: usize,
     spill: Option<SlcSpillState>,
 }
@@ -453,6 +458,7 @@ impl ListCubeBuilder {
             cells: HashMap::new(),
             day_bucketed: false,
             pf: PfBuilder::new(take),
+            dim: ListDimCubeBuilder::default(),
             spill_cells: SIFT_SLC_DEFAULT_SPILL_CELLS,
             spill: None,
         }
@@ -468,6 +474,14 @@ impl ListCubeBuilder {
 
     pub fn set_group_bins(&mut self, group_idx: u8, val_idx: usize, cuts: [f64; 2]) {
         self.pf.set_group_bins(group_idx, val_idx, cuts);
+    }
+
+    pub fn configure_dims(&mut self, dims: &[SiftScopeListCubeDimDesc]) {
+        self.dim.configure(dims);
+    }
+
+    pub fn invalidate_dim(&mut self, dim_idx: u8) {
+        self.dim.invalidate_dim(dim_idx);
     }
 
     pub fn invalidate(&mut self, group_idx: u8) {
@@ -558,6 +572,20 @@ impl ListCubeBuilder {
         elem_strs: &[[Option<&[u8]>; SIFT_SLC_MAX_STR]],
         elem_vals: &[[Option<f64>; SIFT_SLC_MAX_VAL]],
     ) {
+        self.add_fact_with_dims(group_idx, scope_key, member_id, day, elem_strs, elem_vals, &[]);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_fact_with_dims(
+        &mut self,
+        group_idx: u8,
+        scope_key: i64,
+        member_id: i64,
+        day: i32,
+        elem_strs: &[[Option<&[u8]>; SIFT_SLC_MAX_STR]],
+        elem_vals: &[[Option<f64>; SIFT_SLC_MAX_VAL]],
+        dim_vals: &[(u8, SlcDimVal<'_>)],
+    ) {
         let g_idx = usize::from(group_idx);
         if g_idx >= self.groups.len() || !self.groups[g_idx].is_complete() || elem_strs.is_empty() {
             return;
@@ -604,6 +632,21 @@ impl ListCubeBuilder {
             } else {
                 self.maybe_spill_pf();
             }
+        }
+        if !dim_vals.is_empty() && self.groups[g_idx].is_complete() {
+            self.dim.add_fact(
+                group_idx,
+                &self.groups,
+                &self.pf.groups[g_idx],
+                self.day_bucketed,
+                self.spill_cells,
+                scope_key,
+                member_id,
+                day,
+                &sids,
+                elem_vals,
+                dim_vals,
+            );
         }
     }
 
@@ -690,6 +733,8 @@ impl ListCubeBuilder {
                 let (pf_kdir, pf_payload) = sp.merge_pf_runs(&self.groups, &group_smap, host)?;
                 write_pf_trailer(&self.pf.groups, &pf_kdir, &pf_payload, &mut out);
             }
+            self.dim
+                .encode_trailer(&self.groups, &group_smap, host, &mut out)?;
             return Ok(Some(out));
         }
 
@@ -736,6 +781,8 @@ impl ListCubeBuilder {
             self.pf
                 .encode_trailer(&kept_groups, &group_smap, host, &mut out)?;
         }
+        self.dim
+            .encode_trailer(&self.groups, &group_smap, host, &mut out)?;
         Ok(Some(out))
     }
 }
@@ -750,6 +797,7 @@ pub struct ListCubeReader<'a> {
     pub hdr: SiftScopeListCubeHdr,
     pub groups: Vec<SiftScopeListCubeGroup>,
     pub(crate) pf: Option<PfReader<'a>>,
+    pub(crate) dim: Option<DimReader<'a>>,
 }
 
 impl<'a> ListCubeReader<'a> {
@@ -791,8 +839,16 @@ impl<'a> ListCubeReader<'a> {
                 &bytes[at..at + SLC_GROUP_SIZE],
             )?);
         }
+        let (dim, pf_bytes) =
+            if hdr.version == SIFT_SLC_VER_V2 && (hdr.flags & SIFT_SLC_FLAG_DIM) != 0 {
+                let dr = DimReader::open(bytes)?;
+                let end = dr.section_off as usize;
+                (Some(dr), &bytes[..end])
+            } else {
+                (None, bytes)
+            };
         let pf = if hdr.version == SIFT_SLC_VER_V2 && (hdr.flags & SIFT_SLC_FLAG_PER_FACT) != 0 {
-            let pr = PfReader::open(bytes)?;
+            let pr = PfReader::open(pf_bytes)?;
             if pr.groups.len() != groups.len() {
                 return Err(SiftError::corrupt_data("SLPF group count mismatch"));
             }
@@ -805,6 +861,7 @@ impl<'a> ListCubeReader<'a> {
             hdr,
             groups,
             pf,
+            dim,
         })
     }
 
@@ -832,6 +889,22 @@ impl<'a> ListCubeReader<'a> {
             return Ok(None);
         };
         pf.read_key(scope_key, host)
+    }
+
+    #[inline]
+    pub fn has_dim(&self) -> bool { self.dim.is_some() }
+    #[inline]
+    pub fn dim_descs(&self) -> Option<&[SiftScopeListCubeDimDesc]> {
+        self.dim.as_ref().map(|d| d.dims.as_slice())
+    }
+    pub fn read_dim_dict(&self) -> Result<Vec<&'a [u8]>, SiftError> {
+        self.dim.as_ref().map_or(Ok(Vec::new()), |d| d.read_dict())
+    }
+    pub fn read_dim_elem_key(&self, sk: i64, host: Option<&dyn Host>) -> Result<Vec<SiftScopeListCubeDimElemCell>, SiftError> {
+        self.dim.as_ref().map_or(Ok(Vec::new()), |d| d.read_elem_key(sk, host))
+    }
+    pub fn read_dim_pf_key(&self, sk: i64, host: Option<&dyn Host>) -> Result<Option<SiftScopeListCubeDimPfKey>, SiftError> {
+        self.dim.as_ref().map_or(Ok(None), |d| d.read_pf_key(sk, host))
     }
 
     pub fn read_dict(&self) -> Result<Vec<&'a [u8]>, SiftError> {

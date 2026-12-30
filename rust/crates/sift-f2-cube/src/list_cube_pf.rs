@@ -86,7 +86,7 @@ pub struct SiftScopeListCubePfCell {
 }
 
 impl SiftScopeListCubePfCell {
-    fn encode(&self, out: &mut Vec<u8>) {
+    pub(crate) fn encode(&self, out: &mut Vec<u8>) {
         out.push(self.group_idx);
         out.push(self.str_mask);
         out.extend_from_slice(&[0u8; 2]);
@@ -225,10 +225,13 @@ pub(crate) fn fold_pf_cell(
     }
 }
 
-pub(crate) fn encode_pf_key_cells(entries: &[(SlcPfCellKey, SlcPfCellAcc)], raw: &mut Vec<u8>) {
+pub(crate) fn encode_pf_members<'a>(
+    member_sets: impl Iterator<Item = &'a HashSet<i64>>,
+    raw: &mut Vec<u8>,
+) -> HashMap<i64, u32> {
     let mut mem_set: HashSet<i64> = HashSet::new();
-    for (_, acc) in entries {
-        for &m in &acc.members {
+    for ms in member_sets {
+        for &m in ms {
             mem_set.insert(m);
         }
     }
@@ -239,36 +242,50 @@ pub(crate) fn encode_pf_key_cells(entries: &[(SlcPfCellKey, SlcPfCellAcc)], raw:
         .enumerate()
         .map(|(idx, &m)| (m, idx as u32))
         .collect();
-
     raw.extend_from_slice(&(members.len() as u32).to_le_bytes());
     for &m in &members {
         raw.extend_from_slice(&m.to_le_bytes());
     }
+    mem_idx
+}
+
+pub(crate) fn build_pf_cell_fields(
+    group_idx: u8,
+    str_mask: u8,
+    day: i32,
+    str_id: [i32; SIFT_SLC_MAX_STR],
+    acc: &SlcPfCellAcc,
+    mem_idx: &HashMap<i64, u32>,
+) -> SiftScopeListCubePfCell {
+    let mut val_fact_sum = [0.0f64; SIFT_SLC_MAX_VAL];
+    for (v, slot) in val_fact_sum.iter_mut().enumerate().take(SIFT_SLC_MAX_VAL) {
+        *slot = acc.val_fact_sum[v] + acc.val_fact_comp[v];
+    }
+    let mut member_ords: Vec<u32> = acc
+        .members
+        .iter()
+        .filter_map(|m| mem_idx.get(m).copied())
+        .collect();
+    member_ords.sort_unstable();
+    SiftScopeListCubePfCell {
+        group_idx,
+        str_mask,
+        day,
+        str_id,
+        fact_count: acc.fact_count,
+        val_fact_count: acc.val_fact_count,
+        val_fact_sum,
+        val_fact_min: acc.val_fact_min,
+        val_fact_max: acc.val_fact_max,
+        val_fact_bins: acc.val_fact_bins,
+        member_ords,
+    }
+}
+
+pub(crate) fn encode_pf_key_cells(entries: &[(SlcPfCellKey, SlcPfCellAcc)], raw: &mut Vec<u8>) {
+    let mem_idx = encode_pf_members(entries.iter().map(|(_, acc)| &acc.members), raw);
     for (k, acc) in entries {
-        let mut val_fact_sum = [0.0f64; SIFT_SLC_MAX_VAL];
-        for (v, slot) in val_fact_sum.iter_mut().enumerate().take(SIFT_SLC_MAX_VAL) {
-            *slot = acc.val_fact_sum[v] + acc.val_fact_comp[v];
-        }
-        let mut member_ords: Vec<u32> = acc
-            .members
-            .iter()
-            .filter_map(|m| mem_idx.get(m).copied())
-            .collect();
-        member_ords.sort_unstable();
-        let cell = SiftScopeListCubePfCell {
-            group_idx: k.group_idx,
-            str_mask: k.str_mask,
-            day: k.day,
-            str_id: k.str_id,
-            fact_count: acc.fact_count,
-            val_fact_count: acc.val_fact_count,
-            val_fact_sum,
-            val_fact_min: acc.val_fact_min,
-            val_fact_max: acc.val_fact_max,
-            val_fact_bins: acc.val_fact_bins,
-            member_ords,
-        };
-        cell.encode(raw);
+        build_pf_cell_fields(k.group_idx, k.str_mask, k.day, k.str_id, acc, &mem_idx).encode(raw);
     }
 }
 
@@ -299,6 +316,88 @@ pub(crate) struct PfBuilder {
     pub(crate) groups: Vec<SiftScopeListCubePfGroup>,
     pub(crate) cells: HashMap<SlcPfCellKey, SlcPfCellAcc>,
     pub(crate) active: bool,
+}
+
+pub(crate) fn pf_masks_for_nstr(nstr: usize) -> &'static [u8] {
+    match nstr {
+        0 => &[0u8],
+        1 => &[0u8, 0b001],
+        2 => &[0u8, 0b001, 0b011],
+        _ => &[0u8, 0b001, 0b011, 0b111],
+    }
+}
+
+pub(crate) type PfLocalGroup = (
+    [i32; SIFT_SLC_MAX_STR],
+    [u32; SIFT_SLC_MAX_VAL],
+    [f64; SIFT_SLC_MAX_VAL],
+);
+
+pub(crate) fn pf_group_fact_elems(
+    mask: u8,
+    nval_c: usize,
+    elem_str_ids: &[[i32; SIFT_SLC_MAX_STR]],
+    elem_vals: &[[Option<f64>; SIFT_SLC_MAX_VAL]],
+    local: &mut Vec<PfLocalGroup>,
+) {
+    local.clear();
+    for (sids, vals) in elem_str_ids.iter().zip(elem_vals.iter()) {
+        let mut msid = [-1i32; SIFT_SLC_MAX_STR];
+        for s in 0..SIFT_SLC_MAX_STR {
+            if (mask & (1u8 << s)) != 0 {
+                msid[s] = sids[s];
+            }
+        }
+        let pos = if let Some(p) = local.iter().position(|e| e.0 == msid) {
+            p
+        } else {
+            local.push((msid, [0; SIFT_SLC_MAX_VAL], [0.0; SIFT_SLC_MAX_VAL]));
+            local.len() - 1
+        };
+        for v in 0..nval_c {
+            if let Some(fv) = vals[v] {
+                local[pos].1[v] += 1;
+                local[pos].2[v] += fv;
+            }
+        }
+    }
+}
+
+pub(crate) fn pf_fold_fact_acc(
+    acc: &mut SlcPfCellAcc,
+    member_id: i64,
+    nval_c: usize,
+    pf_grp: &SiftScopeListCubePfGroup,
+    vcnt: &[u32; SIFT_SLC_MAX_VAL],
+    vsum: &[f64; SIFT_SLC_MAX_VAL],
+) -> bool {
+    acc.fact_count += 1;
+    acc.members.insert(member_id);
+    for v in 0..nval_c {
+        if vcnt[v] == 0 {
+            continue;
+        }
+        let favg = vsum[v] / f64::from(vcnt[v]);
+        if !favg.is_finite() {
+            return false;
+        }
+        fold_val_sample(
+            &mut acc.val_fact_count[v],
+            &mut acc.val_fact_sum[v],
+            &mut acc.val_fact_comp[v],
+            &mut acc.val_fact_min[v],
+            &mut acc.val_fact_max[v],
+            1,
+            favg,
+            favg,
+            favg,
+        );
+        if pf_grp.has_bins[v] != 0 {
+            let b = classify_bin5(favg, pf_grp.bin_cut[v]);
+            acc.val_fact_bins[v][b] += 1;
+        }
+    }
+    true
 }
 
 impl PfBuilder {
@@ -341,44 +440,12 @@ impl PfBuilder {
             return true;
         }
         self.active = true;
-        let masks: &[u8] = match nstr {
-            0 => &[0u8],
-            1 => &[0u8, 0b001],
-            2 => &[0u8, 0b001, 0b011],
-            _ => &[0u8, 0b001, 0b011, 0b111],
-        };
+        let masks = pf_masks_for_nstr(nstr);
         let nval_c = nval.min(SIFT_SLC_MAX_VAL);
         let pf_grp = self.groups[gi];
-
-        // Scratch per-fact grouping buffer (typically 1..8 entries).
-        let mut local: Vec<(
-            [i32; SIFT_SLC_MAX_STR],
-            [u32; SIFT_SLC_MAX_VAL],
-            [f64; SIFT_SLC_MAX_VAL],
-        )> = Vec::with_capacity(elem_str_ids.len().min(16));
-
+        let mut local: Vec<PfLocalGroup> = Vec::with_capacity(elem_str_ids.len().min(16));
         for &mask in masks {
-            local.clear();
-            for (sids, vals) in elem_str_ids.iter().zip(elem_vals.iter()) {
-                let mut msid = [-1i32; SIFT_SLC_MAX_STR];
-                for s in 0..SIFT_SLC_MAX_STR {
-                    if (mask & (1u8 << s)) != 0 {
-                        msid[s] = sids[s];
-                    }
-                }
-                let pos = if let Some(p) = local.iter().position(|e| e.0 == msid) {
-                    p
-                } else {
-                    local.push((msid, [0; SIFT_SLC_MAX_VAL], [0.0; SIFT_SLC_MAX_VAL]));
-                    local.len() - 1
-                };
-                for v in 0..nval_c {
-                    if let Some(fv) = vals[v] {
-                        local[pos].1[v] += 1;
-                        local[pos].2[v] += fv;
-                    }
-                }
-            }
+            pf_group_fact_elems(mask, nval_c, elem_str_ids, elem_vals, &mut local);
             for &(msid, vcnt, vsum) in &local {
                 let key = SlcPfCellKey {
                     scope_key,
@@ -388,31 +455,8 @@ impl PfBuilder {
                     str_id: msid,
                 };
                 let acc = self.cells.entry(key).or_default();
-                acc.fact_count += 1;
-                acc.members.insert(member_id);
-                for v in 0..nval_c {
-                    if vcnt[v] == 0 {
-                        continue;
-                    }
-                    let favg = vsum[v] / f64::from(vcnt[v]);
-                    if !favg.is_finite() {
-                        return false;
-                    }
-                    fold_val_sample(
-                        &mut acc.val_fact_count[v],
-                        &mut acc.val_fact_sum[v],
-                        &mut acc.val_fact_comp[v],
-                        &mut acc.val_fact_min[v],
-                        &mut acc.val_fact_max[v],
-                        1,
-                        favg,
-                        favg,
-                        favg,
-                    );
-                    if pf_grp.has_bins[v] != 0 {
-                        let b = classify_bin5(favg, pf_grp.bin_cut[v]);
-                        acc.val_fact_bins[v][b] += 1;
-                    }
+                if !pf_fold_fact_acc(acc, member_id, nval_c, &pf_grp, &vcnt, &vsum) {
+                    return false;
                 }
             }
         }

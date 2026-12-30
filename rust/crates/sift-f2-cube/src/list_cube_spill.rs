@@ -49,7 +49,7 @@ where
     kept
 }
 
-fn kway_merge_runs<K, V>(
+pub(crate) fn kway_merge_runs<K, V>(
     file: &File,
     runs: &[(u64, u64)],
     host: Option<&dyn Host>,
@@ -98,7 +98,7 @@ where
 
 #[derive(Debug)]
 pub(crate) struct SlcSpillState {
-    file: File,
+    pub(crate) file: File,
     write_pos: u64,
     pub(crate) slc_runs: Vec<(u64, u64)>,
     pub(crate) pf_runs: Vec<(u64, u64)>,
@@ -159,7 +159,7 @@ impl SlcSpillState {
         Ok(())
     }
 
-    fn write_grouped_run<K, V>(
+    pub(crate) fn write_grouped_run<K, V>(
         &mut self,
         kept: &[(K, V)],
         key_of: impl Fn(&K) -> i64,
@@ -305,7 +305,7 @@ impl SlcSpillState {
     }
 }
 
-struct SpillCursor<'a> {
+pub(crate) struct SpillCursor<'a> {
     file: &'a File,
     pos: u64,
     end: u64,
@@ -345,13 +345,13 @@ impl<'a> SpillCursor<'a> {
         Ok(())
     }
 
-    fn read_u32(&mut self) -> Result<u32, SiftError> {
+    pub(crate) fn read_u32(&mut self) -> Result<u32, SiftError> {
         let mut b = [0u8; 4];
         self.read_exact(&mut b)?;
         Ok(u32::from_le_bytes(b))
     }
 
-    fn read_exact(&mut self, mut dst: &mut [u8]) -> Result<(), SiftError> {
+    pub(crate) fn read_exact(&mut self, mut dst: &mut [u8]) -> Result<(), SiftError> {
         while !dst.is_empty() {
             if self.bpos < self.blen {
                 let take = dst.len().min(self.blen - self.bpos);

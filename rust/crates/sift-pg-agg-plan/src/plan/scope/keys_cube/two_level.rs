@@ -75,6 +75,7 @@ pub(super) enum InnerCol {
     FactAvg(u8),
     ElemCount { fclause: i32 },
     Const(u64),
+    FactDim(i32),
 }
 
 pub(super) fn query_plain_agg_shape(root: *mut sift_abi::HostPlannerInfo) -> Result<bool, SiftError> {
@@ -321,6 +322,7 @@ unsafe fn compile_inner_spec(
     inner_mask_out: &mut u8,
     val_nn_mask_out: &mut u8,
     cols_out: &mut Vec<InnerCol>,
+    fact_dim_out: &mut Option<super::two_level_dim::FactDimMatch>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let pl = &mut *p;
@@ -365,6 +367,7 @@ unsafe fn compile_inner_spec(
         let mut id_attno = 0i16;
         let mut id_notnull = false;
         let mut inner_mask = 0u8;
+        let mut fact_dim: Option<super::two_level_dim::FactDimMatch> = None;
         for i in 0..ng {
             let expr = cat::sort_expression(list_nth(ptr_addr(r6.2), i)?, tlist)?;
             if let Some(lk) = lookup {
@@ -387,23 +390,30 @@ unsafe fn compile_inner_spec(
                 continue;
             }
             let (t, bare) = strip_relabel(ptr_addr(expr))?;
-            if t != 1 {
-                return Ok(false);
+            if t == 1 {
+                let v0 = scope_pg::variable(bare, 0)?;
+                let att = v0[1] as i16;
+                if v0[0] == fid && v0[2] == 0 && att > 0 {
+                    if index_col(p, addr_ptr(bare))? == pl.layout.member_col
+                        || att == fact_attno(p, pl.layout.member_col)?
+                    {
+                        continue;
+                    }
+                    if table_col_is_unique(fact_relid, att)? {
+                        id_attno = att;
+                        id_notnull = bms_is_member(i32::from(att), fnn)?;
+                        continue;
+                    }
+                }
             }
-            let v0 = scope_pg::variable(bare, 0)?;
-            let att = v0[1] as i16;
-            if v0[0] != fid || v0[2] != 0 || att <= 0 {
-                return Ok(false);
-            }
-            if index_col(p, addr_ptr(bare))? == pl.layout.member_col
-                || att == fact_attno(p, pl.layout.member_col)?
-            {
-                continue;
-            }
-            if table_col_is_unique(fact_relid, att)? {
-                id_attno = att;
-                id_notnull = bms_is_member(i32::from(att), fnn)?;
-                continue;
+            if let Some(fd) = super::two_level_dim::match_fact_dim_expr(pl, ptr_addr(expr))? {
+                if fact_dim.is_none() {
+                    fact_dim = Some(fd);
+                    continue;
+                }
+                if super::two_level_dim::fact_dim_compatible(fact_dim.as_ref(), Some(&fd))? {
+                    continue;
+                }
             }
             return Ok(false);
         }
@@ -457,13 +467,27 @@ unsafe fn compile_inner_spec(
                 if v0[0] == fid && v0[2] == 0 {
                     if att == id_attno {
                         cols_out[resno - 1] = InnerCol::FactId;
+                        continue;
                     } else if index_col(p, addr_ptr(bare))? == pl.layout.member_col
                         || att == fact_attno(p, pl.layout.member_col)?
                     {
                         cols_out[resno - 1] = InnerCol::MemberId;
+                        continue;
                     }
                 }
-                continue;
+            }
+            if t != ST_AGGREF
+                && let Some(fd) = super::two_level_dim::match_fact_dim_expr(pl, e)?
+            {
+                if fact_dim.is_none() {
+                    fact_dim = Some(fd);
+                    cols_out[resno - 1] = InnerCol::FactDim(fd.dim_idx);
+                    continue;
+                }
+                if super::two_level_dim::fact_dim_compatible(fact_dim.as_ref(), Some(&fd))? {
+                    cols_out[resno - 1] = InnerCol::FactDim(fd.dim_idx);
+                    continue;
+                }
             }
             if t == ST_AGGREF
                 && let Some(ic) =
@@ -475,6 +499,7 @@ unsafe fn compile_inner_spec(
         *id_attno_out = id_attno;
         *inner_mask_out = inner_mask;
         *val_nn_mask_out = val_nn_mask;
+        *fact_dim_out = fact_dim;
         Ok(true)
     }
 }
@@ -655,6 +680,7 @@ unsafe fn try_two_level_pair(
                 let mut union_period_atts = Vec::new();
                 let (mut id_attno, mut inner_mask, mut val_nn_mask) = (0i16, 0u8, 0u8);
                 let mut cols = Vec::new();
+                let mut fact_dim = None;
                 if !compile_inner_spec(
                     &mut cand,
                     subroot,
@@ -665,6 +691,7 @@ unsafe fn try_two_level_pair(
                     &mut inner_mask,
                     &mut val_nn_mask,
                     &mut cols,
+                    &mut fact_dim,
                 )? {
                     continue;
                 }
@@ -724,6 +751,16 @@ unsafe fn try_two_level_pair(
                         Some(InnerCol::Month) => {
                             cand.spec.by_month = true;
                             sift_rs_scope_plan_add_col(&mut cand, gexpr, SCOPE_COL_MONTH);
+                        }
+                        Some(InnerCol::FactDim(_)) => {
+                            if !super::two_level_dim::register_outer_fact_dim_opt(
+                                &mut cand,
+                                gexpr,
+                                fact_dim.as_ref(),
+                            )? {
+                                grp_ok = false;
+                                break;
+                            }
                         }
                         _ => {
                             grp_ok = false;
