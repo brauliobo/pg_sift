@@ -1,5 +1,5 @@
 use sift_abi::xid::{fxid_is_normal, xid_is_normal};
-use sift_f2_l0::l0_wire::{L0SlabPageHeader, shard_pd_add_raw, shard_pd_format_raw, shard_slab_add_batch_raw};
+use sift_f2_l0::l0_wire::{L0SlabPageHeader, shard_slab_add_batch_raw};
 use sift_f2_l0::l0_wire::{raw_page_reset_body, shard_slab_format_raw};
 use sift_f2_l0::oldest::{pend_del_page_oldest, slab_page_oldest};
 use sift_f2_l0::pend_del::{PendDelPageHeader, SIFT_PD_TID_SUCC};
@@ -43,13 +43,14 @@ fn slab_page(writers: &[u32]) -> [u8; BLCKSZ] {
 
 fn pend_del_page(deleters: &[(u64, u32)]) -> [u8; BLCKSZ] {
     let mut page = page();
-    shard_pd_format_raw(&mut page, 88, 1);
-    for (tid, xmax) in deleters {
-        let mut record = [0; 16];
+    let oldest = oldest_normal(deleters.iter().filter(|d| d.0 & SIFT_PD_TID_SUCC == 0).map(|d| d.1));
+    store_min(&mut page, 16, oldest.unwrap_or(0));
+    for (record, (tid, xmax)) in page[DATA + 32..].chunks_mut(16).zip(deleters) {
         record[0..8].copy_from_slice(&tid.to_le_bytes());
         record[8..12].copy_from_slice(&xmax.to_le_bytes());
-        shard_pd_add_raw(&mut page, &record, 1, u64::from);
     }
+    let lower = (DATA + 32 + deleters.len() * 16) as u16;
+    page[12..14].copy_from_slice(&lower.to_le_bytes());
     page
 }
 

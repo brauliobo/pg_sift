@@ -8,9 +8,8 @@ use sift_f2_l0::gbuf_algo::{
 use sift_f2_l0::l0_wire::{
     L0SlabPageHeader, SIFT_L0_FLUSH_ASYNC, SIFT_L0_FLUSH_NONE, SIFT_L0_FLUSH_NOW, SIFT_L0_SLAB_HEAPREF,
     SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, href_eff_limits, href_page_takes, l0_hot_result, part_desc_f21_flags,
-    raw_page_free, raw_page_reset_body, shard_dir_flush_want, shard_pd_add_raw, shard_pd_format_raw,
-    shard_slab_add_batch_raw, shard_slab_format_raw, slab_chain_has_room, slab_page_is_href, slab_page_lsn,
-    slab_stamp_accumulate, slab_watchdog_due,
+    raw_page_free, raw_page_reset_body, shard_dir_flush_want, shard_slab_add_batch_raw, shard_slab_format_raw,
+    slab_chain_has_room, slab_page_is_href, slab_page_lsn, slab_stamp_accumulate, slab_watchdog_due,
 };
 use sift_f2_wire::page::BLCKSZ;
 
@@ -136,17 +135,6 @@ fn l0_wire_raw_page_and_limits_roundtrip() {
     assert_eq!(info2.min_xid, 999);
     assert_eq!(info2.max_xid, 999);
 
-    // Pending-delete raw formatting + append.
-    let mut pd = [0u8; BLCKSZ];
-    raw_page_reset_body(&mut pd);
-    shard_pd_format_raw(&mut pd, 88, 2);
-    let mut del_rec = [0u8; 16];
-    del_rec[0..8].copy_from_slice(&42u64.to_le_bytes());
-    del_rec[8..12].copy_from_slice(&100u32.to_le_bytes());
-    shard_pd_add_raw(&mut pd, &del_rec, 1, u64::from);
-    assert_eq!(u16::from_le_bytes([pd[30], pd[31]]), 1);
-    assert_eq!(u64::from_le_bytes(pd[40..48].try_into().unwrap()), 100);
-
     // Stamp accumulation + chain room + watchdog + shard flush want.
     let (mut lsn, mut pages, mut count, mut mxid) = (0u64, 0u32, 0u64, 0u64);
     slab_stamp_accumulate(&mut lsn, &mut pages, &mut count, &mut mxid, 55, true, 10, 500);
@@ -156,9 +144,9 @@ fn l0_wire_raw_page_and_limits_roundtrip() {
     assert!(slab_watchdog_due(2048, 1, false, 4096));
     assert!(!slab_watchdog_due(10, 1, false, 4096));
 
-    assert_eq!(shard_dir_flush_want(2, &[10, 10], &[1, 1], &[0, 0], 128, 4096), SIFT_L0_FLUSH_NONE);
-    assert_eq!(shard_dir_flush_want(2, &[5000, 4000], &[2, 2], &[0, 0], 128, 4096), SIFT_L0_FLUSH_ASYNC);
-    assert_eq!(shard_dir_flush_want(2, &[10, 10], &[80, 60], &[0, 0], 128, 4096), SIFT_L0_FLUSH_NOW);
+    assert_eq!(shard_dir_flush_want(2, &[10, 10], &[1, 1], 128, 4096), SIFT_L0_FLUSH_NONE);
+    assert_eq!(shard_dir_flush_want(2, &[5000, 4000], &[2, 2], 128, 4096), SIFT_L0_FLUSH_ASYNC);
+    assert_eq!(shard_dir_flush_want(2, &[10, 10], &[80, 60], 128, 4096), SIFT_L0_FLUSH_NOW);
 
     // Part desc F21/F23/F24 flags.
     assert_eq!(part_desc_f21_flags(1, 0), 0);

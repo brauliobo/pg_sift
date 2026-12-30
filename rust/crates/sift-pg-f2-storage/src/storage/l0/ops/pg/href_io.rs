@@ -8,12 +8,11 @@ use crate::f2::storage::l0::ops::href_fetch::{CHrefHeap, CHrefTuple, CHrefVis};
 use crate::f2::storage::l0::ops::shard_dir::{CL0PageIO, sift_r3_l0_shard_apply};
 use crate::f2::storage::l0::uniq::CL0HeapRef;
 use crate::f2::storage::part::base::format_abi::sift_r3_pf_page_init_part;
-use crate::f2::storage::root::stor::stor_globals;
+use crate::f2::storage::root::stor::{CL0GcReq, stor_globals};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_base::pg::frame::pg_result;
 pub use sift_pg_table::types::CSiftXlog;
 /// C-ABI mirror of `SiftHrefIo` (632 bytes).
@@ -411,39 +410,13 @@ pub unsafe fn sift_r3_l0h_gc_submit_href_try(
     bytes: u32,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    #[repr(C)]
-    struct GcReq {
-        locator: CRelFileLocator,
-        _p0: u32,
-        part_id: u64,
-        shard_id: u16,
-        _p1: u16,
-        expect_slab_blk: u32,
-        expect_pd_blk: u32,
-        _p2: u32,
-        rec: *const c_void,
-        rec_bytes: u32,
-        _p3: [u32; 5],
-    }
-    let req = GcReq {
-        locator: unsafe { *loc },
-        _p0: 0,
-        part_id,
-        shard_id,
-        _p1: 0,
-        expect_slab_blk: anchor,
-        expect_pd_blk: INVALID_BLOCK_NUMBER,
-        _p2: 0,
-        rec: refs.cast(),
-        rec_bytes: bytes,
-        _p3: [0; 5],
-    };
+    let req = CL0GcReq::new(unsafe { *loc }, part_id, shard_id, anchor, refs.cast(), bytes);
     unsafe extern "C" fn apply_cb(c: *mut c_void, items: *const *mut c_void, n: u32) {
         unsafe {
             pg_result(ptr::null_mut(), || sift_r3_l0_shard_apply(c, items, n));
         }
     }
-    *out = unsafe { sift_l0_gc_submit(gc, (&raw const req).cast(), (apply_cb as *const u8).cast(), ctx.cast_mut()) };
+    *out = unsafe { sift_l0_gc_submit(gc, &req, (apply_cb as *const u8).cast(), ctx.cast_mut()) };
     Ok(())
 }
 

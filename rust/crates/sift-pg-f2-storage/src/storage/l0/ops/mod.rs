@@ -256,7 +256,6 @@ pub(crate) unsafe fn sift_r3_l0_hot_page_info(
     ptype_out: &mut u16,
     is_dir_out: &mut bool,
     page_rows_out: &mut u32,
-    nrecs_out: &mut u16,
     max_xid_out: &mut u64,
 ) {
     unsafe {
@@ -271,7 +270,6 @@ pub(crate) unsafe fn sift_r3_l0_hot_page_info(
         *ptype_out = ptype;
         *is_dir_out = is_dir;
         *page_rows_out = if slab_non_dir { u32::from(u16::from_le_bytes([page[24 + 16], page[24 + 17]])) } else { 0 };
-        *nrecs_out = if ptype == SIFT_PT_PEND_DEL { u16::from_le_bytes([page[24 + 6], page[24 + 7]]) } else { 0 };
         *max_xid_out = if slab_non_dir {
             u64::from_le_bytes([
                 page[24 + 32],

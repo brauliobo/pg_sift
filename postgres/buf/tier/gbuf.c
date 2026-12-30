@@ -587,8 +587,8 @@ st_op_core(uint32 op, StorageAccess *r) {
 			if (r->mode == 0)
 				io->release(io->ctx, &blk, 1);
 			else {
-				const char *pg = io->read_lock(io->ctx, blk, r->mode == 1 ? SIFT_PT_PEND_DEL : SIFT_PT_L0_SLAB);
-				r->mode == 1 ? (void) (r->block = SIFT_L0_PD(pg)->prev_blk) : (void) (r->value = SIFT_L0_SL(pg)->chain_rows);
+				const char *pg = io->read_lock(io->ctx, blk, SIFT_PT_L0_SLAB);
+				r->value = SIFT_L0_SL(pg)->chain_rows;
 				io->read_unlock(io->ctx, blk);
 			}
 		}

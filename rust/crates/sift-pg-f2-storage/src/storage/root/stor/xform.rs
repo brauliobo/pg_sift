@@ -124,22 +124,25 @@ pub unsafe fn sift_f2d_phase_stage_decode(which: c_int) {
     unsafe { StoreLayout::run(7, 40 + which.clamp(0, 3)) };
 }
 const SIFT_L0_GC_PAYLOAD_OFF: usize = 128;
-#[repr(C)]
 pub(crate) struct CL0GcReq {
     locator: CRelFileLocator,
-    _pad0: u32,
-    part_id: u64,
     shard_id: u16,
-    _pad1: u16,
+    part_id: u64,
     expect_slab_blk: u32,
-    expect_pd_blk: u32,
-    _pad2: u32,
-    rec: *const c_void,
     rec_bytes: u32,
-    _pad3: u32,
-    dels: *const c_void,
-    ndels: u16,
-    _pad4: [u16; 3],
+    rec: *const c_void,
+}
+impl CL0GcReq {
+    pub(crate) fn new(
+        locator: CRelFileLocator,
+        part_id: u64,
+        shard_id: u16,
+        expect_slab_blk: u32,
+        rec: *const c_void,
+        rec_bytes: u32,
+    ) -> Self {
+        Self { locator, shard_id, part_id, expect_slab_blk, rec_bytes, rec }
+    }
 }
 #[repr(C)]
 struct CL0GcSlotHdr {
@@ -149,53 +152,39 @@ struct CL0GcSlotHdr {
     result: u32,
     out: u64,
     slab_bytes: u32,
-    ndels: u16,
     shard_id: u16,
+    _pad: u16,
     locator: CRelFileLocator,
     _pad0: u32,
     part_id: u64,
     expect_slab_blk: u32,
-    expect_pd_blk: u32,
+    _pad1: u32,
 }
-const _: () = assert!(size_of::<CL0GcReq>() == 72);
 const _: () = assert!(size_of::<CL0GcSlotHdr>() == 64);
 pub(crate) unsafe fn sift_f2d_l0_gc_submit_try(
     gc: *mut c_void,
-    req_ptr: *const CL0GcReq,
+    req: &CL0GcReq,
     apply: *const c_void,
     ctx: *mut c_void,
     res_out: *mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let req = &*req_ptr;
-        let dels_bytes = usize::from(req.ndels) * 16;
-        let total = SIFT_L0_GC_PAYLOAD_OFF + (req.rec_bytes as usize) + dels_bytes;
-        let mut buf = vec![0u64; total.max(SIFT_L0_GC_PAYLOAD_OFF).div_ceil(8)];
+        let total = SIFT_L0_GC_PAYLOAD_OFF + (req.rec_bytes as usize);
+        let mut buf = vec![0u64; total.div_ceil(8)];
         let buf_bytes = buf.as_mut_ptr().cast::<u8>();
         let hdr = &mut *buf.as_mut_ptr().cast::<CL0GcSlotHdr>();
         hdr.procno = crate::f2::storage::root::stor::stor_sift_globals().xid as i32;
         hdr.slab_bytes = req.rec_bytes;
-        hdr.ndels = req.ndels;
         hdr.shard_id = req.shard_id;
         hdr.locator = req.locator;
         hdr.part_id = req.part_id;
         hdr.expect_slab_blk = req.expect_slab_blk;
-        hdr.expect_pd_blk = req.expect_pd_blk;
         if req.rec_bytes > 0 {
             {
                 sift_pg_base::guard::copy_opt(
                     req.rec.cast::<u8>(),
                     buf_bytes.add(SIFT_L0_GC_PAYLOAD_OFF),
                     req.rec_bytes as usize,
-                );
-            }
-        }
-        if dels_bytes > 0 {
-            {
-                sift_pg_base::guard::copy_opt(
-                    req.dels.cast::<u8>(),
-                    buf_bytes.add(SIFT_L0_GC_PAYLOAD_OFF + req.rec_bytes as usize),
-                    dels_bytes,
                 );
             }
         }
@@ -232,21 +221,13 @@ pub unsafe fn sift_f2d_l0_io_release_one_try(io: *const c_void, blk: u32) -> Res
     let mut r = StorageAccess { oid: blk, ..StorageAccess::new(10, 0, io) };
     unsafe { r.open_result() }
 }
-pub unsafe fn sift_f2d_l0_pd_prev_try(io: *const c_void, blk: u32, prev_out: *mut u32) -> Result<(), SiftError> {
-    unsafe {
-        let mut r = StorageAccess { oid: blk, ..StorageAccess::new(10, 1, io) };
-        { r.open_result() }?;
-        *prev_out = r.block;
-        Ok(())
-    }
-}
 pub unsafe fn sift_f2d_l0_slab_chain_rows_try(
     io: *const c_void,
     blk: u32,
     rows_out: *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut r = StorageAccess { oid: blk, ..StorageAccess::new(10, 2, io) };
+        let mut r = StorageAccess { oid: blk, ..StorageAccess::new(10, 1, io) };
         { r.open_result() }?;
         *rows_out = r.value;
         Ok(())

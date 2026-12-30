@@ -163,17 +163,14 @@ extern void sift_stage_del_stream(SiftTxnStage *st, Snapshot snap, void (*emit) 
 #define SIFT_L0_GC_MAX_BATCH		16
 #define SIFT_L0_GC_MAX_SHARDS		8
 #define SIFT_L0_GC_SHARD_MASK		UINT16_C(0x00FF)
-typedef SiftPendDelRec SiftL0GcDel;
 typedef struct SiftL0GcSlotHdr
 {
 	SiftCombHdr hdr;
 	uint32		slab_bytes;		/* the pre-encoded batch record at payload[0] */
-	uint16		ndels;			/* SiftL0GcDel[] at payload[slab_bytes], 0..SIFT_L0_GC_MAX_DELS */
 	uint16		shard_id;
 	RelFileLocator locator;
 	uint64		part_id;
 	BlockNumber expect_slab_blk;	/* the anchor (directory or single slab) the writer routed to */
-	BlockNumber expect_pd_blk;
 } SiftL0GcSlotHdr;
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftL0GcSlot
 {

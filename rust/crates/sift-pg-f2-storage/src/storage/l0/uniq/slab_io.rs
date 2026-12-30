@@ -13,9 +13,8 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_l0::l0_wire::{
-    L0SlabPageHeader, SIFT_L0_HEAPREF_CAP, SIFT_L0_SHARD_ABS_MAX, SIFT_L0_SHARD_DIR_MAGIC, SIFT_L0_SHARD_DIR_SIZE,
-    SIFT_L0_SLAB_HDR_SIZE, SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED,
-    inspect_slab_page, l0_slab_sum_ok, slab_page_lsn,
+    L0SlabPageHeader, SIFT_L0_HEAPREF_CAP, SIFT_L0_SHARD_DIR_SIZE, SIFT_L0_SLAB_HDR_SIZE, SIFT_L0_SLAB_HEAPREF,
+    SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, inspect_slab_page, l0_slab_sum_ok, slab_page_lsn,
 };
 use sift_f2_l0::wire::INVALID_BLOCK_NO;
 use sift_f2_wire::page::{PageReader, SiftPageType};
@@ -66,13 +65,7 @@ pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
                     part_id as u32
                 )));
             }
-            let d = ptr::read_unaligned(page.as_ptr().add(24 + SIFT_L0_SLAB_HDR_SIZE).cast::<CL0ShardDirData>());
-            if d.dir_magic != SIFT_L0_SHARD_DIR_MAGIC || usize::from(d.nshards) > SIFT_L0_SHARD_ABS_MAX {
-                return Err(corrupt_err(format!(
-                    "Block {tail}: the shard directory of partition {} names {} shards.",
-                    part_id as u32, d.nshards
-                )));
-            }
+            let d = CL0ShardDirData::decode(page, tail)?;
             write_opt(dir, d);
             write_opt(dir_sealed, (hdr.flags & SIFT_L0_SLAB_SEALED) != 0);
         }

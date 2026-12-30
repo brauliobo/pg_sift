@@ -21,8 +21,13 @@ pub(crate) fn l0_scan_impl(
                 }
                 return Ok(());
             }
-            let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>();
-            let d = ptr::read_unaligned(sl.add(1).cast::<CL0ShardDirData>());
+            let d = match CL0ShardDirData::decode(&*pg.cast::<[u8; SIFT_RS_BLCKSZ]>(), blk) {
+                Ok(d) => d,
+                Err(e) => {
+                    sift_r3_l0h_io_rdunlock(io, blk);
+                    return Err(e);
+                }
+            };
             if v.page.is_some()
                 && let Err(e) = sift_r3_l0s_visit_page_try(v, blk, pg)
             {
@@ -30,12 +35,6 @@ pub(crate) fn l0_scan_impl(
                 return Err(e);
             }
             scan_unlock(io, v, blk)?;
-            if (d.nshards as u32) > SIFT_L0_SHARD_ABS_MAX as u32 {
-                return Err(corrupt_err(format!(
-                    "sift: the L0 directory at block {blk} names {} shards, past the {SIFT_L0_SHARD_ABS_MAX} a directory holds",
-                    d.nshards
-                )));
-            }
             for s in 0..d.nshards as usize {
                 if v.slab.is_some() {
                     let spg = sift_r3_l0h_io_rdlock_try(io, d.slab_tail[s], SIFT_PT_L0_SLAB)?;
@@ -47,11 +46,8 @@ pub(crate) fn l0_scan_impl(
                     if has_rows {
                         sift_r3_l0s_visit_slab_try(v, d.slab_tail[s])?;
                     }
-                } else {
-                    if !scan_slab_chain(io, d.slab_tail[s], v, ptr::null())? || visit_stop(v)? {
-                        return Ok(());
-                    }
-                    scan_pd_chain(io, d.pd_tail[s], v)?;
+                } else if !scan_slab_chain(io, d.slab_tail[s], v, ptr::null())? || visit_stop(v)? {
+                    return Ok(());
                 }
             }
             blk = if follow_draining && !visit_stop(v)? { d.draining_slab_blk } else { INVALID_BLOCK_NUMBER };
@@ -81,7 +77,6 @@ pub unsafe extern "C" fn sift_l0_hot_init(t: *mut SiftL0HotTable, tranche: c_int
         e.claimed.store(0, Ordering::Relaxed);
         for s in 0..8 {
             e.tail[s].store(INVALID_BLOCK_NUMBER, Ordering::Relaxed);
-            e.pd_tail[s].store(INVALID_BLOCK_NUMBER, Ordering::Relaxed);
         }
     }
 }
@@ -322,29 +317,16 @@ pub unsafe fn sift_r3_l0_flush_seal(
             sift_r3_l0s_gc_unlock_shards(fr.gc, held.as_ptr(), nheld);
         }
         let old2 = dir_read_impl(fr.io, fr.old_dir)?;
-        let mut targets: Vec<(u32, bool)> = Vec::with_capacity(17);
-        for s in 0..old2.nshards as usize {
-            targets.push((old2.slab_tail[s], false));
-            if old2.pd_tail[s] != INVALID_BLOCK_NUMBER {
-                targets.push((old2.pd_tail[s], true));
-            }
-        }
-        targets.push((fr.old_dir, false));
+        let mut targets = old2.slab_tail[..usize::from(old2.nshards)].to_vec();
+        targets.push(fr.old_dir);
         for chunk in targets.chunks(SIFT_L0_REC_PAGES) {
             sift_r3_l0h_io_rec_begin_try(fr.io)?;
-            for &(blk, is_pd) in chunk {
-                let ptype = if is_pd { SIFT_PT_PEND_DEL } else { SIFT_PT_L0_SLAB };
-                let pg = sift_r3_l0h_io_rec_page_try(fr.io, blk, ptype, false)?;
-                if is_pd {
-                    let hdr = &mut *sift_r3_pf_page_data(pg).cast::<super::CPendDelHdr>();
-                    hdr.flags |= SIFT_PEND_DEL_SEALED;
+            for &blk in chunk {
+                let pg = sift_r3_l0h_io_rec_page_try(fr.io, blk, SIFT_PT_L0_SLAB, false)?;
+                if ((*sift_r3_pf_page_data(pg).cast::<L0SlabPageHeader>()).flags & SIFT_L0_SLAB_HEAPREF) != 0 {
+                    sift_l0_href_seal(pg);
                 } else {
-                    let sflags = (*sift_r3_pf_page_data(pg).cast::<sift_f2_l0::l0_wire::L0SlabPageHeader>()).flags;
-                    if (sflags & SIFT_L0_SLAB_HEAPREF) != 0 {
-                        sift_l0_href_seal(pg);
-                    } else {
-                        slab_seal(pg);
-                    }
+                    slab_seal(pg);
                 }
             }
             sift_r3_l0h_io_rec_done_try(fr.io)?;
@@ -366,7 +348,7 @@ pub unsafe fn sift_r3_l0_flush_publish(
         let mut live = dir_read_impl(fr.io, fr.active_dir)?;
         let mut totals = CL0Totals::default();
         sift_r3_l0s_dir_totals_try(fr.io, fr.active_dir, live, false, &mut totals)?;
-        let cold = totals.rows == 0 && totals.pd_pages == 0; // _pad is pd_pages at offset 12
+        let cold = totals.rows == 0;
         let mut v2 = INVALID_BLOCK_NUMBER;
         if !cold {
             sift_r3_l0h_io_alloc_try(fr.io, &mut v2)?;

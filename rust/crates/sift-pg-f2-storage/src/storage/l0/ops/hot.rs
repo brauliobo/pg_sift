@@ -116,7 +116,7 @@ fn hot_entry(
     }
 }
 unsafe extern "C" fn count_rows_cb(ctx: *mut c_void, _blk: u32, pg: *const c_char) {
-    let (_lsn, _lower, ptype, is_dir, prows, _nrecs, _max_xid) = unsafe { read_hot_page_info(pg) };
+    let (_lsn, _lower, ptype, is_dir, prows, _max_xid) = unsafe { read_hot_page_info(pg) };
     unsafe {
         if ptype == SIFT_PT_L0_SLAB && !is_dir {
             let p = ctx.cast::<u64>();
@@ -125,7 +125,7 @@ unsafe extern "C" fn count_rows_cb(ctx: *mut c_void, _blk: u32, pg: *const c_cha
     }
 }
 unsafe extern "C" fn add_stamp_cb(ctx: *mut c_void, _blk: u32, pg: *const c_char) {
-    let (lsn, _lower, ptype, is_dir, prows, _nrecs, max_xid) = unsafe { read_hot_page_info(pg) };
+    let (lsn, _lower, ptype, is_dir, prows, max_xid) = unsafe { read_hot_page_info(pg) };
     unsafe {
         let st = &mut *ctx.cast::<CChainStamp>();
         st.lsn = st.lsn.wrapping_add(lsn);
@@ -482,19 +482,10 @@ pub unsafe fn sift_l0_hot_test_holders(rel: *mut HostRel, part_id: u64) -> u32 {
 }
 
 #[inline]
-unsafe fn read_hot_page_info(pg: *const c_char) -> (u64, u16, u16, bool, u32, u16, u64) {
-    let (mut lsn, mut lower, mut ptype, mut is_dir, mut prows, mut nrecs, mut max_xid) = (0, 0, 0, false, 0, 0, 0);
+unsafe fn read_hot_page_info(pg: *const c_char) -> (u64, u16, u16, bool, u32, u64) {
+    let (mut lsn, mut lower, mut ptype, mut is_dir, mut prows, mut max_xid) = (0, 0, 0, false, 0, 0);
     unsafe {
-        sift_r3_l0_hot_page_info(
-            pg,
-            &mut lsn,
-            &mut lower,
-            &mut ptype,
-            &mut is_dir,
-            &mut prows,
-            &mut nrecs,
-            &mut max_xid,
-        );
+        sift_r3_l0_hot_page_info(pg, &mut lsn, &mut lower, &mut ptype, &mut is_dir, &mut prows, &mut max_xid);
     }
-    (lsn, lower, ptype, is_dir, prows, nrecs, max_xid)
+    (lsn, lower, ptype, is_dir, prows, max_xid)
 }

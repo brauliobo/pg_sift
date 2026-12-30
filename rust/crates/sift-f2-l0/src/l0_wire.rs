@@ -2,7 +2,7 @@
 //! and batch header wire definitions matching `src/col/f2/l0/{slab,shard_dir,href,xlog}.h`.
 
 use sift_abi::xid::fxid_older;
-use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SIFT_PAGE_PAYLOAD, SiftPageType};
+use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SiftPageType};
 use sift_host::SiftError;
 
 use crate::wire::{
@@ -131,16 +131,16 @@ pub struct L0ShardDirData {
     pub slab_tail: [u32; SIFT_L0_SHARD_ABS_MAX],
     pub slab_pages: [u16; SIFT_L0_SHARD_ABS_MAX],
     pub slab_rows: [u32; SIFT_L0_SHARD_ABS_MAX],
-    pub pd_tail: [u32; SIFT_L0_SHARD_ABS_MAX],
-    pub pd_pages: [u16; SIFT_L0_SHARD_ABS_MAX],
+    pub reserved_blk: [u32; SIFT_L0_SHARD_ABS_MAX],
+    pub reserved_pages: [u16; SIFT_L0_SHARD_ABS_MAX],
 }
 
 const _: () = {
     assert!(size_of::<L0ShardDirData>() == SIFT_L0_SHARD_DIR_SIZE);
     assert!(core::mem::offset_of!(L0ShardDirData, slab_pages) == 56);
     assert!(core::mem::offset_of!(L0ShardDirData, slab_rows) == 72);
-    assert!(core::mem::offset_of!(L0ShardDirData, pd_tail) == 104);
-    assert!(core::mem::offset_of!(L0ShardDirData, pd_pages) == 136);
+    assert!(core::mem::offset_of!(L0ShardDirData, reserved_blk) == 104);
+    assert!(core::mem::offset_of!(L0ShardDirData, reserved_pages) == 136);
 };
 
 impl Default for L0ShardDirData {
@@ -155,8 +155,8 @@ impl Default for L0ShardDirData {
             slab_tail: [INVALID_BLOCK_NO; SIFT_L0_SHARD_ABS_MAX],
             slab_pages: [0; SIFT_L0_SHARD_ABS_MAX],
             slab_rows: [0; SIFT_L0_SHARD_ABS_MAX],
-            pd_tail: [INVALID_BLOCK_NO; SIFT_L0_SHARD_ABS_MAX],
-            pd_pages: [0; SIFT_L0_SHARD_ABS_MAX],
+            reserved_blk: [INVALID_BLOCK_NO; SIFT_L0_SHARD_ABS_MAX],
+            reserved_pages: [0; SIFT_L0_SHARD_ABS_MAX],
         }
     }
 }
@@ -167,32 +167,40 @@ impl L0ShardDirData {
         (self.dir_flags & SIFT_L0_DIR_HEAPREF) != 0
     }
 
-    pub fn decode(buf: &[u8]) -> Result<Self, SiftError> {
-        if buf.len() < SIFT_L0_SHARD_DIR_SIZE {
-            return Err(corrupt("L0SD shard directory payload truncated"));
-        }
-        let dir_magic = read_u32(buf, 0)?;
-        let nshards = read_u16(buf, 4)?;
-        if dir_magic != SIFT_L0_SHARD_DIR_MAGIC || usize::from(nshards) > SIFT_L0_SHARD_ABS_MAX {
-            return Err(corrupt("L0SD shard directory bad magic or nshards"));
-        }
+    /// Reads the directory of the slab page at block `blk`.
+    pub fn decode(page: &[u8; BLCKSZ], blk: u32) -> Result<Self, SiftError> {
+        let damaged = |what: String| SiftError::corrupt_index(format!("sift: the L0 directory at block {blk} {what}"));
+        let buf = &page[SIFT_PAGE_DATA_OFFSET + SIFT_L0_SLAB_HDR_SIZE..];
         let mut d = Self {
-            dir_magic,
-            nshards,
+            dir_magic: read_u32(buf, 0)?,
+            nshards: read_u16(buf, 4)?,
             dir_flags: read_u16(buf, 6)?,
             dir_gen: read_u64(buf, 8)?,
             draining_slab_blk: read_u32(buf, 16)?,
             pad: read_u32(buf, 20)?,
             ..Self::default()
         };
+        if d.dir_magic != SIFT_L0_SHARD_DIR_MAGIC {
+            return Err(damaged("does not start with its magic number".into()));
+        }
+        if usize::from(d.nshards) > SIFT_L0_SHARD_ABS_MAX {
+            return Err(damaged(format!(
+                "names {} shards, past the {SIFT_L0_SHARD_ABS_MAX} a directory holds",
+                d.nshards
+            )));
+        }
         for s in 0..SIFT_L0_SHARD_ABS_MAX {
             d.slab_tail[s] = read_u32(buf, 24 + s * 4)?;
             d.slab_pages[s] = read_u16(buf, 56 + s * 2)?;
             d.slab_rows[s] = read_u32(buf, 72 + s * 4)?;
-            d.pd_tail[s] = read_u32(buf, 104 + s * 4)?;
-            d.pd_pages[s] = read_u16(buf, 136 + s * 2)?;
+            d.reserved_blk[s] = read_u32(buf, 104 + s * 4)?;
+            d.reserved_pages[s] = read_u16(buf, 136 + s * 2)?;
         }
-        Ok(d)
+        let used = usize::from(d.nshards);
+        match (0..used).find(|&s| d.reserved_blk[s] != INVALID_BLOCK_NO || d.reserved_pages[s] != 0) {
+            Some(s) => Err(damaged(format!("names a chain of deletes for shard {s}, which no version of sift writes"))),
+            None => Ok(d),
+        }
     }
 }
 
@@ -496,68 +504,12 @@ pub fn shard_slab_add_batch_raw(pg: &mut [u8; BLCKSZ], rec: &[u8], fxid: u64) {
     }
 }
 
-/// Formats an open sharded pending-delete page (`pd_fmt` in `l0/href_pg_ext.c`).
-pub fn shard_pd_format_raw(pg: &mut [u8; BLCKSZ], prev: u32, chain_pages: u16) {
-    use crate::pend_del::{
-        SIFT_PEND_DEL_HDR_SIZE, SIFT_PEND_DEL_MAGIC, SIFT_PEND_DEL_PLAIN, SIFT_PEND_DEL_REV, SIFT_PEND_DEL_SHARD_DIR,
-        pd_set_chain_pages,
-    };
-    raw_page_reset_body(pg);
-    let lower = (24 + SIFT_PEND_DEL_HDR_SIZE) as u16;
-    pg[12..14].copy_from_slice(&lower.to_le_bytes());
-    let flags = pd_set_chain_pages(SIFT_PEND_DEL_REV | SIFT_PEND_DEL_SHARD_DIR | SIFT_PEND_DEL_PLAIN, chain_pages);
-    let pay = &mut pg[24..24 + SIFT_PEND_DEL_HDR_SIZE];
-    pay[0..4].copy_from_slice(&SIFT_PEND_DEL_MAGIC.to_le_bytes());
-    pay[4..6].copy_from_slice(&flags.to_le_bytes());
-    pay[6..8].copy_from_slice(&0u16.to_le_bytes());
-    pay[8..12].copy_from_slice(&prev.to_le_bytes());
-    pay[12..16].copy_from_slice(&0u32.to_le_bytes());
-    pay[16..24].copy_from_slice(&INVALID_FULL_XID.to_le_bytes());
-    pay[24..32].copy_from_slice(&INVALID_FULL_XID.to_le_bytes());
-}
-
-/// Appends raw 16-byte `SiftPendDelRec` entries to an open sharded pending-delete
-/// page and widens `min_xid`/`max_xid` (`pd_add`).
-pub fn shard_pd_add_raw(pg: &mut [u8; BLCKSZ], dels_raw: &[u8], ndels: u32, mut xid_to_fxid: impl FnMut(u32) -> u64) {
-    use crate::pend_del::{SIFT_PD_TID_SUCC, SIFT_PEND_DEL_REC_SIZE};
-    use crate::wire::xid_is_normal;
-    let bytes = (ndels as usize) * SIFT_PEND_DEL_REC_SIZE;
-    let lower = usize::from(u16::from_le_bytes([pg[12], pg[13]]));
-    if bytes > dels_raw.len() || lower + bytes > BLCKSZ {
-        return;
-    }
-    pg[lower..lower + bytes].copy_from_slice(&dels_raw[..bytes]);
-    let new_lower = (lower + bytes) as u16;
-    pg[12..14].copy_from_slice(&new_lower.to_le_bytes());
-
-    let nrecs = u16::from_le_bytes([pg[30], pg[31]]).saturating_add(ndels as u16);
-    pg[30..32].copy_from_slice(&nrecs.to_le_bytes());
-    let mut lo = u64::from_le_bytes([pg[40], pg[41], pg[42], pg[43], pg[44], pg[45], pg[46], pg[47]]);
-    let mut hi = u64::from_le_bytes([pg[48], pg[49], pg[50], pg[51], pg[52], pg[53], pg[54], pg[55]]);
-    for i in 0..ndels as usize {
-        let off = i * SIFT_PEND_DEL_REC_SIZE;
-        let (Ok(tid), Ok(xmax)) = (read_u64(dels_raw, off), read_u32(dels_raw, off + 8)) else {
-            break;
-        };
-        if (tid & SIFT_PD_TID_SUCC) == 0 && xid_is_normal(xmax) {
-            let fx = xid_to_fxid(xmax);
-            lo = fxid_older(lo, fx);
-            if hi == INVALID_FULL_XID || fx > hi {
-                hi = fx;
-            }
-        }
-    }
-    pg[40..48].copy_from_slice(&lo.to_le_bytes());
-    pg[48..56].copy_from_slice(&hi.to_le_bytes());
-}
-
 /// Computes desired flush state (`SIFT_L0_FLUSH_*`) from directory totals (`note_flush_dir`).
 #[inline]
 pub fn shard_dir_flush_want(
     nshards: usize,
     slab_rows: &[u32],
     slab_pages: &[u16],
-    pd_pages: &[u16],
     limit: u32,
     flush_rows_lim: u32,
 ) -> u32 {
@@ -565,9 +517,9 @@ pub fn shard_dir_flush_want(
     let mut pages = 0u32;
     let flush_now = if limit != 0 { limit } else { SIFT_L0_SLAB_WATCHDOG_PAGES };
     let flush_async = 512u32.min(flush_now / 4);
-    for s in 0..nshards.min(slab_rows.len()).min(slab_pages.len()).min(pd_pages.len()) {
+    for s in 0..nshards.min(slab_rows.len()).min(slab_pages.len()) {
         rows += u64::from(slab_rows[s]);
-        pages += u32::from(slab_pages[s]) + u32::from(pd_pages[s]);
+        pages += u32::from(slab_pages[s]);
     }
     if pages >= flush_now {
         SIFT_L0_FLUSH_NOW
@@ -638,7 +590,7 @@ pub fn slab_page_is_href(page: &[u8; BLCKSZ]) -> bool {
         return false;
     };
     if hdr.is_dir() {
-        L0ShardDirData::decode(&page[hdr_off + SIFT_L0_SLAB_HDR_SIZE..]).is_ok_and(|d| d.is_heapref())
+        L0ShardDirData::decode(page, INVALID_BLOCK_NO).is_ok_and(|d| d.is_heapref())
     } else {
         hdr.is_heapref()
     }

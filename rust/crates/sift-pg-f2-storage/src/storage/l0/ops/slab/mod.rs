@@ -443,7 +443,6 @@ pub unsafe fn sift_r3_l0_slab_tid_bounds(
             let v = CL0ScanVisitor {
                 batch: Some(tb_batch_cb),
                 refs: Some(tb_refs_cb),
-                dels: None,
                 page: Some(tb_page_cb),
                 after_page: None,
                 slab: None,

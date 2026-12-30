@@ -1,6 +1,6 @@
 use crate::f2::manifest::common::CSiftPartTailView;
 use crate::f2::manifest::mf::rt_tail::part_tail_read_inner;
-use crate::f2::storage::abi::base::{CPartDesc, CRelFileLocator};
+use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::consts::SIFT_L0_TABLE_HOT_OFF;
 use crate::f2::storage::build::bl::{BuildRuntime, StageRows, bl_dsm_fail, bl_phase_visit, sift_rs_l0_apply_page};
 use crate::f2::storage::common::corrupt_err;
@@ -28,7 +28,6 @@ pub struct DirFlushStamp {
     pub lsn: u64,
     pub used: u64,
     pub rows: u64,
-    pub dels: u64,
     pub pages: u64,
 }
 #[repr(C)]
@@ -56,21 +55,6 @@ pub struct L0ShardCtx {
     pub committed: *mut bool,
     pub leader_procno: i32,
     pub flush_now_pages: u32,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct L0GcReq {
-    pub locator: CRelFileLocator,
-    pub _pad0: u32,
-    pub part_id: u64,
-    pub shard_id: u16,
-    pub _pad1: u16,
-    pub expect_slab_blk: u32,
-    pub expect_pd_blk: u32,
-    pub _pad2: u32,
-    pub rec: *const c_void,
-    pub rec_bytes: u32,
-    pub _pad3: [u32; 5],
 }
 pub use crate::storage::l0::ops::pg::l0_hot::*;
 pub use crate::storage::l0::ops::pg::l0_hot_flush::*;
@@ -513,16 +497,8 @@ pub unsafe fn sift_r3_l0s_visit_batch_try(v: *const CL0ScanVisitor, rec: *const 
     let mut r = StageRows { rows: crate::host::input_ptr(rec), ..StageRows::new(4, 17, v) };
     unsafe { r.append_result() }
 }
-pub unsafe fn sift_r3_l0s_visit_dels_try(
-    v: *const CL0ScanVisitor,
-    recs: *const c_void,
-    n: u16,
-) -> Result<(), SiftError> {
-    let mut r = StageRows { rows: crate::host::input_ptr(recs), oid: u32::from(n), ..StageRows::new(4, 18, v) };
-    unsafe { r.append_result() }
-}
 pub unsafe fn sift_r3_l0s_visit_stop_try(v: *const CL0ScanVisitor, out: &mut bool) -> Result<(), SiftError> {
-    let mut r = StageRows::new(4, 19, v);
+    let mut r = StageRows::new(4, 18, v);
     unsafe { r.append_result() }?;
     *out = r.result_code != 0;
     Ok(())

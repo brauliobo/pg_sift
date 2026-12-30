@@ -18,20 +18,20 @@ use crate::f2::storage::l0::ops::href::{
 use crate::f2::storage::l0::ops::{
     CL0Totals, INVALID_BLOCK_NUMBER, SIFT_L0_COMPACT_HDR, SIFT_L0_DIR_HEAPREF, SIFT_L0_FLUSH_NONE,
     SIFT_L0_SHARD_ABS_MAX, SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED,
-    SIFT_L0_SLAB_SHARD_DIR, SIFT_PT_L0_SLAB, SIFT_PT_PEND_DEL, SIZEOF_L0_SLAB_HDR,
+    SIFT_L0_SLAB_SHARD_DIR, SIFT_PT_L0_SLAB, SIZEOF_L0_SLAB_HDR,
 };
 use crate::f2::storage::l0::uniq::{CL0HeapRef, CL0ShardDirData, CRelFileLocator};
 use crate::f2::storage::part::base::format_abi::{sift_r3_pf_page_data, sift_r3_pf_page_seal};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
+use sift_abi::SIFT_RS_BLCKSZ;
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
 use sift_host::SiftError;
 const SIFT_L0_HOT_SLOTS: usize = 2048;
 const SIFT_L0_HOT_PROBES: usize = 32;
 const SIFT_L0_PAGE_DATA_OFFSET: usize = 24;
-use crate::f2::consts::SIFT_PEND_DEL_CAP;
-use crate::f2::storage::abi::consts::{SIFT_L0_BATCH_ROW_COMPACT, SIFT_PEND_DEL_SEALED};
+use crate::f2::storage::abi::consts::SIFT_L0_BATCH_ROW_COMPACT;
 const CHAIN_PAGES_MAX: u32 = u16::MAX as u32 + 1;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -51,7 +51,6 @@ pub struct CL0PageIO {
 #[derive(Copy, Clone, Debug)]
 pub struct CL0ScanVisitor {
     pub batch: Option<unsafe extern "C" fn(*mut c_void, *const c_void)>,
-    pub dels: Option<unsafe extern "C" fn(*mut c_void, *const c_void, u16)>,
     pub refs: Option<unsafe extern "C" fn(*mut c_void, *const CL0HeapRef, u32)>,
     pub page: Option<unsafe extern "C" fn(*mut c_void, u32, *const c_char)>,
     pub after_page: Option<unsafe extern "C" fn(*mut c_void, u32)>,
@@ -61,16 +60,7 @@ pub struct CL0ScanVisitor {
 }
 impl Default for CL0ScanVisitor {
     fn default() -> Self {
-        Self {
-            batch: None,
-            dels: None,
-            refs: None,
-            page: None,
-            after_page: None,
-            slab: None,
-            stop: None,
-            ctx: ptr::null_mut(),
-        }
+        Self { batch: None, refs: None, page: None, after_page: None, slab: None, stop: None, ctx: ptr::null_mut() }
     }
 }
 #[repr(C, align(128))]
@@ -83,12 +73,11 @@ pub struct CL0ShardShm {
     pub dir_blk: AtomicU32,
     pub nshards: AtomicU32,
     pub tail: [AtomicU32; 8],
-    pub pd_tail: [AtomicU32; 8],
     pub flush_wanted: AtomicU32,
     pub claimed: AtomicU32,
     pub heapref: AtomicU32,
     pub active: AtomicU32,
-    pub _pad1: [u32; 2],
+    pub _pad1: [u32; 10],
 }
 #[repr(C)]
 #[derive(Debug)]
@@ -105,7 +94,7 @@ pub struct CL0Flush {
     pub _pad1: u32,
 }
 const _: () = assert!(core::mem::size_of::<CL0PageIO>() == 80);
-const _: () = assert!(core::mem::size_of::<CL0ScanVisitor>() == 64);
+const _: () = assert!(core::mem::size_of::<CL0ScanVisitor>() == 56);
 const _: () = assert!(core::mem::size_of::<CL0ShardShm>() == 128);
 const _: () = assert!(core::mem::size_of::<CL0Flush>() == 56);
 pub(crate) use crate::f2::storage::l0::gc_retire::sift_l0_gc_lock_shards as sift_r3_l0s_gc_lock_shards;
@@ -155,14 +144,9 @@ pub unsafe fn sift_r3_l0s_dir_totals_try(
     }
 }
 pub use crate::f2::storage::l0::ops::pg::l0::{
-    sift_r3_l0s_call_anchor_try, sift_r3_l0s_visit_after_try, sift_r3_l0s_visit_batch_try, sift_r3_l0s_visit_dels_try,
-    sift_r3_l0s_visit_page_try, sift_r3_l0s_visit_refs_try, sift_r3_l0s_visit_slab_try, sift_r3_l0s_visit_stop_try,
+    sift_r3_l0s_call_anchor_try, sift_r3_l0s_visit_after_try, sift_r3_l0s_visit_batch_try, sift_r3_l0s_visit_page_try,
+    sift_r3_l0s_visit_refs_try, sift_r3_l0s_visit_slab_try, sift_r3_l0s_visit_stop_try,
 };
-#[repr(C)]
-pub(super) struct CPendDelHdr {
-    pub _magic: u32,
-    pub flags: u16,
-}
 #[repr(C)]
 struct CPgPageHdr {
     _lsn: u64,
@@ -268,22 +252,14 @@ fn alloc_shards(
 fn dir_read_impl(io: *const CL0PageIO, blk: u32) -> Result<CL0ShardDirData, SiftError> {
     unsafe {
         let pg = sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB)?;
-        let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>();
-        let d = ptr::read_unaligned(sl.add(1).cast::<CL0ShardDirData>());
+        let d = CL0ShardDirData::decode(&*pg.cast::<[u8; SIFT_RS_BLCKSZ]>(), blk);
         sift_r3_l0h_io_rdunlock(io, blk);
-        if (d.nshards as u32) > SIFT_L0_SHARD_ABS_MAX as u32 {
-            return Err(corrupt_err(format!(
-                "sift: the L0 directory at block {blk} names {} shards, past the {SIFT_L0_SHARD_ABS_MAX} a directory holds",
-                d.nshards
-            )));
-        }
-        Ok(d)
+        d
     }
 }
 fn shm_install(shm: &CL0ShardShm, dir_blk: u32, d: &CL0ShardDirData) {
     for s in 0..SIFT_L0_SHARD_ABS_MAX {
         shm.tail[s].store(d.slab_tail[s], Ordering::Relaxed);
-        shm.pd_tail[s].store(d.pd_tail[s], Ordering::Relaxed);
     }
     shm.nshards.store(u32::from(d.nshards), Ordering::Relaxed);
     shm.heapref.store(u32::from((d.dir_flags & SIFT_L0_DIR_HEAPREF) != 0), Ordering::Relaxed);
@@ -437,40 +413,5 @@ fn scan_slab_chain(
             }
         }
         Ok(true)
-    }
-}
-fn scan_pd_chain(io: *const CL0PageIO, tail: u32, v: &CL0ScanVisitor) -> Result<(), SiftError> {
-    unsafe {
-        let (mut walked, mut blk) = (0u32, tail);
-        while blk != INVALID_BLOCK_NUMBER {
-            let pg = sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_PEND_DEL)?;
-            let (pd, nrecs, prev) = {
-                let pd = sift_r3_pf_page_data(pg.cast_mut()).cast::<u8>();
-                (pd.add(6).cast::<u16>().read_unaligned(), pd.add(12).cast::<u32>().read_unaligned(), pd)
-            };
-            let (nrecs, prev, pd) = (pd, nrecs, prev);
-            if nrecs > SIFT_PEND_DEL_CAP as u16 {
-                sift_r3_l0h_io_rdunlock(io, blk);
-                return Err(corrupt_err("sift: pending delete records exceed page capacity"));
-            }
-            if v.page.is_some()
-                && let Err(e) = sift_r3_l0s_visit_page_try(v, blk, pg)
-            {
-                sift_r3_l0h_io_rdunlock(io, blk);
-                return Err(e);
-            }
-            if v.dels.is_some()
-                && let Err(e) = sift_r3_l0s_visit_dels_try(v, pd.add(32).cast(), nrecs)
-            {
-                sift_r3_l0h_io_rdunlock(io, blk);
-                return Err(e);
-            }
-            scan_unlock(io, v, blk)?;
-            blk = prev;
-            if blk != INVALID_BLOCK_NUMBER {
-                chain_step(&mut walked, blk)?;
-            }
-        }
-        Ok(())
     }
 }

@@ -106,7 +106,6 @@ pub unsafe fn sift_r3_l0_slab_read_full(
                 let v = CL0ScanVisitor {
                     batch: Some(dd_batch_cb),
                     refs: None,
-                    dels: None,
                     page: Some(dd_page_cb),
                     after_page: None,
                     slab: None,

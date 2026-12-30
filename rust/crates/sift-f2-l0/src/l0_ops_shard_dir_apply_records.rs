@@ -4,6 +4,5 @@
 pub struct LaneState {
     pub done: usize,
     pub slab_full: bool,
-    pub pd_full: bool,
     pub href: bool,
 }

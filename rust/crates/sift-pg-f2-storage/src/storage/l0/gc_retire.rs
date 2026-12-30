@@ -6,14 +6,11 @@ use sift_abi::handles::SiftL0GroupCommit;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_L0_GC_MAX_SHARDS: usize = 8;
-use crate::f2::storage::abi::consts::SIFT_L0_DIR_PD_PAGES;
-const SIFT_PEND_DEL_PAGES_MAX: u32 = 255;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CL0Totals {
     pub rows: u64,
     pub pages: u32,
-    pub pd_pages: u32,
 }
 pub use crate::f2::storage::l0::uniq::CL0ShardDirData;
 const _: () = assert!(core::mem::size_of::<CL0Totals>() == 16);
@@ -23,25 +20,15 @@ use crate::f2::storage::build::granule_hooks::{
 };
 use crate::f2::storage::build::hooks::{sift_f2d_l0_dir_read_try, sift_f2d_l0_gc_init, sift_f2d_part_shard_stripe};
 use crate::f2::storage::root::stor::{
-    sift_f2d_l0_gc_submit_try, sift_f2d_l0_io_release_one_try, sift_f2d_l0_pd_prev_try,
-    sift_f2d_l0_slab_chain_rows_try, sift_f2d_part_stripe_lock, sift_f2d_part_stripe_unlock,
+    CL0GcReq, sift_f2d_l0_gc_submit_try, sift_f2d_l0_io_release_one_try, sift_f2d_l0_slab_chain_rows_try,
+    sift_f2d_part_stripe_lock, sift_f2d_part_stripe_unlock,
 };
 /* ---- 1. l0/group_commit.c ---- */
 pub unsafe extern "C" fn sift_l0_gc_init(gc: *mut SiftL0GroupCommit) {
     unsafe { sift_f2d_l0_gc_init(gc.cast()) };
 }
-pub unsafe fn sift_l0_gc_submit(p_0: *mut c_void, p_1: *const c_void, p_2: *const c_void, p_3: *mut c_void) -> u32 {
-    unsafe { pg_global::result_out(0, |out| sift_rs_l0_gc_submit(p_0, p_1, p_2, p_3, out)) }
-}
-pub unsafe fn sift_rs_l0_gc_submit(
-    gc: *mut c_void,
-    req: *const c_void,
-    apply: *const c_void,
-    ctx: *mut c_void,
-    res_out: *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_l0_gc_submit_try(gc, req.cast(), apply, ctx, res_out) }?;
-    Ok(())
+pub(crate) unsafe fn sift_l0_gc_submit(gc: *mut c_void, req: &CL0GcReq, apply: *const c_void, ctx: *mut c_void) -> u32 {
+    unsafe { pg_global::result_out(0, |out| sift_f2d_l0_gc_submit_try(gc, req, apply, ctx, out)) }
 }
 pub unsafe fn sift_l0_gc_lock_shards(
     _gc: *mut c_void,
@@ -129,28 +116,10 @@ pub unsafe fn sift_rs_l0_dir_totals(
         loop {
             totals.pages += 1;
             for s in 0..usize::from(dir.nshards) {
-                let mut pd_pages = u32::from(dir.pd_pages[s]);
-                if (dir.dir_flags & SIFT_L0_DIR_PD_PAGES) == 0 && pd_pages > SIFT_PEND_DEL_PAGES_MAX {
-                    let mut pages = 0u32;
-                    let mut blk = dir.pd_tail[s];
-                    while blk != INVALID_BLOCK_NUMBER {
-                        pages += 1;
-                        if pages > u32::from(u16::MAX) {
-                            return Err(corrupt_err(format!(
-                                "sift: the L0 pending-delete chain through block {blk} loops back on itself"
-                            )));
-                        }
-                        let mut prev = INVALID_BLOCK_NUMBER;
-                        sift_f2d_l0_pd_prev_try(io, blk, &mut prev)?;
-                        blk = prev;
-                    }
-                    pd_pages = pages;
-                }
                 let mut crows = 0u64;
                 sift_f2d_l0_slab_chain_rows_try(io, dir.slab_tail[s], &mut crows)?;
                 totals.rows += crows;
-                totals.pages += u32::from(dir.slab_pages[s]) + pd_pages;
-                totals.pd_pages += pd_pages;
+                totals.pages += u32::from(dir.slab_pages[s]);
             }
             if !follow_draining || dir.draining_slab_blk == INVALID_BLOCK_NUMBER {
                 break;

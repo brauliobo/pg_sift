@@ -521,14 +521,13 @@ typedef struct SiftL0ShardDirData
 	BlockNumber slab_tail[SIFT_L0_SHARD_ABS_MAX];
 	uint16		slab_pages[SIFT_L0_SHARD_ABS_MAX];
 	uint32		slab_rows[SIFT_L0_SHARD_ABS_MAX];
-	BlockNumber pd_tail[SIFT_L0_SHARD_ABS_MAX];
-	uint16		pd_pages[SIFT_L0_SHARD_ABS_MAX];
+	BlockNumber reserved_blk[SIFT_L0_SHARD_ABS_MAX];	/* always InvalidBlockNumber */
+	uint16		reserved_pages[SIFT_L0_SHARD_ABS_MAX];	/* always 0 */
 } SiftL0ShardDirData;
 StaticAssertDecl(sizeof(SiftL0ShardDirData) == 152, "SiftL0ShardDirData is 152 bytes");
 StaticAssertDecl(sizeof(SiftL0SlabPageData) + sizeof(SiftL0ShardDirData) <= SIFT_PAGE_PAYLOAD,
 				 "SiftL0ShardDirData must fit on one SIFT_PT_L0_SLAB page");
 #define SIFT_L0_SL(pg)		((SiftL0SlabPageData *) ((char *) (pg) + SIFT_L0_PAGE_DATA_OFFSET))
-#define SIFT_L0_PD(pg)		((SiftPendDelPageData *) ((char *) (pg) + SIFT_L0_PAGE_DATA_OFFSET))
 typedef struct SiftL0PageIO
 {
 	void	   *ctx;
@@ -550,7 +549,6 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftL0ShardShm
 	pg_atomic_uint32 dir_blk;
 	pg_atomic_uint32 nshards;
 	pg_atomic_uint32 tail[SIFT_L0_SHARD_ABS_MAX];
-	pg_atomic_uint32 pd_tail[SIFT_L0_SHARD_ABS_MAX];
 	pg_atomic_uint32 flush_wanted;	/* SIFT_L0_FLUSH_* */
 	pg_atomic_uint32 claimed;		/* the generation of the key above: 0 for an entry never used, odd while the key is being set */
 	pg_atomic_uint32 heapref;		/* the shard slabs hold SiftL0HeapRef[] (SIFT_L0_DIR_HEAPREF), not batch records */
@@ -567,11 +565,10 @@ typedef struct SiftL0HotTable
 typedef struct SiftL0ScanVisitor
 {
 	void		(*batch) (void *ctx, const SiftL0BatchHeader *rec);
-	void		(*dels) (void *ctx, const SiftL0GcDel *dels, uint32 n);
 	void		(*refs) (void *ctx, const SiftL0HeapRef *refs, uint32 n);	/* the references of a SIFT_L0_SLAB_HEAPREF page, oldest page last */
 	void		(*page) (void *ctx, BlockNumber blk, const char *pg);
 	void		(*after_page) (void *ctx, BlockNumber blk);
-	void		(*slab) (void *ctx, BlockNumber head);	/* visit slab anchors without walking their data or delete chains */
+	void		(*slab) (void *ctx, BlockNumber head);	/* visit slab anchors without walking their data */
 	bool		(*stop) (void *ctx);
 	void	   *ctx;
 } SiftL0ScanVisitor;
@@ -580,7 +577,6 @@ typedef struct SiftL0Totals
 {
 	uint64		rows;
 	uint32		pages;
-	uint32		pd_pages;
 } SiftL0Totals;
 typedef void (*SiftL0AnchorFn) (void *ctx, BlockNumber new_anchor, SiftL0Totals totals);
 #ifndef SIFT_HREF_STANDALONE

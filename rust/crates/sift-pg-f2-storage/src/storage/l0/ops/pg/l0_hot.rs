@@ -19,8 +19,8 @@ use crate::f2::storage::l0::ops::href::{
     sift_r3_l0h_spare_release_try,
 };
 use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0h_href_io_init;
+use crate::f2::storage::l0::ops::pg::l0::L0ShardCtx;
 pub(crate) use crate::f2::storage::l0::ops::pg::l0::{DirFlushStamp, HotFlushCtx};
-use crate::f2::storage::l0::ops::pg::l0::{L0GcReq, L0ShardCtx};
 use crate::f2::storage::l0::ops::pg::slab::CHrefIo;
 use crate::f2::storage::l0::ops::pg::stage::sift_r3_sf_maint_here_available;
 use crate::f2::storage::l0::ops::shard_dir::{
@@ -34,10 +34,10 @@ use crate::f2::storage::l0::ops::{
     CL0Bounds, CL0Totals, SIFT_L0_DIR_HEAPREF, SIFT_L0_FLUSH_ASYNC, SIFT_L0_FLUSH_NONE, SIFT_L0_FLUSH_NOW,
     SIFT_L0_FLUSH_QUEUED, SIFT_L0_FLUSH_RUNNING, SIFT_L0_GC_APPLIED, SIFT_L0_GC_NO_PAGES, SIFT_L0_SHARD_ABS_MAX,
     SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_SEALED, SIFT_L0_SLAB_SHARD_DIR,
-    SIFT_L0_SLAB_WATCHDOG_PAGES, SIFT_PT_L0_SLAB, SIFT_PT_PEND_DEL,
+    SIFT_L0_SLAB_WATCHDOG_PAGES, SIFT_PT_L0_SLAB,
 };
 use crate::f2::storage::l0::uniq::CL0HeapRef;
-use crate::f2::storage::root::stor::{PartitionTier, stor_globals, stor_rel_info, stor_store_info};
+use crate::f2::storage::root::stor::{CL0GcReq, PartitionTier, stor_globals, stor_rel_info, stor_store_info};
 use crate::f2::storage::store::store_open_impl;
 use crate::storage::l0::ops::pg::l0::{
     sift_r3_l0_hot_scan_dir_try, sift_r3_l0_hot_table_try_c, sift_r3_l0_part_lock_acquire_try,
@@ -214,9 +214,6 @@ pub(super) unsafe extern "C" fn rs_add_flush_stamp(ctx: *mut c_void, _blk: u32, 
         if ptype == SIFT_PT_L0_SLAB && !{ sift_l0_page_is_dir(pg) } {
             let pr = p.add(24 + 16).cast::<u16>().read_unaligned();
             st.rows += u64::from(pr);
-        } else if ptype == SIFT_PT_PEND_DEL {
-            let nr = p.add(24 + 6).cast::<u16>().read_unaligned();
-            st.dels += u64::from(nr);
         }
     }
 }
@@ -308,7 +305,6 @@ pub(crate) unsafe extern "C" fn rs_admit_hot_part(rel: *mut HostRel, bytes: u64,
                     matches = now.lsn == hf.stamp.lsn
                         && now.used == hf.stamp.used
                         && now.rows == hf.stamp.rows
-                        && now.dels == hf.stamp.dels
                         && now.pages == hf.stamp.pages;
                 }
             }
@@ -434,16 +430,7 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
             };
             let b_opt = if anchor == INVALID_BLOCK_NUMBER { Some(&empty_b) } else { None };
 
-            hot_commit_anchor(
-                rel,
-                &cur,
-                &cur_tv,
-                key_lo,
-                dir,
-                CL0Totals { pages: totals.pages, pd_pages: 0, rows: totals.rows },
-                b_opt,
-                ptr::null_mut(),
-            )?;
+            hot_commit_anchor(rel, &cur, &cur_tv, key_lo, dir, totals, b_opt, ptr::null_mut())?;
             (*sh).flush_wanted.store(SIFT_L0_FLUSH_NONE, Ordering::Relaxed);
 
             sift_r3_l0_shm_load(&h.io, sh, dir)?;
@@ -623,22 +610,10 @@ pub unsafe fn sift_r3_l0_hot_write_batches_try(
                 let rec = *recs.add(*applied as usize);
                 let rh = sift_pg_base::guard::opt_slice(rec.cast::<u8>(), 8);
                 let rec_bytes = u32::from_le_bytes([rh[4], rh[5], rh[6], rh[7]]);
-                let req = L0GcReq {
-                    locator: *loc,
-                    _pad0: 0,
-                    part_id,
-                    shard_id: shard as u16,
-                    _pad1: 0,
-                    expect_slab_blk: dir,
-                    expect_pd_blk: INVALID_BLOCK_NUMBER,
-                    _pad2: 0,
-                    rec,
-                    rec_bytes,
-                    _pad3: [0; 5],
-                };
+                let req = CL0GcReq::new(*loc, part_id, shard as u16, dir, rec, rec_bytes);
                 result = sift_l0_gc_submit(
                     t,
-                    (&raw const req).cast(),
+                    &req,
                     (sift_l0_shard_apply_cb as *const u8).cast(),
                     (c as *mut L0ShardCtx).cast(),
                 );

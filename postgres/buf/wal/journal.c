@@ -671,7 +671,6 @@ bl_op_l0_stage(uint32 op, StageRows *r) {
 				: s == 15 ? v->slab(v->ctx, r->oid)
 				: s == 16 ? v->refs(v->ctx, BL_C(SiftL0HeapRef, r->rows), r->oid)
 				: s == 17 ? v->batch(v->ctx, BL_C(SiftL0BatchHeader, r->rows))
-				: s == 18 ? v->dels(v->ctx, BL_C(SiftPendDelRec, r->rows), (uint16) r->oid)
 						  : (void) (r->result_code = v->stop(v->ctx));
 			else
 				BL_M(SiftTxnStage, r->rows)->host_event(rel, BL_M(SiftTxnStage, r->rows), (SiftStageEvent) r->result_code, r->oid, r->block);
