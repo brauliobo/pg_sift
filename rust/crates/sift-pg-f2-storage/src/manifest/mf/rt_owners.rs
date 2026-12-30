@@ -399,6 +399,7 @@ unsafe extern "C" fn publish_batch_cb(ctx: *mut c_void, deltas: *const *const CS
                 if !batch_committed {
                     sift_fsm_note_orphans(sift_f2_pg_rel_locator(rel));
                 }
+                drop((keys, created));
                 pg_call_res(rel, || Err(e))
             } else {
                 if !c.committed.is_null() {
