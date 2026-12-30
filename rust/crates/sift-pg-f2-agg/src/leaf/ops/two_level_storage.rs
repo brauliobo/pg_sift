@@ -19,7 +19,7 @@ pub(crate) use sift_pg_f2_storage::storage::leaf::{
     pg_mcxt_current as sift_f2pg_two_mcxt_current, pg_pfree as sift_f2pg_two_pfree,
 };
 use sift_pg_f2_storage::storage::leaf::{
-    pg_list_free, pg_list_len, pg_list_nth, pg_list_nth_oid, pg_register_reset,
+    pg_list_free, pg_list_nth, pg_register_reset,
 };
 use sift_pg_f2_storage::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart};
 pub(crate) unsafe fn sift_f2pg_two_mcxt_reg_cb(
@@ -35,16 +35,22 @@ pub(crate) unsafe fn sift_f2pg_two_list_copy(
     max_n: c_int,
 ) -> c_int {
     unsafe {
-        let n = pg_list_len(list);
-        let take = n.min(max_n);
-        for i in 0..take {
-            if is_oid {
-                ptr::write_unaligned(out.cast::<u32>().add(i as usize), pg_list_nth_oid(list, i));
-            } else {
-                *out.cast::<*mut c_void>().add(i as usize) = pg_list_nth(list, i);
+        let max_take = max_n.max(0) as usize;
+        if is_oid {
+            let iter = sift_pg_base::pg::ast::list_iter_oid(list.cast());
+            let n = iter.len() as c_int;
+            for (i, oid) in iter.take(max_take).enumerate() {
+                ptr::write_unaligned(out.cast::<u32>().add(i), oid);
             }
+            n
+        } else {
+            let iter = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(list.cast());
+            let n = iter.len() as c_int;
+            for (i, elem) in iter.take(max_take).enumerate() {
+                *out.cast::<*mut c_void>().add(i) = elem;
+            }
+            n
         }
-        n
     }
 }
 pub(crate) unsafe fn sift_f2pg_two_list_lappend(

@@ -254,8 +254,9 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 return false;
             }
             let mut n = 0;
-            for i in 0..nargs {
-                let a = sift_r3_pg_list_nth(args.cast(), i);
+            for a in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(args.cast())
+                .take(nargs.max(0) as usize)
+            {
                 if sift_r3_pg_agg_range_test(
                     in_p,
                     schema,
@@ -341,12 +342,10 @@ pub unsafe extern "C" fn sift_f2_agg_range_prune(
             let mut tests: [CSiftColPrune; SIFT_AGG_MAX_SETS] =
                 sift_pg_base::zero::FromZeros::new_zeroed();
             let mut n = 0;
-            let nq = sift_r3_pg_list_len(quals);
-            for i in 0..nq {
+            for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) {
                 if n >= SIFT_AGG_MAX_SETS {
                     break;
                 }
-                let q = sift_r3_pg_list_nth(quals, i);
                 if sift_r3_pg_agg_range_test(
                     in_buf,
                     ptr::from_ref(schema).cast(),
@@ -402,7 +401,6 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
         let agg_spec = &*spec.cast::<CSiftAggSpec>();
         let vqual = agg_spec.vqual;
         let vqual_prune_n: c_int = agg_spec.vqual_prune_n;
-        let nq = sift_r3_pg_list_len(vqual.cast());
         let is_table = agg_input.is_table;
         let nkeys = agg_input.nkeys;
         let mut safe_att = 0i16;
@@ -410,13 +408,14 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
         let mut safe_allow_inf = true;
         let mut safe_lo = 0i64;
         let mut safe_hi = 0i64;
-        for i in 0..nq {
+        for (i_u, vq) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vqual.cast()).enumerate() {
+            let i = i_u as c_int;
             if (*n_io) >= SIFT_AGG_MAX_SETS as i32 {
                 break;
             }
             let mut tb: CSiftTimeBound = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut tr = expr::F2AsTimeBound {
-                expression: sift_r3_pg_list_nth(vqual.cast(), i).cast(),
+                expression: vq.cast(),
                 spec: params.cast(),
                 bound: (&raw mut tb).cast(),
                 ..Default::default()

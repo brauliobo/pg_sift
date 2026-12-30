@@ -392,11 +392,12 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
             return ptr::null();
         }
         let mut nout = 0;
-        for idx in 0..nq {
+        for (idx_u, cl) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vqual.cast()).enumerate()
+        {
+            let idx = idx_u as c_int;
             if idx > prune_n {
                 break;
             }
-            let cl = sift_r3_pg_list_nth(vqual.cast(), idx);
             let (status, or) = expr::read_node_info(cl.cast(), err);
             if status != SiftStatus::Ok
                 || or.kind != 1
@@ -406,8 +407,9 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
             }
             let mut opno = or.identifier;
             let collid = or.metadata;
-            let lhs = sift_r3_pg_list_nth(or.arguments.cast(), 0);
-            let mut rhs = sift_r3_pg_list_nth(or.arguments.cast(), 1);
+            let mut args_iter = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(or.arguments.cast());
+            let lhs = args_iter.next().unwrap_or(ptr::null_mut());
+            let mut rhs = args_iter.next().unwrap_or(ptr::null_mut());
             let mut attno = 0i16;
             let mut key = ptr::null();
             let mut ltype = 0u32;
@@ -553,8 +555,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                 }
                 let mut guarded = cg;
                 if !guarded {
-                    for j in 0..nq {
-                        let gc = sift_r3_pg_list_nth(vqual.cast(), j);
+                    for gc in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vqual.cast()) {
                         let mut gk = ptr::null();
                         if f2as_dyn_typeof_num(gc.cast(), attno, &mut gk, err)
                             && (sift_pg_base::cstr::cstr_bytes(gk)

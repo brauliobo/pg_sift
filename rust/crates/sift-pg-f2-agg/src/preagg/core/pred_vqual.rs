@@ -212,8 +212,9 @@ unsafe fn vqual_compile_res(
             return Ok(if lf >= 0 { vq } else { ptr::null_mut() });
         }
         let mut span_clauses = 0;
-        for i in 0..vq_len {
-            let clause = pg_list_nth(sr.vqual.cast(), i);
+        for clause in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sr.vqual.cast())
+            .take(vq_len.max(0) as usize)
+        {
             let nv = pg_node_view(clause, false);
             if nv.kind == 2 && !nv.flag {
                 let mut pq: CSiftPreaggQual = FromZeros::new_zeroed();
@@ -361,8 +362,7 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
             let mut absent: *mut u8 = core::ptr::null_mut();
             let mut ranges: *mut c_void = ptr::null_mut();
             let mut skipped = false;
-            for i in 0..len {
-                let clause = pg_list_nth(sr.vqual.cast(), i);
+            for clause in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sr.vqual.cast()) {
                 let mut logical = -1;
                 if sr.naggs == 0 {
                     if let Some(l) = call_eb(|err| pp_expr_vqual_absent_leaf(clause, err))? {
@@ -430,9 +430,7 @@ pub unsafe extern "C" fn sift_agg_preagg_vqual_absence(
             };
         }
         let mut verdict = ZoneVerdict::ZAll;
-        let n = pg_list_len(vqr.absent_zones.cast());
-        for i in 0..n {
-            let zones = pg_list_nth(vqr.absent_zones.cast(), i).cast::<SiftZone>();
+        for zones in sift_pg_base::pg::ast::list_iter_ptr::<SiftZone>(vqr.absent_zones.cast()) {
             let (has, flags) = if !zones.is_null() {
                 (true, (*zones.add(or.g as usize)).flags)
             } else {

@@ -1,7 +1,7 @@
 use crate::common::{pfree, sift_agg_pgexpr_exec};
 use crate::consts::{SIFT_AGG_MAX_KEYS, SIFT_PDIM_DATE_DAY};
 use crate::leaf::pg_context::{
-    sift_f2as_pg_mcxt_delete, sift_r3_pg_bms_add, sift_r3_pg_list_len, sift_r3_pg_list_nth,
+    sift_f2as_pg_mcxt_delete, sift_r3_pg_bms_add,
 };
 use crate::leaf::pg_req::{
     expr, f2_cur_mcxt, f2_mcxt_create, f2_palloc_in, f2_type_oid, scan, sift_f2as_array_make,
@@ -376,15 +376,16 @@ pub unsafe fn sift_r3_pg_map_dim_init_resid(m: *mut c_void, err: *mut SiftErrBuf
         let list_ext = (*state).list_ext;
         let resid = (*(*(*state).u).x).resid;
         if list_ext.is_null() && !resid.is_null() {
-            let nr = sift_r3_pg_list_len(resid.cast());
             let exec = (*spec).exec;
             let cache_slot: *mut u8 = if !exec.is_null() {
                 (&raw mut (*exec.cast::<CMapAggExec>()).map_resid).cast()
             } else {
                 ptr::null_mut()
             };
-            for ri in 0..nr {
-                let re = sift_r3_pg_list_nth(resid.cast(), ri);
+            let resid_iter = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(resid.cast());
+            let nr = resid_iter.len() as c_int;
+            for (ri_u, re) in resid_iter.enumerate() {
+                let ri = ri_u as c_int;
                 let nres: c_int = (*dc).nresid;
                 if nres >= SIFT_AGG_MAX_KEYS as i32 {
                     return false;

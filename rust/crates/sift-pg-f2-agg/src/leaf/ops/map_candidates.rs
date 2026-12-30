@@ -19,11 +19,16 @@ use sift_pg_f2_storage::storage::leaf::{
     node_view, pg_bms_free, pg_list_free, pg_list_len, pg_list_nth,
 };
 pub(crate) unsafe fn sift_pg_map_veto_has_cost_exceeds(veto_list: *const c_void) -> bool {
-    let n = unsafe { pg_list_len(veto_list.cast()) };
-    for i in 0..n {
-        let entry = unsafe { pg_list_nth(veto_list.cast(), i) };
-        let s =
-            unsafe { leaf::primitives::StrVal::new(pg_list_nth(entry.cast(), 1).cast()).query() };
+    for entry in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(veto_list.cast()) } {
+        let s = unsafe {
+            leaf::primitives::StrVal::new(
+                sift_pg_base::pg::ast::list_iter_ptr::<c_void>(entry.cast())
+                    .nth(1)
+                    .unwrap_or(ptr::null_mut())
+                    .cast(),
+            )
+            .query()
+        };
         if !s.arg0.is_null()
             && unsafe { CStr::from_ptr(s.arg0.cast::<c_char>()).to_bytes() }
                 == b"cube_cost_exceeds_raw"
@@ -188,9 +193,8 @@ pub(crate) unsafe fn sift_pg_map_notnull_elem_var(quals: *const sift_abi::PgList
     v.attno - SIFT_AGG_ELEM_VATT
 }
 pub(crate) unsafe fn sift_pg_map_on_const_true(on: *const c_void) -> bool {
-    let n = unsafe { pg_list_len(on.cast()) };
-    for i in 0..n {
-        let a = unsafe { node_view(pg_list_nth(on.cast(), i).cast(), false) };
+    for elem in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(on.cast()) } {
+        let a = unsafe { node_view(elem.cast(), false) };
         if a.kind != 2 || a.is_null || a.type_id != BOOLOID || a.value == 0 {
             return false;
         }
@@ -302,16 +306,8 @@ unsafe fn map_cal_align_walk(
             true
         }
         4 | 6 | 7 | 8 => {
-            let n = unsafe { pg_list_len(nu.args.cast()) };
-            for i in 0..n {
-                if !unsafe {
-                    map_cal_align_walk(
-                        pg_list_nth(nu.args.cast(), i).cast(),
-                        first,
-                        target_leaf,
-                        err,
-                    )
-                } {
+            for arg in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(nu.args.cast()) } {
+                if !unsafe { map_cal_align_walk(arg.cast(), first, target_leaf, err) } {
                     return false;
                 }
             }
@@ -344,10 +340,8 @@ pub(crate) unsafe fn sift_pg_map_quals_varattnos(
         return -1;
     };
     let map_idx = is_fact_idx && rm.flag1;
-    let nq = unsafe { pg_list_len(lst.cast()) };
     let mut n = 0i32;
-    for i in 0..nq {
-        let q = unsafe { pg_list_nth(lst.cast(), i) };
+    for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(lst.cast()) } {
         let nu = unsafe { node_view(q.cast(), false) };
         if nu.kind == 5 {
             continue; // NullTest

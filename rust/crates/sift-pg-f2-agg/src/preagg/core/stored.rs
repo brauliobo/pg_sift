@@ -9,7 +9,7 @@ use super::abi::{
 };
 use super::cost::scan_preds_inner;
 use super::host::{
-    pg_alloc_cur, pg_bms_free, pg_env, pg_list_free, pg_list_len, pg_list_nth, pg_list_nth_oid,
+    pg_alloc_cur, pg_bms_free, pg_env, pg_list_free, pg_list_len,
     pg_snapshot_is_mvcc, plan_cache_get, pp_rel_index_list, pp_relid_relam, pp_stage_flush,
     pp_table_close, pp_table_open, rel_info, run_pg_res, sift_derived_get, sift_derived_record,
     sift_host_current_mcxt, sift_pg_pp_note_stat, store_open,
@@ -109,12 +109,12 @@ pub unsafe extern "C" fn sift_agg_preagg_attach(
                         let sq = pg_alloc_cur((nq as usize) * size_of::<CSiftPreaggQual>(), true)
                             .cast::<CSiftPreaggQual>();
                         let mut ok = true;
-                        for i in 0..nq {
-                            match compile_qual_inner(
-                                pg_list_nth(res.vqual.cast(), i).cast(),
-                                sq.add(i as usize),
-                                &mut nleaves,
-                            ) {
+                        for (i, vq) in
+                            sift_pg_base::pg::ast::list_iter_ptr::<c_void>(res.vqual.cast())
+                                .take(nq as usize)
+                                .enumerate()
+                        {
+                            match compile_qual_inner(vq.cast(), sq.add(i), &mut nleaves) {
                                 Ok(true) => {}
                                 Ok(false) => {
                                     ok = false;
@@ -332,8 +332,7 @@ unsafe fn row_open_month_partner(
         let body = (|| -> Result<bool, SiftError> {
             let indexes = call_eb(|eb| pp_rel_index_list(heap, 0, eb))?;
             let search = (|| -> Result<bool, SiftError> {
-                for i in 0..pg_list_len(indexes.cast()) {
-                    let ixoid = pg_list_nth_oid(indexes.cast(), i);
+                for ixoid in sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) {
                     if ixoid == day_oid || call_eb(|eb| pp_relid_relam(ixoid, eb))? != am {
                         continue;
                     }

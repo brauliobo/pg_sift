@@ -59,12 +59,10 @@ fn vec_takes_nan(spec: &crate::shared::CSiftAggSpec, v: c_int) -> bool {
 }
 pub(crate) fn path_recheck(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
     unsafe {
-        if u.path_bounds.is_null() {
-            return;
-        }
-        let n = sift_r3_pg_list_len(u.path_bounds.cast());
-        for idx in 0..n {
-            let pb = &*sift_r3_pg_list_nth(u.path_bounds.cast(), idx).cast::<CSiftAggPathBound>();
+        for pb_ptr in
+            sift_pg_base::pg::ast::list_iter_ptr::<CSiftAggPathBound>(u.path_bounds.cast())
+        {
+            let pb = &*pb_ptr;
             let si = pb.stream as usize;
             let es = &*b.elem.cast::<CSiftF2ElemStream>().add(si);
             let st = &u.st[si];

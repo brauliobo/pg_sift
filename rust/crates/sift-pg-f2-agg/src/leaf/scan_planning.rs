@@ -1,6 +1,6 @@
 use crate::leaf::pg::CSiftStoreScanOpts;
 use crate::leaf::pg_context::{
-    sift_f2as_pg_err_raise, sift_f2as_pg_pin_aux, sift_r3_pg_list_len, sift_r3_pg_list_nth,
+    sift_f2as_pg_err_raise, sift_f2as_pg_pin_aux,
 };
 use crate::leaf::pg_req::{
     cbs_ext, cbs_main, expr, f2_rel_close, f2_rel_open, scan, sift_f2as_answered, sift_f2as_lookup,
@@ -676,9 +676,7 @@ pub unsafe fn sift_f2as_pg_proj_sort_offered(rel: *const sift_abi::HostRel) -> b
         let _ = sift_f2as_rel_info(&mut rr, &mut eb);
         let paths = rr.paths;
         let target = cbs_ext().path_methods;
-        let n = sift_r3_pg_list_len(paths.cast());
-        for i in 0..n {
-            let p = sift_r3_pg_list_nth(paths.cast(), i);
+        for p in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(paths.cast()) {
             let mut nr = expr::F2AsNodeInfo {
                 node: p.cast(),
                 ..Default::default()

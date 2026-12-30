@@ -5,7 +5,7 @@ use crate::consts::{
     FIRST_LOW_INVALID_HEAP_ATTNO, RELKIND_INDEX, SIFT_DERIVED_HAS_WHERE_EXC,
     SIFT_PROJLINK_HAS_WHERE_EXC,
 };
-use crate::leaf::pg_context::{sift_r3_pg_bms_add, sift_r3_pg_list_len, sift_r3_pg_list_nth};
+use crate::leaf::pg_context::{sift_r3_pg_bms_add, sift_r3_pg_list_len};
 use crate::leaf::pg_req::{
     cbs_ext, expr, f2_cat_name, f2_op_strat, f2_palloc_in, f2_rel_close, f2_rel_fields,
     f2_type_oid, scan, sift_f2as_advice, sift_f2as_derived_base, sift_f2as_derived_ready,
@@ -167,8 +167,7 @@ pub unsafe fn sift_r3_pg_proj_am_indexes(
             return idxs;
         }
         let list = f2_rel_index_list(rel, err);
-        for i in 0..sift_r3_pg_list_len(list) {
-            let ix = sift_r3_pg_list_nth(list, i);
+        for ix in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(list.cast()) {
             let (st, ir) = expr::read_index_info(ix.cast(), err);
             if st != SiftStatus::Ok {
                 return ptr::null_mut();
@@ -221,8 +220,7 @@ pub unsafe fn sift_r3_pg_proj_am_base_index(
         }
         let want_oid = br_fields.oid;
         let list = rr.indexes;
-        for i in 0..sift_r3_pg_list_len(list.cast()) {
-            let ix = sift_r3_pg_list_nth(list.cast(), i);
+        for ix in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(list.cast()) {
             let (st, ir) = expr::read_index_info(ix.cast(), err);
             if st != SiftStatus::Ok {
                 return ptr::null_mut();
@@ -524,8 +522,7 @@ unsafe fn f2as_cov_proj_base(
         let col_am = (*(crate::host().sift_catalog)()).col_am;
         let v2_major = sift_col_v2_ops.major;
         let list = f2_rel_index_list(rel.cast(), err);
-        for i in 0..sift_r3_pg_list_len(list) {
-            let ix = sift_r3_pg_list_nth(list, i);
+        for ix in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(list.cast()) {
             let (st, ir) = expr::read_index_info(ix.cast(), err);
             if st != SiftStatus::Ok {
                 return ptr::null();
@@ -571,14 +568,13 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
             return;
         }
         let qpk = rtr.pathkeys;
-        let npk = sift_r3_pg_list_len(qpk.cast());
-        if npk > cbs_ext().max_keys {
+        let qpk_iter = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(qpk.cast());
+        if qpk_iter.len() as c_int > cbs_ext().max_keys {
             return;
         }
         let mut keys = String::new();
         let mut req: *mut PgBitmapset = ptr::null_mut();
-        for i in 0..npk {
-            let pk = sift_r3_pg_list_nth(qpk.cast(), i);
+        for pk in qpk_iter {
             let mut pkr = expr::F2AsPathKey {
                 key: pk.cast(),
                 ..Default::default()
@@ -621,8 +617,7 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
         }
         if qpk.is_null() && !rtr.limit.is_null() {
             let bri = relr.restrictions;
-            for i in 0..sift_r3_pg_list_len(bri.cast()) {
-                let ri = sift_r3_pg_list_nth(bri.cast(), i);
+            for ri in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(bri.cast()) {
                 let mut cr = expr::F2AsRestriction {
                     restriction: ri.cast(),
                     ..Default::default()

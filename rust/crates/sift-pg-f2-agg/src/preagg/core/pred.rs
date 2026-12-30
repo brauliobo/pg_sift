@@ -217,19 +217,16 @@ pub(crate) unsafe fn compile_qual_inner(
         sift_pg_base::guard::opt_slice_mut(q.cast::<u8>(), size_of::<CSiftPreaggQual>()).fill(0);
         let nv = node_view(clause.cast(), false);
         if nv.kind == 4 {
-            let n = pg_list_len(nv.args.cast());
+            let args_iter = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(nv.args.cast());
+            let n = args_iter.len() as c_int;
             if n <= 0 {
                 return Ok(false);
             }
             (*q).kind = if nv.subkind == 1 { PQ_OR } else { PQ_AND };
             (*q).nkids = n;
             (*q).kids = pg_alloc_cur((n as usize) * size_of::<CSiftPreaggQual>(), true).cast();
-            for i in 0..n {
-                if !compile_qual_inner(
-                    pg_list_nth(nv.args.cast(), i).cast(),
-                    (*q).kids.add(i as usize),
-                    nleaves,
-                )? {
+            for (i, arg) in args_iter.enumerate() {
+                if !compile_qual_inner(arg.cast(), (*q).kids.add(i), nleaves)? {
                     return Ok(false);
                 }
             }

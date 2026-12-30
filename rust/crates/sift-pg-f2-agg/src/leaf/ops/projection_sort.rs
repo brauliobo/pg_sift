@@ -311,11 +311,10 @@ pub(crate) unsafe fn ps_collect_varattnos(
             __r
         }
         .arg0;
-        for i in 0..pg_list_len(sh.arg3.cast()) {
+        for clause in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sh.arg3.cast()) {
             #[allow(unused_unsafe)]
             let Some(rc) = super::ok_opt(unsafe {
-                (leaf::custom_scan::ContainVolatileFunctions::new(pg_list_nth(sh.arg3.cast(), i)))
-                    .with_status(err)
+                (leaf::custom_scan::ContainVolatileFunctions::new(clause)).with_status(err)
             }) else {
                 return None;
             };

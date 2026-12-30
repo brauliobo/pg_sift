@@ -257,13 +257,6 @@ pub unsafe fn pg_list_nth_int(list: *const PgList, index: c_int) -> c_int {
         .and_then(|idx| unsafe { sift_pg_sys::pg_list_nth_cell(list.cast(), idx) })
         .map_or(0, |c| unsafe { sift_pg_sys::pg_cell_int(c) })
 }
-#[inline]
-pub unsafe fn pg_list_nth_oid(list: *const PgList, index: c_int) -> u32 {
-    usize::try_from(index)
-        .ok()
-        .and_then(|idx| unsafe { sift_pg_sys::pg_list_nth_cell(list.cast(), idx) })
-        .map_or(0, |c| unsafe { sift_pg_sys::pg_cell_oid(c) })
-}
 pub unsafe fn pg_placeholder_datum(
     typid: u32,
     non_empty_text: bool,

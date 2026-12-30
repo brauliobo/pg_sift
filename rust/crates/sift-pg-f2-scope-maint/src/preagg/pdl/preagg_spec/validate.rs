@@ -43,8 +43,9 @@ pub(super) fn preagg_spec(
         let ex = sift_pdl_pg_relation_get_index_expressions(index.cast())?;
         let exprs = ex as *const u8;
         let indkey = sift_pdl_indkey(index.cast());
-        let (base_leaf, mut expr_i) = (base_ref.leaf, 0i32);
+        let base_leaf = base_ref.leaf;
         let indkey_s = sift_pg_base::guard::opt_slice(indkey, keys);
+        let mut expr_iter = sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(exprs.cast());
         for i in 0..keys {
             let mut att = indkey_s[i];
             let kind = if att > 0 {
@@ -53,8 +54,7 @@ pub(super) fn preagg_spec(
                     sift_preagg_dimension_kind(core::ptr::from_ref(col).cast()) as i32
                 })
             } else {
-                let e = list_nth_ptr(exprs.cast(), expr_i);
-                expr_i += 1;
+                let e = expr_iter.next().unwrap_or(core::ptr::null_mut());
                 expression_dimension(e.cast(), &mut att)?
             };
             if att <= 0

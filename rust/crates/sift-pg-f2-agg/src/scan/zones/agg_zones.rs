@@ -5,7 +5,7 @@ use crate::preagg::core::host::sift_host_current_mcxt;
 use crate::scan::batch::bound_preds_rust;
 pub(crate) use crate::scan::batch::bridge::CSiftColRelPrefix;
 use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, pg_list_len, pg_list_nth, sift_pg_scan_rel_meta, sift_pg_zones_or_and_ranges,
+    CF2ScanRelMeta, sift_pg_scan_rel_meta, sift_pg_zones_or_and_ranges,
     zones_init_input,
 };
 use crate::source::qual_dim::{sift_r3_rs_agg_range_test, sift_r3_rs_agg_time_bound_zones};
@@ -137,9 +137,7 @@ unsafe fn net_ways(
         let mut io = leaf::primitives::IsOrclause404::new(q.cast_mut().cast());
         sift_pg_base::pg::error::pg_try(|eb| io.call(eb))?;
         if io.flag0 {
-            let len = pg_list_len(io.arg0.cast());
-            for idx in 0..len {
-                let arm = pg_list_nth(io.arg0.cast(), idx);
+            for arm in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(io.arg0.cast()) {
                 if !net_ways(index, cr, in_r, arm, ways)? {
                     return Ok(false);
                 }
@@ -371,11 +369,12 @@ pub(crate) unsafe fn zone_tests_impl(
         let store = if table { meta.store } else { ptr::null_mut() };
         *n = 0;
         let prune_n = (*spec).vqual_prune_n.max(0) as usize;
-        for i in 0..prune_n {
+        for clause in
+            sift_pg_base::pg::ast::list_iter_ptr::<c_void>((*spec).vqual.cast()).take(prune_n)
+        {
             if (*n as usize) >= SIFT_AGG_MAX_SETS {
                 break;
             }
-            let clause = pg_list_nth((*spec).vqual.cast(), i);
             let mut rt_ok = false;
             call_eb(|eb| {
                 sift_r3_rs_agg_range_test(

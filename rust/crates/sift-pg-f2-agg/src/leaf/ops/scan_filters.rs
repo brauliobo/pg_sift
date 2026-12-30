@@ -88,10 +88,13 @@ pub(crate) unsafe fn sift_pg_sf_bind_gates(
         return false;
     }
     sr.gate_clause = arr.cast();
-    for f in 0..nflt {
+    for (f, flt_expr) in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(flt_list.cast()) }
+        .take(nflt)
+        .enumerate()
+    {
         let Some(ba) = super::ok_opt(unsafe {
             leaf::preaggregate::AggClauseBind::new(
-                pg_list_nth(flt_list.cast(), f as c_int).cast(),
+                flt_expr.cast(),
                 sr.spec.cast_mut().cast(),
                 arr.cast::<u8>().add(f * cl_sz).cast(),
             )
@@ -529,18 +532,16 @@ pub(crate) unsafe fn sflt_late_jexpr_raise(
 ) {
     let pp = unsafe { &*p };
     let jexpr = unsafe { (*(*pp.spec).ext).jexpr };
-    for i in 0..unsafe { pg_list_len(jexpr.cast()) } {
-        let je = unsafe { pg_list_nth(jexpr.cast(), i) };
+    for je in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(jexpr.cast()) } {
         #[allow(unused_unsafe)]
         let Some(vc) = super::ok_opt(unsafe {
             (leaf::primitives::PullVarClause::new(je.cast())).with_status(err)
         }) else {
             return;
         };
-        let nv = unsafe { pg_list_len(vc.arg0.cast()) };
         let mut hit = false;
-        for vi in 0..nv {
-            let nu = unsafe { node_view(pg_list_nth(vc.arg0.cast(), vi).cast(), false) };
+        for var in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vc.arg0.cast()) } {
+            let nu = unsafe { node_view(var.cast(), false) };
             if nu.attno > 0 {
                 let mut chk = leaf::preaggregate::LeafBLateJexprMut::new(
                     pp.rslot[(nu.attno - 1) as usize],

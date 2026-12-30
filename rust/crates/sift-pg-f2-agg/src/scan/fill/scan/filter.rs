@@ -2,7 +2,7 @@ use crate::common::{call_eb, host_free_ptr};
 use crate::preagg::filter::{sift_agg_filter_pred_zone_leaf, sift_agg_filter_pred_zone_match};
 use crate::scan::fill::member::member_raise_expr_impl;
 use crate::scan::fill::pg_scan::{
-    pg_list_len, pg_list_nth, sflt_late_jexpr_raise, sflt_pull_var_attnos, sift_pg_sf_bind_gates,
+    pg_list_nth, sflt_late_jexpr_raise, sflt_pull_var_attnos, sift_pg_sf_bind_gates,
 };
 use crate::scan::fill::scan::bin_keys_impl;
 use crate::scan::fill::{
@@ -603,11 +603,10 @@ pub(crate) unsafe fn pipe_raise_row_impl(
             } else {
                 x.on[d_idx - 1].cast()
             };
-            let len = pg_list_len(conds.cast());
             let mut pos = 0u32;
             let mut fcol: c_int = -1;
-            for idx in 0..len {
-                let e = pg_list_nth(conds.cast(), idx);
+            for (idx, e) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(conds.cast()).enumerate()
+            {
                 let k = conds_raising(s, r, e, ptr::null(), i)?;
                 if k >= 0 {
                     fcol = k;

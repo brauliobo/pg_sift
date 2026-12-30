@@ -5,7 +5,7 @@ use super::abi::{
 };
 use super::host::{
     derived_base_of_store, pg_alloc_cur, pg_bms_free, pg_bms_next, pg_env, pg_list_append_ptr,
-    pg_list_len, pg_list_nth, pg_node_view, plan_cache_get, pp_agg_qual_plan_optional,
+    pg_list_nth, pg_node_view, plan_cache_get, pp_agg_qual_plan_optional,
     pp_agg_qual_scankeys, pp_derived_bound, pp_derived_identity, pp_derived_note_unusable,
     pp_expr_replace_rhs_placeholder, pp_preagg_cost_synopsis_read_meta,
     pp_preagg_cost_synopsis_read_meta_2, pp_preagg_index_prepare, rel_base_ok_rs, rel_info,
@@ -179,10 +179,8 @@ unsafe fn plan_scan_quals(
     param_atts_out: &mut Vec<c_int>,
 ) -> Result<Option<*mut c_void>, SiftError> {
     unsafe {
-        let n = pg_list_len(quals.cast());
         let mut has_param = false;
-        for i in 0..n {
-            let q = pg_list_nth(quals.cast(), i);
+        for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) {
             let qv = nv(q, false);
             if qv.kind == 3 {
                 continue;
@@ -204,8 +202,7 @@ unsafe fn plan_scan_quals(
             return Ok(Some(quals.cast_mut().cast()));
         }
         let mut bound: *mut c_void = ptr::null_mut();
-        for i in 0..n {
-            let q = pg_list_nth(quals.cast(), i);
+        for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) {
             let qv = nv(q, false);
             if (qv.kind == 1 || qv.kind == 2) && nv(pg_list_nth(qv.args.cast(), 1), false).kind != 6
             {

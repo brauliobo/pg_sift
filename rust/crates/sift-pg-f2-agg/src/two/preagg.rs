@@ -8,7 +8,7 @@ use crate::consts::{
     SIFT_PREAGG_UNIT_SINGLE_GRAN, SIFT_PREAGG_UNIT_WHOLE_PART, STWO_KEY_CONST, STWO_KEY_DERIVE,
     STWO_KEY_DIM, STWO_KEY_ELEM, STWO_KEY_JEXPR, STWO_KEY_NONE, STWO_KEY_RDIM_PAY, STWO_KEY_SPINE,
 };
-use crate::leaf::pg_context::{sift_f2as_pg_mcxt_delete, sift_r3_pg_list_len, sift_r3_pg_list_nth};
+use crate::leaf::pg_context::{sift_f2as_pg_mcxt_delete};
 use crate::leaf::pg_req::{
     expr, f2_cur_mcxt, f2_mcxt_create, f2_palloc_aligned, f2_palloc_in, f2_rel_close,
     f2_rel_fields, f2_rel_open, scan, sift_f2as_filter_action, sift_f2as_index_info,
@@ -72,16 +72,12 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
         if sift_f2as_snapshot(&mut snr, err) != SiftStatus::Ok || snr.serializable || !snr.mvcc {
             return ptr::null();
         }
-        let nstored = sift_r3_pg_list_len(stored.cast());
-        let mut has_part_stored = false;
-        for i in 0..nstored {
-            let s = sift_r3_pg_list_nth(stored.cast(), i);
-            let rej: bool = (*s.cast::<CSiftPreaggStored>()).rejected;
-            let gran: c_int = (*s.cast::<CSiftPreaggStored>()).granularity as c_int;
-            if !rej && gran == SIFT_PREAGG_PART as i32 {
-                has_part_stored = true;
-            }
-        }
+        let has_part_stored =
+            sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(stored.cast()).any(|s| {
+                let rej: bool = (*s).rejected;
+                let gran: c_int = (*s).granularity as c_int;
+                !rej && gran == SIFT_PREAGG_PART as i32
+            });
         if !has_part_stored {
             return ptr::null();
         }
@@ -190,9 +186,8 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
             }
             let part_cd = *bloom_arr.add(i);
             let mut has_rec = false;
-            for j in 0..nstored {
-                let s = sift_r3_pg_list_nth(stored.cast(), j);
-                let st_s = s.cast::<CSiftPreaggStored>();
+            for st_s in sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(stored.cast()) {
+                let s = st_s.cast::<c_void>();
                 let rej: bool = (*st_s).rejected;
                 let gran: c_int = (*st_s).granularity as c_int;
                 let abloom: u64 = (*st_s).att_bloom;
@@ -331,9 +326,7 @@ pub unsafe extern "C" fn sift_agg_preagg_has_elem_distinct(rel: *mut HostRel) ->
                 return crate::common::err_status(eb);
             }
             let idxlist = rr.indexes;
-            let n = sift_r3_pg_list_len(idxlist.cast());
-            for i in 0..n {
-                let ix = sift_r3_pg_list_nth(idxlist.cast(), i);
+            for ix in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(idxlist.cast()) {
                 let mut ir = expr::F2AsIndexInfo {
                     index: (ix).cast(),
                     ..Default::default()
@@ -708,24 +701,19 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
         if !shared.is_null() || !shared_stored.is_null() {
             let mut noted = false;
             let veto = (*inner).derived_list_veto;
-            let ns = sift_r3_pg_list_len(shared_stored.cast());
             let mut out_list: *mut c_void = ptr::null_mut();
             let mut sgran = false;
-            for i in 0..ns {
-                let s = sift_r3_pg_list_nth(shared_stored.cast(), i);
+            for s in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(shared_stored.cast()) {
                 let sidx: *mut c_void = (*s.cast::<CSiftPreaggStored>()).index.cast();
                 let (_, rfr) = f2_rel_fields(sidx.cast(), false, err);
-                let mut vetoed = false;
-                let nv = sift_r3_pg_list_len(veto.cast());
-                for vi in 0..nv {
-                    let ent = sift_r3_pg_list_nth(veto.cast(), vi);
-                    let oid_node = sift_r3_pg_list_nth(ent.cast(), 0);
-                    let e_oid: i32 = sift_pg_sys::pg_int_value(oid_node.cast()); // Integer.ival
-                    if e_oid as u32 == rfr.oid {
-                        vetoed = true;
-                        break;
-                    }
-                }
+                let vetoed =
+                    sift_pg_base::pg::ast::list_iter_ptr::<c_void>(veto.cast()).any(|ent| {
+                        let oid_node = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ent.cast())
+                            .next()
+                            .unwrap_or(ptr::null_mut());
+                        let e_oid: i32 = sift_pg_sys::pg_int_value(oid_node.cast()); // Integer.ival
+                        e_oid as u32 == rfr.oid
+                    });
                 if vetoed {
                     continue;
                 }

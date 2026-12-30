@@ -1,6 +1,6 @@
 use super::init::{
     sift_pg_map_base_type, sift_pg_map_cells_attr_input_ok, sift_pg_map_list_free,
-    sift_pg_map_list_nth, sift_pg_map_month_invariant_derive, sift_pg_map_pgexpr_of,
+    sift_pg_map_month_invariant_derive, sift_pg_map_pgexpr_of,
     sift_pg_map_pgexpr_vars, sift_pg_map_var_attno,
 };
 use super::map_add_req_leaf_rs;
@@ -13,7 +13,6 @@ use crate::map::abi::{
     CMapAggExec, CMapAggPgIn, CMapAttrKey, CMapPreagg, MAP_REQ_CAP, SIFT_AGG_MAX_KEYS,
     SIFT_STAR_MAX_PAY,
 };
-use crate::map::emit::part::sift_pg_map_list_len;
 use crate::map::kmap::{CSiftAggPgItem, sift_agg_pgexpr_item};
 use core::ffi::c_int;
 use core::ptr;
@@ -146,11 +145,12 @@ pub unsafe extern "C" fn sift_rs_map_dim_open_rcol_expr(
             unsafe {
                 let u = &*(*m).u;
                 let x = &*u.x;
-                let nin = sift_pg_map_list_len(vars.cast());
+                let vars_iter =
+                    sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(vars.cast());
+                let nin = vars_iter.len() as c_int;
                 *nin_out = nin;
                 let mut pin = [CMapAggPgIn { typid: 0, scale: 0 }; SIFT_AGG_MAX_COLS];
-                for c in 0..(nin.clamp(0, SIFT_AGG_MAX_COLS as c_int) as usize) {
-                    let v = sift_pg_map_list_nth(vars.cast(), c as c_int);
+                for (c, v) in vars_iter.take(SIFT_AGG_MAX_COLS).enumerate() {
                     let ridx = (sift_pg_map_var_attno(v) - 1) as usize;
                     if !map_dim_bind_rcol_in_rs(
                         m,
@@ -204,9 +204,10 @@ pub(super) unsafe fn init_jexpr(m: *mut CMapPreagg, err: *mut SiftErrBuf) -> boo
         for k in 0..(spec.nderive.clamp(0, 64) as usize) {
             mr.dim_ctx.derive_on[k] = true;
         }
-        let nj = sift_pg_map_list_len(x.jexpr.cast());
-        for ji in 0..nj {
-            let je = sift_pg_map_list_nth(x.jexpr.cast(), ji);
+        let jexpr_iter = sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(x.jexpr.cast());
+        let nj = jexpr_iter.len() as c_int;
+        for (ji_u, je) in jexpr_iter.enumerate() {
+            let ji = ji_u as c_int;
             if mr.dim_ctx.month_shifted
                 && mr.dim_ctx.month_in_jexpr
                 && ji == mr.dim_ctx.month_jexpr_idx

@@ -4,7 +4,7 @@ use super::abi::{
     SIFT_DERIVED_READY, SIFT_PREAGG_GLOBAL,
 };
 use super::host::{
-    pg_alloc_cur, pg_bms_free, pg_list_append_ptr, pg_list_len, pg_list_nth, pg_list_set_ptr,
+    pg_alloc_cur, pg_bms_free, pg_list_append_ptr, pg_list_len, pg_list_set_ptr,
     pp_derived_bound, pp_derived_cursor_open, pp_derived_identity, pp_derived_ledger_read,
     pp_derived_meta_has_dir, pp_derived_plan_base_oid, pp_dvd_horizon_open, pp_index_close,
     pp_preagg_cd_read, pp_preagg_cost_synopsis_read_meta_2, pp_preagg_packed_dv, pred_implied,
@@ -334,8 +334,11 @@ pub unsafe extern "C" fn sift_preagg_stored_sort(
             let nu = n as usize;
             let mut orig = Vec::with_capacity(nu);
             let mut arr = Vec::with_capacity(nu);
-            for i in 0..nu {
-                let s_ptr = pg_list_nth(stored.cast(), i as c_int).cast::<CSiftPreaggStored>();
+            for (i, s_ptr) in
+                sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(stored.cast())
+                    .take(nu)
+                    .enumerate()
+            {
                 let s = &*s_ptr;
                 let (cov_miss, grain) = stored_cov_misses(s, base.cast(), schema, &col_types, req)?;
                 let oid = rel_info(s.index, false)?.oid;
@@ -373,12 +376,12 @@ pub(crate) unsafe fn stored_residual_inner(
         *residual = *sr;
         residual.vqual = ptr::null_mut();
         residual.vqual_prune_n = 0;
-        let n = pg_list_len(sr.vqual.cast());
-        for i in 0..n {
-            let clause = pg_list_nth(sr.vqual.cast(), i);
+        for (i, clause) in
+            sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sr.vqual.cast()).enumerate()
+        {
             if !pred_implied(clause, ri.indpred.cast(), true)? {
                 residual.vqual = pg_list_append_ptr(residual.vqual.cast(), clause).cast();
-                if i < sr.vqual_prune_n {
+                if (i as c_int) < sr.vqual_prune_n {
                     residual.vqual_prune_n += 1;
                 }
             }
@@ -434,8 +437,8 @@ pub(crate) unsafe fn stored_close_list_inner(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut first_err = None;
-        for i in 0..pg_list_len(stored.cast()) {
-            if let Err(e) = stored_close_inner(pg_list_nth(stored.cast(), i).cast())
+        for st in sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(stored.cast()) {
+            if let Err(e) = stored_close_inner(st)
                 && first_err.is_none()
             {
                 first_err = Some(e);

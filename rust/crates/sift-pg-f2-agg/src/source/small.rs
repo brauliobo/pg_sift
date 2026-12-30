@@ -94,7 +94,7 @@ pub struct CPullSpecHeader {
 use crate::leaf::scan_api::{
     sift_f2as_pg_cpu_operator_cost, sift_f2as_pg_dlp_mvcc_ok, sift_f2as_pg_dlp_unlock,
     sift_f2as_pg_phase, sift_f2as_pg_price_preagg_setup, sift_f2as_pg_two_fanout_arm,
-    sift_r3_pg_list_append_in, sift_r3_pg_list_len, sift_r3_pg_list_nth,
+    sift_r3_pg_list_append_in,
     sift_r3_pg_preagg_probe_first_granule, sift_r3_pg_unlock_rel_oid,
 };
 #[inline]
@@ -439,10 +439,10 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
             mvcc_from_xid(info.snap_xmin, info.hdr.lookup_stamp.xmin)
         };
         let list = *cache;
-        let len = sift_r3_pg_list_len(list.cast()).max(0) as usize;
+        let cache_iter = sift_pg_base::pg::ast::list_iter_ptr::<CTwoMvccCacheEntry>(list.cast());
+        let len = cache_iter.len();
         let mut existing_ok: *mut CTwoMvccCacheEntry = ptr::null_mut();
-        for i in 0..len.min(TWO_MVCC_CACHE_MAX) {
-            let e_ptr = sift_r3_pg_list_nth(list.cast(), i as c_int).cast::<CTwoMvccCacheEntry>();
+        for e_ptr in cache_iter.take(TWO_MVCC_CACHE_MAX) {
             if e_ptr.is_null() {
                 continue;
             }
@@ -535,10 +535,9 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_close_mvcc_cache(
         if mvcc_cache.is_null() {
             return err_status(err);
         }
-        let len = sift_r3_pg_list_len(mvcc_cache.cast()).max(0) as usize;
-        for i in 0..len.min(TWO_MVCC_CACHE_MAX) {
-            let e_ptr =
-                sift_r3_pg_list_nth(mvcc_cache.cast(), i as c_int).cast::<CTwoMvccCacheEntry>();
+        for e_ptr in sift_pg_base::pg::ast::list_iter_ptr::<CTwoMvccCacheEntry>(mvcc_cache.cast())
+            .take(TWO_MVCC_CACHE_MAX)
+        {
             if e_ptr.is_null() {
                 continue;
             }

@@ -6,7 +6,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::pg_special_vars;
 use sift_pg_f2_storage::storage::abi::consts::BTEQUAL_STRATEGY;
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::{node_view, pg_list_len, pg_list_nth};
+use sift_pg_f2_storage::storage::leaf::node_view;
 unsafe fn two_bt_eq(op: u32, vt: u32, err: &mut SiftErrBuf) -> bool {
     let mut bf = leaf::primitives::DefaultBtreeOpfamily::new(7, vt, true);
     if unsafe { bf.call(err) } != SiftStatus::Ok || bf.oid0 == 0 {
@@ -115,9 +115,8 @@ unsafe fn two_quals_pk(
     val_out: &mut i64,
     err: &mut SiftErrBuf,
 ) -> bool {
-    let n = unsafe { pg_list_len(quals.cast()) };
-    for i in 0..n {
-        let qu = unsafe { node_view(pg_list_nth(quals.cast(), i).cast(), false) };
+    for qual in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) } {
+        let qu = unsafe { node_view(qual.cast(), false) };
         if qu.kind == 3
             && qu.count == 2
             && (unsafe {
@@ -220,15 +219,12 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
             ov.kind = 3;
             ov.child = inner_ps.cast();
             ov.next_p = p.attno;
-            let nn = unsafe { pg_list_len(extra_list.cast()) };
-            for i in 0..nn {
+            for extra in
+                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(extra_list.cast()) }
+            {
                 #[allow(unused_unsafe)]
-                let (_, nl) = unsafe {
-                    (leaf::custom_scan::Paramno::new(2, unsafe {
-                        pg_list_nth(extra_list.cast(), i).cast()
-                    }))
-                    .with_status(err)
-                };
+                let (_, nl) =
+                    unsafe { (leaf::custom_scan::Paramno::new(2, extra.cast())).with_status(err) };
                 if nl.flag0
                     && nl.index1 == outer_var
                     && nl.index2 == i32::from(k.attno)
@@ -247,9 +243,10 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
                 inner_ps
             };
             if !pc.is_null() && pl_kind == 2 {
-                let nc = unsafe { pg_list_len(extra_list.cast()) };
-                for i in 0..nc {
-                    let qu = unsafe { node_view(pg_list_nth(extra_list.cast(), i).cast(), false) };
+                for extra in
+                    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(extra_list.cast()) }
+                {
+                    let qu = unsafe { node_view(extra.cast(), false) };
                     if qu.kind != 3 || qu.count != 2 {
                         continue;
                     }

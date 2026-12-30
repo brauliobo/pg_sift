@@ -631,9 +631,8 @@ unsafe fn map_qual_constrains_leaf(
             return false;
         };
         for quals in [ext.r#where.cast_const(), spec.vqual.cast_const().cast()] {
-            for i in 0..pg_list_len(quals.cast()) {
-                if qual_node_constrains_leaf(pg_list_nth(quals.cast(), i), first, natt, target_leaf)
-                {
+            for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) {
+                if qual_node_constrains_leaf(q, first, natt, target_leaf) {
                     return true;
                 }
             }

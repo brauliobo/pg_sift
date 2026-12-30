@@ -8,7 +8,7 @@ use super::abi::{
 };
 use super::host::{
     derived_base_of_store, list_append_oid_rs, pg_alloc_cur, pg_env, pg_list_append_ptr,
-    pg_list_free, pg_list_len, pg_list_nth_oid, pp_index_close, pp_preagg_index_granularity,
+    pg_list_free, pp_index_close, pp_preagg_index_granularity,
     pp_preagg_index_prepare, pp_rel_index_list, pp_relid_relam, pp_try_index_open_nowait,
     pred_implied, rel_base_ok_rs, rel_info, run_pg_res, sift_derived_kind, sift_host_current_mcxt,
     sift_index_quarantined, sift_preagg_stored_oid_allowed, store_open,
@@ -294,9 +294,7 @@ pub(crate) unsafe fn stored_candidates_inner(
         let indexes = call_eb(|eb| pp_rel_index_list(heap, preferred, eb))?;
         let res = (|| -> Result<*mut c_void, SiftError> {
             let mut out = ptr::null_mut();
-            let n = pg_list_len(indexes.cast());
-            for i in 0..n {
-                let oid = pg_list_nth_oid(indexes.cast(), i);
+            for oid in sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) {
                 let relam = call_eb(|eb| pp_relid_relam(oid, eb))?;
                 if relam == am && sift_preagg_stored_oid_allowed(oid, veto.cast()) {
                     out = list_append_oid_rs(out, oid)?;
@@ -477,9 +475,7 @@ pub unsafe extern "C" fn sift_preagg_stored_open_shared(
             let oids = stored_candidates_inner(heap, 0, ptr::null())?;
             let mut out: *mut c_void = ptr::null_mut();
             let res = (|| -> Result<*mut sift_abi::PgList, SiftError> {
-                let n = pg_list_len(oids.cast());
-                for idx in 0..n {
-                    let oid = pg_list_nth_oid(oids.cast(), idx);
+                for oid in sift_pg_base::pg::ast::list_iter_oid(oids.cast()) {
                     let allowed = nvetos <= 0
                         || (0..(nvetos.max(0) as usize))
                             .any(|i| sift_preagg_stored_oid_allowed(oid, (*vetos.add(i)).cast()));

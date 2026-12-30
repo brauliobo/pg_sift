@@ -78,8 +78,7 @@ pub(super) fn eval_lookup_btree(
         idx,
         ..BtreeCand::default()
     };
-    let mut indexprs: *mut c_void = ptr::null_mut();
-    let mut expr_idx = 0i32;
+    let mut indexpr_iter = None;
     let mut nconst = 0i32;
     for i in 0..nprefix {
         let a = unsafe { *(sift_pdl_indkey(idx.cast())).add(i) };
@@ -89,12 +88,14 @@ pub(super) fn eval_lookup_btree(
             if r.qual.is_null() || (i as i32) > last_key {
                 break;
             }
-            if indexprs.is_null() {
+            if indexpr_iter.is_none() {
                 let re = sift_pdl_pg_sys_cache_get_attr(PDL_ANUM_INDPRS, idx.cast())?;
-                indexprs = re;
+                indexpr_iter = Some(list_ptrs(re.cast()));
             }
-            expr = list_nth_ptr(indexprs.cast(), expr_idx);
-            expr_idx += 1;
+            expr = indexpr_iter
+                .as_mut()
+                .and_then(Iterator::next)
+                .unwrap_or(ptr::null_mut());
             let ec = sift_pdl_pg_eval_const_expressions(expr.cast())?;
             expr = ec.cast();
             sift_pdl_pg_fix_opfuncids(ec)?;

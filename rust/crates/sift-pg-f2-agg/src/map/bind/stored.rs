@@ -12,7 +12,7 @@ use crate::map::abi::{
 };
 use crate::map::contract::{map_layout_req_dims_ok_rs, sift_pg_map_elem_filter_only};
 use crate::map::dim::init::{
-    sift_pg_map_cells_month_key_ok, sift_pg_map_host_schema, sift_pg_map_list_nth,
+    sift_pg_map_cells_month_key_ok, sift_pg_map_host_schema,
 };
 use crate::map::emit::part::{
     map_plan_layout_preds_ok_rs, map_sort_stored_rs, sift_pg_map_bms_free, sift_pg_map_list_len,
@@ -95,11 +95,11 @@ pub(crate) unsafe fn map_materialize_lazy_stored_rs(
         let heap = (*mr.u).vet_heap;
         let base = (*mr.u).host;
         let mut added = false;
-        let nlazy = sift_pg_map_list_len(mr.lazy_stored.cast());
         let pgen = (*(*o).desc).part_gen;
-        for i in 0..nlazy {
-            let cand =
-                &mut *sift_pg_map_list_nth(mr.lazy_stored.cast(), i).cast::<CMapLazyStored>();
+        for cand_ptr in
+            sift_pg_base::pg::ast::list_iter_ptr::<CMapLazyStored>(mr.lazy_stored.cast())
+        {
+            let cand = &mut *cand_ptr;
             if cand.opened || cand.rej_part_gen == pgen {
                 continue;
             }
@@ -484,11 +484,13 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
             }
             sift_pg_base::guard::opt_slice_mut(slots, ext.njexpr as usize).fill(-1);
             ext.jexpr_elem_slot = slots;
-            for ji in 0..ext.njexpr {
-                let je = sift_pg_map_list_nth(xr.jexpr.cast(), ji);
+            for (ji, je) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(xr.jexpr.cast())
+                .take(ext.njexpr as usize)
+                .enumerate()
+            {
                 let mut eslot = -1;
                 if sift_agg_two_dead_jexpr_elem(x.cast(), mapped_rcol, je.cast(), &mut eslot) {
-                    *slots.add(ji as usize) = eslot as i8;
+                    *slots.add(ji) = eslot as i8;
                     dims |= 1u64 << (eslot as u32);
                 }
             }

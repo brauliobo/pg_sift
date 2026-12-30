@@ -2,7 +2,7 @@ use super::explain::{
     cstr_owned, emit_explain_ops, explain_col_name, explain_list, explain_meta, explain_text,
     explain_uint, spec_part_is_table, spec_part_oid,
 };
-use super::{DEFAULT_COLLATION_OID, pg_lappend, pg_list_nth, pg_strdup_cx, rs_void};
+use super::{DEFAULT_COLLATION_OID, pg_lappend, pg_strdup_cx, rs_void};
 use crate::guard::opt_slice;
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::explain_parallel::build_explain_ops_from_c;
@@ -26,9 +26,11 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
             let k = if spec.topk_count.is_null() || analyze {
                 i64::from(spec.topk)
             } else {
+                let mut topk_iter =
+                    sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(spec.topk_count.cast());
                 ca::PathTarget {
-                    arg3: pg_list_nth(spec.topk_count.cast(), 0)?,
-                    arg4: pg_list_nth(spec.topk_count.cast(), 1)?,
+                    arg3: topk_iter.next().unwrap_or(ptr::null_mut()),
+                    arg4: topk_iter.next().unwrap_or(ptr::null_mut()),
                     ..Default::default()
                 }
                 .run()?

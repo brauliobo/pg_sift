@@ -52,9 +52,10 @@ unsafe fn set_cost_miss(miss_reason: *mut *const c_char, miss_fixable: *mut bool
 }
 fn has_viable_stored(m: &CMapPreagg, rej_mask: u64) -> bool {
     unsafe {
-        let n = sift_pg_map_list_len(m.stored.cast());
-        for idx in 0..n {
-            let st = &*sift_pg_map_list_nth(m.stored.cast(), idx).cast::<CMapPreaggStored>();
+        for (idx, st_ptr) in
+            sift_pg_base::pg::ast::list_iter_ptr::<CMapPreaggStored>(m.stored.cast()).enumerate()
+        {
+            let st = &*st_ptr;
             if !st.rejected && (idx >= 64 || ((rej_mask >> (idx as u32)) & 1) == 0) {
                 return true;
             }
@@ -471,11 +472,11 @@ unsafe fn bind_granule_rs(
                 }
                 return_on_error!(err, false);
             }
-            let nstored = sift_pg_map_list_len(mr.stored.cast()).max(0) as usize;
             let pass_start = if prefer_month { 0 } else { 1 };
             for pass in pass_start..2 {
-                for cur_idx in 0..nstored {
-                    let st = sift_pg_map_list_nth(mr.stored.cast(), cur_idx as i32);
+                for (cur_idx, st) in
+                    sift_pg_base::pg::ast::list_iter_ptr::<c_void>(mr.stored.cast()).enumerate()
+                {
                     if st.is_null() {
                         continue;
                     }
@@ -615,16 +616,13 @@ pub unsafe extern "C" fn sift_rs_map_preagg_try_granule(
                     );
                     return Ok(());
                 }
-                let nlazy = sift_pg_map_list_len(mr.lazy_stored.cast());
-                let mut has_lazy = false;
-                for i in 0..nlazy {
-                    let cand =
-                        &*sift_pg_map_list_nth(mr.lazy_stored.cast(), i).cast::<CMapLazyStored>();
-                    if !cand.opened && cand.rej_part_gen != part_gen {
-                        has_lazy = true;
-                        break;
-                    }
-                }
+                let has_lazy = sift_pg_base::pg::ast::list_iter_ptr::<CMapLazyStored>(
+                    mr.lazy_stored.cast(),
+                )
+                .any(|cand_ptr| {
+                    let cand = &*cand_ptr;
+                    !cand.opened && cand.rej_part_gen != part_gen
+                });
                 let ext_flags = desc.ext_flags;
                 let gflags = if !or.gd.is_null() { (*or.gd).flags } else { 0 };
                 if mr.stored.is_null()

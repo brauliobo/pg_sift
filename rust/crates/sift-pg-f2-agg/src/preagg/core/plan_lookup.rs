@@ -451,11 +451,10 @@ unsafe fn lookup_expr_match(
             return Ok(want_all);
         }
         let x = &*spec.ext;
-        let nv = pg_list_len(vars.cast());
         let mut res = want_all;
-        for i in 0..nv {
+        for var in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vars.cast()) {
             let mut v = sift_pg_base::zero::FromZeros::new_zeroed();
-            sift_pg_pp_node_view(pg_list_nth(vars.cast(), i), false, &mut v);
+            sift_pg_pp_node_view(var, false, &mut v);
             let ridx = v.subkind - 1;
             if ridx >= 0 && ridx < x.nrcol {
                 let rc = &x.rcol[ridx as usize];
@@ -489,12 +488,12 @@ pub(super) unsafe fn spec_uses_no_lookup_elem_keys(
             }
         }
         let resid = (*spec.ext).resid;
-        for i in 0..pg_list_len(resid.cast()) {
+        for r in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(resid.cast()) {
             if lookup_expr_match(
                 spec,
                 pc,
                 ptr::null(),
-                pg_list_nth(resid.cast(), i).cast_const().cast(),
+                r.cast_const().cast(),
                 cand_leaf_is_key,
                 false,
                 false,
@@ -536,12 +535,12 @@ pub(super) unsafe fn lookup_dims_cover(
                 return Ok(false);
             }
         }
-        for i in 0..pg_list_len(x.resid.cast()) {
+        for r in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.resid.cast()) {
             if !lookup_expr_match(
                 spec,
                 pc,
                 schema,
-                pg_list_nth(x.resid.cast(), i).cast_const().cast(),
+                r.cast_const().cast(),
                 cand_leaf_covered,
                 true,
                 true,

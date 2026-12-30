@@ -7,7 +7,7 @@ use crate::map::bind::{map_bind_payload_rs, sift_pg_map_list_append, sift_pg_map
 use crate::map::bound::{
     map_apply_bound_rs, map_try_bound_rs, sift_agg_map_release_bound, sift_pg_map_note_elem_hit,
 };
-use crate::map::dim::{map_dim_gran_ok_rs, sift_pg_map_list_nth};
+use crate::map::dim::map_dim_gran_ok_rs;
 use crate::map::emit::{
     map_budget_rec_rejects_rs, map_part_cache_at_rs, map_preopen_budget_rejects_rs,
     sift_pg_map_list_len, sift_pg_map_mcxt_reset,
@@ -79,9 +79,9 @@ pub(super) unsafe fn stored_is_day_for_leaf_rs(
 }
 unsafe fn mark_stored_part_rejected(m: &mut CMapPreagg, stored: *const c_void) {
     unsafe {
-        let n = sift_pg_map_list_len(m.stored.cast());
-        for idx in 0..n {
-            if sift_pg_map_list_nth(m.stored.cast(), idx).cast_const() == stored {
+        for (idx, st) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(m.stored.cast()).enumerate()
+        {
+            if st.cast_const() == stored {
                 if idx < 64 {
                     m.part_rejected_mask |= 1u64 << (idx as u32);
                 }
@@ -313,25 +313,24 @@ pub(super) unsafe fn open_month_day_recs_rs(
         let mut ms: *mut c_void = ptr::null_mut();
         let mut ds: *mut c_void = ptr::null_mut();
         let (mut mi, mut di) = (-1, -1);
-        let nstored = sift_pg_map_list_len((*m).stored.cast());
-        for cur in 0..nstored {
-            let st = sift_pg_map_list_nth((*m).stored.cast(), cur);
+        for (cur, st) in
+            sift_pg_base::pg::ast::list_iter_ptr::<c_void>((*m).stored.cast()).enumerate()
+        {
             if (*st.cast::<CMapPreaggStored>()).rejected {
                 continue;
             }
             if ms.is_null() && stored_is_month_for_leaf_rs(st.cast(), date_leaf) {
                 ms = st;
-                mi = cur;
+                mi = cur as c_int;
             } else if ds.is_null() && stored_is_day_for_leaf_rs(st.cast(), date_leaf) {
                 ds = st;
-                di = cur;
+                di = cur as c_int;
             }
         }
         if (ms.is_null() || ds.is_null()) && !(*m).lazy_stored.is_null() {
-            let nlazy = sift_pg_map_list_len((*m).lazy_stored.cast());
-            for li in 0..nlazy {
-                let cand =
-                    sift_pg_map_list_nth((*m).lazy_stored.cast(), li).cast::<CMapLazyStored>();
+            for cand in
+                sift_pg_base::pg::ast::list_iter_ptr::<CMapLazyStored>((*m).lazy_stored.cast())
+            {
                 if (*cand).opened || (*cand).plan_layout.ncubes <= 0 {
                     continue;
                 }

@@ -8,11 +8,10 @@ use crate::map::contract::{
     map_preagg_spec_ok_rs, sift_pg_map_elem_eval_open, sift_pg_map_elem_filter_only,
 };
 use crate::map::dim::{
-    map_dim_close_rs, map_dim_init_rs, map_notnull_col_rs, sift_pg_map_list_nth,
+    map_dim_close_rs, map_dim_init_rs, map_notnull_col_rs,
 };
 use crate::map::emit::{
     MemoryContextDelete, sift_f2agg_mcxt_create, sift_pg_map_derived_list_release,
-    sift_pg_map_list_len,
 };
 use crate::map_helpers::map_spec_nvec;
 use crate::preagg::elem_month::plan::sift_agg_preagg_star_vec_type;
@@ -324,9 +323,8 @@ pub unsafe fn sift_rs_map_preagg_end(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
                     sift_derived_list_close_mvcc_cache(mr.list_bind.mvcc_cache.cast());
                     (crate::host().sift_mem_end)(mr.validation_mem.as_mut_ptr().cast());
                 }
-                let nstored = sift_pg_map_list_len(mr.stored.cast());
-                for i in 0..nstored {
-                    sift_preagg_stored_close(sift_pg_map_list_nth(mr.stored.cast(), i).cast());
+                for st in sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(mr.stored.cast()) {
+                    sift_preagg_stored_close(st.cast());
                 }
                 map_dim_close_rs(m);
                 MemoryContextDelete(mr.pcx.cast());

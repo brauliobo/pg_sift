@@ -14,11 +14,10 @@ use crate::map::abi::{
 };
 use crate::map::dim::init::{
     map_notnull_col_rs, sift_pg_map_cells_attr_input_ok, sift_pg_map_cells_month_key_ok,
-    sift_pg_map_host_schema, sift_pg_map_list_free, sift_pg_map_list_nth,
+    sift_pg_map_host_schema, sift_pg_map_list_free,
     sift_pg_map_month_expr_derive, sift_pg_map_month_expr_jexpr,
     sift_pg_map_month_invariant_derive, sift_pg_map_pgexpr_vars, sift_pg_map_var_attno,
 };
-use crate::map::emit::part::sift_pg_map_list_len;
 use crate::map::kmap::{CSiftAggPgItem, sift_agg_pgexpr_item};
 use crate::map_helpers::{
     map_any_month_dim, map_key_bin, map_vatt_is_json, map_vatt_leaf, preagg_day_dim_for_col,
@@ -311,10 +310,8 @@ unsafe fn rcol_expr_req_dims_ok(
         if !sift_pg_map_pgexpr_vars(e.cast(), &mut vars, err) || err_failed(err) {
             return !err_failed(err);
         }
-        let nvars = sift_pg_map_list_len(vars.cast());
         let x = &*spec.ext;
-        for i in 0..nvars {
-            let v = sift_pg_map_list_nth(vars.cast(), i);
+        for v in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vars.cast()) {
             let ridx = sift_pg_map_var_attno(v) - 1;
             if ridx >= 0 && ridx < x.nrcol {
                 let rc = &x.rcol[ridx as usize];
@@ -436,21 +433,19 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
         }
         if !sr.ext.is_null() {
             let x = &*sr.ext;
-            let nj = sift_pg_map_list_len(x.jexpr.cast());
-            for ji in 0..nj {
-                if ji == shift_jexpr {
+            for (ji, je) in
+                sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.jexpr.cast()).enumerate()
+            {
+                if ji as c_int == shift_jexpr {
                     continue;
                 }
-                let je = sift_pg_map_list_nth(x.jexpr.cast(), ji);
                 if !rcol_expr_req_dims_ok(sr, sch, first, cd, je, &mut direct, err)
                     || err_failed(err)
                 {
                     return false;
                 }
             }
-            let nr = sift_pg_map_list_len(x.resid.cast());
-            for ri in 0..nr {
-                let re = sift_pg_map_list_nth(x.resid.cast(), ri);
+            for re in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.resid.cast()) {
                 if !rcol_expr_req_dims_ok(sr, sch, first, cd, re, &mut direct, err)
                     || err_failed(err)
                 {

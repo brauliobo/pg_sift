@@ -560,12 +560,13 @@ pub unsafe fn pipe_new_inner(
             pr.joined_valid = pg_alloc_in::<bool>(cx.cast(), njoined, 0, false)?;
         }
         let joined_s = opt_slice_mut(pr.joined, njoined);
+        let mut jexpr_iter = sift_pg_base::pg::ast::list_iter_ptr::<c_void>((*x).jexpr.cast());
         for (j, slot) in joined_s.iter_mut().enumerate() {
+            let expr = jexpr_iter.next().unwrap_or(ptr::null_mut());
             let s = pr.pay_slot[SIFT_AGG_JOINED_DIM] as usize + j;
             let ke = if let Some(joined) = direct::joined_key(sp.exec.cast(), j) {
                 joined
             } else {
-                let expr = pg_list_nth((*x).jexpr.cast(), j)?;
                 direct::key_expr_new(cx, ptr::null_mut(), x, expr.cast())?.cast()
             };
             *slot = ke.cast();

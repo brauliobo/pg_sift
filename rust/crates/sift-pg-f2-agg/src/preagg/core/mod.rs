@@ -42,7 +42,7 @@ pub(crate) use granule::{
     preagg_bind_part_inner, preagg_granule_visible_inner, preagg_matches_inner,
 };
 use host::{
-    alloc_aligned_rs, mcxt_create_exact_rs, offer_leaf_of, pg_alloc_cur, pg_list_len, pg_list_nth,
+    alloc_aligned_rs, mcxt_create_exact_rs, offer_leaf_of, pg_alloc_cur, pg_list_len,
     pg_rel_oid, pp_agg_key_bin, pp_index_advice, pp_stat_add, run_pg_res, sift_agg_agg_linear,
     sift_agg_spec_cubeable, sift_agg_star_dim_try, sift_host_current_mcxt, sift_stats_rollup_miss,
 };
@@ -207,12 +207,11 @@ pub(crate) unsafe fn preagg_begin_inner(
         let (mut nqual_leaves, mut quals_unusable) = (0, false);
         if nquals > 0 {
             quals = pg_alloc_cur((nquals as usize) * size_of::<CSiftPreaggQual>(), true).cast();
-            for i in 0..nquals {
-                let ok = match compile_qual_inner(
-                    pg_list_nth(sr.vqual.cast(), i).cast(),
-                    quals.add(i as usize),
-                    &mut nqual_leaves,
-                ) {
+            for (i, vq) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sr.vqual.cast())
+                .take(nquals as usize)
+                .enumerate()
+            {
+                let ok = match compile_qual_inner(vq.cast(), quals.add(i), &mut nqual_leaves) {
                     Ok(v) => v,
                     Err(e) => {
                         host_free_ptr(quals);

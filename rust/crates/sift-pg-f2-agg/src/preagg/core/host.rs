@@ -42,7 +42,7 @@ use sift_pg_f2_scope::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecor
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::leaf;
 pub(crate) use sift_pg_f2_storage::storage::leaf::{
-    pg_list_free, pg_list_len, pg_list_nth, pg_list_nth_int, pg_list_nth_oid,
+    pg_list_free, pg_list_len, pg_list_nth, pg_list_nth_int,
 };
 use sift_pg_table::col::api::SiftColSchema;
 pub(crate) const PG_SNAPSHOT_MVCC: u32 = 0;

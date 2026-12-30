@@ -7,7 +7,7 @@ use super::cost::{
     derived_preagg_list_cost_inner,
 };
 use super::host::{
-    pg_env, pg_ix_info, pg_list_append_ptr, pg_list_len, pg_list_nth, plan_rel_info,
+    pg_env, pg_ix_info, pg_list_append_ptr, plan_rel_info,
     pp_get_rel_name, pp_index_close, pp_index_open, pp_table_close, pp_table_open, pred_implied,
     refuse_preagg_cand_rs, rel_info, rel_schema, run_pg_res, sift_agg_preagg_star_ok,
     sift_agg_two_filter_dims_ok, sift_f2agg_mcxt_create, sift_host_current_mcxt,
@@ -155,8 +155,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
             let rinfo = plan_rel_info(root.cast(), rel.cast())?;
             let mut indexes: *mut c_void = ptr::null_mut();
             let mut ix_vec: Vec<(*mut c_void, u32, bool, bool)> = Vec::new();
-            for i in 0..pg_list_len(rinfo.indexlist.cast()) {
-                let ix = pg_list_nth(rinfo.indexlist.cast(), i);
+            for ix in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(rinfo.indexlist.cast()) {
                 let (ix_oid, ix_am, hyp, has_pred, pred_ok) = pg_ix_info(ix);
                 if ix_am == am && !hyp {
                     indexes = pg_list_append_ptr(indexes.cast(), ix).cast();

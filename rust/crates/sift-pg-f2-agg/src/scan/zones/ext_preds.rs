@@ -3,7 +3,7 @@ use crate::common::{call_eb, err_failed, host_alloc_in, result_to_status};
 use crate::consts::BT_EQUAL_STRATEGY;
 use crate::scan::bridge::{scan_set_ext_preds_impl, scan_set_ext_recheck_impl};
 use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, CF2ZoneClauseInfo, pg_list_nth, sift_f2e_pg_collate_is_c,
+    CF2ScanRelMeta, CF2ZoneClauseInfo, sift_f2e_pg_collate_is_c,
     sift_f2e_pg_collation_ascii_lower, sift_f2e_pg_collation_deterministic, sift_pg_scan_rel_meta,
     sift_pg_zones_unpack_clause, sift_r3_pred_key_value_try, zones_init_input,
 };
@@ -687,8 +687,9 @@ unsafe fn agg_ext_preds(
         .cast::<SiftColPred>();
         let mut n: c_int = 0;
         let sch = &*schema;
-        for i in 0..(prune_n as usize) {
-            let clause = pg_list_nth((*spec).vqual.cast(), i);
+        for clause in sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>((*spec).vqual.cast())
+            .take(prune_n as usize)
+        {
             let mut ci = CF2ZoneClauseInfo::default();
             call_eb(|eb| sift_pg_zones_unpack_clause(clause.cast(), &mut ci, eb))?;
             let dst = preds.add(n as usize);

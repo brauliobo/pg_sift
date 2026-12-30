@@ -50,8 +50,10 @@ unsafe fn scope_init_bounds(
         *out = o_arr;
         *types = t_arr;
 
+        let mut expr_iter = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(exprs.cast())
+            .skip((*at).max(0) as usize);
         for i in 0..n as usize {
-            let e = pg_list_nth(exprs.cast(), *at);
+            let e = expr_iter.next().unwrap_or(ptr::null_mut());
             *at += 1;
             let ie = leaf::custom_scan::ExecInitExpr::new(e.cast(), ps.cast()).query();
             let et = leaf::primitives::ExprType::new(3, e.cast()).query();
@@ -71,18 +73,17 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
         let m = leaf::custom_scan::Spec::new(node.cast()).query();
         let st = &mut *m.arg0.cast::<CScopeStateTail>();
         let (exprs, tlist, ps, cpriv) = (m.arg2, m.arg3, m.arg6, m.arg7);
-        let cplans = core::ptr::with_exposed_provenance_mut(m.value1 as usize);
+        let cplans: *const sift_abi::PgList =
+            core::ptr::with_exposed_provenance(m.value1 as usize);
         let cs = *ps.cast::<*mut c_void>().add(1);
         let kp = leaf::custom_scan::AggScopePartsKept::new(eflags, cs, ps.cast()).query();
         let kept = kp.arg0;
         let packed_list = pg_list_nth(cpriv.cast(), 0);
-        let np = pg_list_len(packed_list.cast());
-        for idx in 0..np {
-            if pg_bms_is_member(idx, kept.cast()) {
-                let up = leaf::custom_scan::AggScopeSpecUnpack::new(
-                    pg_list_nth(packed_list.cast(), idx).cast(),
-                )
-                .query();
+        for (idx, packed) in
+            sift_pg_base::pg::ast::list_iter_ptr::<c_void>(packed_list.cast()).enumerate()
+        {
+            if pg_bms_is_member(idx as c_int, kept.cast()) {
+                let up = leaf::custom_scan::AggScopeSpecUnpack::new(packed.cast()).query();
                 let ap = leaf::primitives::Lappend::new(st.scopes.cast(), up.arg0.cast()).query();
                 st.scopes = ap.arg0.cast();
             }
@@ -97,13 +98,15 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
             up.arg0.cast()
         };
         let sp = &*st.spec;
-        let tl_len = pg_list_len(tlist.cast());
+        let mut tlist_iter = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(tlist.cast());
         for i in 0..sp.ncols as usize {
+            let te_opt = tlist_iter.next();
             if (*sp.col.add(i)) == SCOPE_COL_KEY {
                 st.emit_key = true;
             }
-            if (*sp.col.add(i)) == SCOPE_COL_MONTH && (i as c_int) < tl_len {
-                let te = pg_list_nth(tlist.cast(), i as c_int);
+            if (*sp.col.add(i)) == SCOPE_COL_MONTH
+                && let Some(te) = te_opt
+            {
                 let expr = *te.cast::<*mut c_void>().add(1);
                 let gr = leaf::custom_scan::AggScopeExprGrain::new(3, expr.cast()).query();
                 st.time_grain = gr.oid0;
@@ -145,12 +148,13 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
             }
         }
         let mut cps: *mut c_void = ptr::null_mut();
-        let ncp = pg_list_len(cplans);
-        for idx in 0..ncp {
+        let cplan_iter = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(cplans.cast());
+        let ncp = cplan_iter.len() as c_int;
+        for (idx, cplan) in cplan_iter.enumerate() {
             let ci = leaf::custom_scan::PgTry::new(
                 eflags,
                 idx == 0 && sp.fallback_final,
-                pg_list_nth(cplans, idx),
+                cplan,
                 estate.cast(),
             )
             .query();
@@ -376,10 +380,8 @@ pub unsafe extern "C" fn sift_rs_scope_end(node: *mut sift_abi::PgCustomScanStat
         let st = &mut *m.arg0.cast::<CScopeStateTail>();
 
         scope_reset(st);
-        let nch = pg_list_len(m.arg1.cast());
-        for i in 0..nch {
-            let _e =
-                leaf::custom_scan::ExecEndNode::new(pg_list_nth(m.arg1.cast(), i).cast()).query();
+        for child in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(m.arg1.cast()) {
+            let _e = leaf::custom_scan::ExecEndNode::new(child.cast()).query();
         }
 
         sift_host_pg_mcxt_delete(st.rcx, ptr::null_mut());

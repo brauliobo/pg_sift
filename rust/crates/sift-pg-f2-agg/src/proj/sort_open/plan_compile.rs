@@ -264,9 +264,9 @@ impl SortPlanCtx {
             let (_, att_first, _, _) = store_fields(self.store);
             let owner_td = rel_descr(self.owner.cast())?;
             let mut residual: *mut c_void = ptr::null_mut();
-            let nri = pg_list_len(self.sh.baserestrictinfo.cast());
-            for i in 0..nri {
-                let ri = pg_list_nth(self.sh.baserestrictinfo.cast(), i);
+            for ri in
+                sift_pg_base::pg::ast::list_iter_ptr::<c_void>(self.sh.baserestrictinfo.cast())
+            {
                 let mut accepted = false;
                 match qual_key_of(self, ri, att_first)? {
                     QualKey::Reject => return Ok(false),

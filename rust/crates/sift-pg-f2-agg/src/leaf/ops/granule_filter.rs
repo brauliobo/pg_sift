@@ -6,7 +6,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::abi::consts::SIFT_CFILT_WORDS;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::{pg_list_len, pg_list_nth};
 pub unsafe fn sift_rs_map_month_day_pair(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut HostRel,
@@ -61,12 +60,10 @@ pub unsafe fn sift_rs_map_month_day_pair(
     };
     let mut month_oid = 0u32;
     let mut day_oid = 0u32;
-    let nix = unsafe { pg_list_len(indexes.cast()) };
-    for i in 0..nix {
+    for ix in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(indexes.cast()) } {
         if month_oid != 0 && day_oid != 0 {
             break;
         }
-        let ix = unsafe { pg_list_nth(indexes.cast(), i) };
         let mut ix_a = leaf::primitives::IndexOpen::default();
         let ix_oid = unsafe { core::ptr::read_unaligned(ix.cast::<u32>().add(1)) };
         ix_a.oid1 = ix_oid;
@@ -125,11 +122,13 @@ pub unsafe fn sift_rs_map_month_day_pair(
             }
         }
         let mut kept: *mut c_void = ptr::null_mut();
-        let n = unsafe { pg_list_len(vl.cast()) };
-        for i in 0..n {
-            let entry = unsafe { pg_list_nth(vl.cast(), i) };
-            let mut iv =
-                leaf::primitives::IntVal::new(unsafe { pg_list_nth(entry.cast(), 0).cast() });
+        for entry in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vl.cast()) } {
+            let mut iv = leaf::primitives::IntVal::new(
+                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(entry.cast()) }
+                    .next()
+                    .unwrap_or(ptr::null_mut())
+                    .cast(),
+            );
             unsafe { iv.call(err) };
             let oid = iv.index0 as u32;
             if oid == month_oid || oid == day_oid {

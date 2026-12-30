@@ -10,7 +10,7 @@ use crate::preagg::core::abi::{
     CSiftRefusalCandidate, NO_LOCK,
 };
 use crate::preagg::core::host::{
-    pg_alloc_cur, pg_env, pg_ix_info, pg_list_len, pg_list_nth, plan_rel_info,
+    pg_alloc_cur, pg_env, pg_ix_info, plan_rel_info,
     pp_derived_base_close, pp_derived_bind, pp_f2_store_open_owner, pp_get_rel_name,
     pp_index_close, pp_index_open, pp_rel_unique_bound, pp_table_close, pp_table_open, rel_info,
     sift_derived_proj_orderable, sift_host_current_mcxt,
@@ -168,12 +168,12 @@ pub(super) unsafe fn build_sort_keys(
     econtext: *mut sift_abi::PgExprContext,
 ) -> Result<(), SiftError> {
     unsafe {
-        let n = pg_list_len(keys.cast());
-        s.key = pg_alloc_cur((n.max(1) as usize) * SCAN_KEY_SIZE, false).cast();
+        let key_iter = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(keys.cast());
+        let n = key_iter.len();
+        s.key = pg_alloc_cur(n.max(1) * SCAN_KEY_SIZE, false).cast();
         s.nkeys = 0;
         s.null_arg = false;
-        for i in 0..n {
-            let k = pg_list_nth(keys.cast(), i);
+        for k in key_iter {
             call_eb(|eb| {
                 sift_pg_ps_key_init(
                     k,
@@ -424,9 +424,10 @@ impl SortPlanCtx {
                 }
                 self.spec.proj[n] = 0;
             }
-            let npk = pg_list_len(self.sh.query_pathkeys.cast());
-            for i in 0..npk {
-                if !self.add_order(pg_list_nth(self.sh.query_pathkeys.cast(), i))? {
+            for pk in
+                sift_pg_base::pg::ast::list_iter_ptr::<c_void>(self.sh.query_pathkeys.cast())
+            {
+                if !self.add_order(pk)? {
                     return Ok(false);
                 }
             }
@@ -532,8 +533,8 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
             let u_bnd = s_ok && call_eb(|eb| pp_rel_unique_bound(root.cast(), rel.cast(), eb))?;
             if !s_ok || u_bnd {
                 if pg_env().arms_noted {
-                    for i in 0..pg_list_len(indexes.cast()) {
-                        let (oid, am, _, _, _) = pg_ix_info(pg_list_nth(indexes.cast(), i));
+                    for ix in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(indexes.cast()) {
+                        let (oid, am, _, _, _) = pg_ix_info(ix);
                         let cand = new_refusal_cand(oid, am);
                         let nm = call_eb(|eb| pp_get_rel_name(oid, eb))?;
                         refuse_proj_cand(&cand, AGG_REFUSE_DERIVED_SHAPE, nm.cast(), true);
@@ -571,8 +572,8 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
                     base_rows: 0.0,
                 };
                 let mut loop_res: Result<(), SiftError> = Ok(());
-                for i in 0..pg_list_len(indexes.cast()) {
-                    let (oid, am, _, _, _) = pg_ix_info(pg_list_nth(indexes.cast(), i));
+                for ix in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(indexes.cast()) {
+                    let (oid, am, _, _, _) = pg_ix_info(ix);
                     let cand = new_refusal_cand(oid, am);
                     match call_eb(|eb| pp_index_open(oid, NO_LOCK, eb)) {
                         Ok(d) => ctx.derived = d.cast(),

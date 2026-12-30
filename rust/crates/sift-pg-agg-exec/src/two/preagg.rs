@@ -237,7 +237,11 @@ pub unsafe fn two_run_preagg(
             }
         };
         let mut eligible: *mut PgBitmapset = ptr::null_mut();
-        for a in 0..narms {
+        for (a_u, arm) in sift_pg_base::pg::ast::list_iter_ptr::<u8>(st.arms.cast())
+            .take(narms as usize)
+            .enumerate()
+        {
+            let a = a_u as c_int;
             let arm_disjoint = !multi || pg_bms_is_member(a, st.disjoint_arms);
             let raw_id = if !multi { st.id_attno } else { arm_id_of(a) };
             let id_att = if arm_disjoint || candidate_pair {
@@ -245,7 +249,6 @@ pub unsafe fn two_run_preagg(
             } else {
                 0
             };
-            let arm = list_nth_ptr(st.arms, a);
             if preagg_arm_plan(
                 st_ptr,
                 estate,

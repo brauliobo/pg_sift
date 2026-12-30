@@ -16,7 +16,7 @@ use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{
-    node_view, pg_list_free, pg_list_len, pg_list_nth, pg_mcxt_current, pg_pfree,
+    node_view, pg_list_free, pg_list_nth, pg_mcxt_current, pg_pfree,
 };
 unsafe fn hist_span_days(heap_oid: u32, attno: i16, err: &mut SiftErrBuf) -> f64 {
     #[allow(unused_unsafe)]
@@ -89,10 +89,8 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
         let mut bounds = [CSiftAggBound::default(); F2_MAX_SCAN_BOUNDS];
         let mut nb = 0i32;
         let mut att = 0i16;
-        let nq = pg_list_len(quals.cast());
         use sift_pg_agg_exec::filter::periodic::CSiftAggRangeSet;
-        for qi in 0..nq {
-            let clause = pg_list_nth(quals.cast(), qi);
+        for clause in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) {
             #[allow(unused_unsafe)]
             let Some(bo) = super::ok_opt(unsafe {
                 (leaf::custom_scan::AggBoundsOf::new(
@@ -266,9 +264,7 @@ pub(crate) unsafe fn sift_f2pg_two_quals_eval_pg(
             lr.static_quals_ready = true;
             drop(_old_mcxt);
         }
-        let ne = unsafe { pg_list_len(expected.cast()) };
-        for i in 0..ne {
-            let c = unsafe { pg_list_nth(expected.cast(), i) };
+        for c in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(expected.cast()) } {
             let mut nt =
                 leaf::custom_scan::ListLookupNotnullTautology::new(lookup.cast(), c.cast());
             unsafe { nt.call(err) };
@@ -283,12 +279,12 @@ pub(crate) unsafe fn sift_f2pg_two_quals_eval_pg(
                 }
             }
         }
-        let ns = unsafe { pg_list_len(lr.static_quals_canon.cast()) };
-        for i in 0..ns {
+        for c in unsafe {
+            sift_pg_base::pg::ast::list_iter_ptr::<c_void>(lr.static_quals_canon.cast())
+        } {
             if !matched {
                 break;
             }
-            let c = unsafe { pg_list_nth(lr.static_quals_canon.cast(), i) };
             let mut nt =
                 leaf::custom_scan::ListLookupNotnullTautology::new(lookup.cast(), c.cast());
             unsafe { nt.call(err) };
@@ -440,11 +436,11 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
         }
         let vars = pv.arg1;
         *vars_out = vars.cast();
-        let n = unsafe { pg_list_len(vars.cast()) };
-        *nin = n;
-        for c in 0..n {
-            let vu = unsafe { node_view(pg_list_nth(vars.cast(), c).cast(), false) };
-            unsafe { *ridxs.add(c as usize) = vu.attno - 1 };
+        let vars_iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vars.cast()) };
+        *nin = vars_iter.len() as c_int;
+        for (c, var) in vars_iter.enumerate() {
+            let vu = unsafe { node_view(var.cast(), false) };
+            unsafe { *ridxs.add(c) = vu.attno - 1 };
         }
         return true;
     }

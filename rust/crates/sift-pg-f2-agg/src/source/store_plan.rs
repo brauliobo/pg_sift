@@ -609,8 +609,8 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
             return;
         }
         let mut rt_indices = Vec::<c_int>::new();
-        for i in 0..nq {
-            let (cl, sk) = (sift_r3_pg_list_nth(quals, i), keys.add(i as usize));
+        for (i, cl) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()).enumerate() {
+            let sk = keys.add(i);
             let mut nr = expr::F2AsNodeInfo {
                 node: cl.cast(),
                 ..Default::default()
@@ -662,7 +662,7 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
             if !opnd.is_null() {
                 let (_, or) = expr::read_node_info(opnd.cast(), err);
                 if or.kind != 4 {
-                    rt_indices.push(i);
+                    rt_indices.push(i as c_int);
                 }
             }
         }

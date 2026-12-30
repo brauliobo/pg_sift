@@ -15,7 +15,7 @@ use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_f2_storage::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColValue, SiftZone};
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::{pg_list_nth, pg_mcxt_alloc, pg_mcxt_current};
+use sift_pg_f2_storage::storage::leaf::{pg_mcxt_alloc, pg_mcxt_current};
 use sift_pg_table::col::api::SiftColSchema;
 pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
     spec: *const sift_abi::handles::SiftAggSpec,
@@ -86,11 +86,14 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
             (*(*f).vec.add(c)).data = data.cast();
             *(*f).argvec.add(fvec + c) = (*f).vec.add(c);
         }
-        for k in 0..nflt {
+        for (k, flt_expr) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(filter_list.cast())
+            .take(nflt)
+            .enumerate()
+        {
             #[allow(unused_unsafe)]
             let Some(ba) = super::ok_opt(unsafe {
                 (leaf::preaggregate::AggClauseBind::new(
-                    (pg_list_nth(filter_list.cast(), k as c_int)).cast(),
+                    flt_expr.cast(),
                     spec.cast_mut().cast(),
                     (cl_p.cast::<u8>().add(k * clause_sz)).cast(),
                 ))
