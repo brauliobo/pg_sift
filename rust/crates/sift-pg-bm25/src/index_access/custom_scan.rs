@@ -542,7 +542,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_begin(
             k = cscan_limit_hint(&opts, hint_max);
         }
         let ncols = (info.ncols.max(0) as usize).min(256);
-        let state = Box::new(CScanState {
+        let state = CScanState {
             pg_handles,
             info,
             cols: cols[..ncols].to_vec(),
@@ -569,8 +569,8 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_begin(
             nsearches: 0,
             tot: CScanTotals::default(),
             keyed: KeyedState::default(),
-        });
-        unsafe { *rs_slot = Box::into_raw(state).cast() };
+        };
+        unsafe { *rs_slot = sift_pg_base::pg::mcxt::pg_own_box(ptr::null_mut(), state)?.0.cast() };
         Ok(())
     })
 }
@@ -604,12 +604,12 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_end(
     rs_ptr: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_err(err, || {
-        let Some(mut ss) = (unsafe { sift_pg_base::guard::take_raw_box(rs_ptr.cast::<CScanState>()) }) else {
+    status_from_err(err, || unsafe {
+        let Some(ss) = rs_ptr.cast::<CScanState>().as_mut() else {
             return Ok(());
         };
         let close_res = ss.close_scan();
-        unsafe { cscan_end_rs(ss.pg_handles, node) };
+        cscan_end_rs(ss.pg_handles, node);
         close_res
     })
 }

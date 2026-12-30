@@ -364,7 +364,7 @@ pub unsafe extern "C" fn sift_rs_pwt_win_begin(
                     }
                 }
             }
-            let st = Box::new(WindowState {
+            let state = WindowState {
                 node: node.cast(),
                 priv_,
                 quals: quals.cast(),
@@ -387,8 +387,9 @@ pub unsafe extern "C" fn sift_rs_pwt_win_begin(
                 stats: CSiftWinStats::default(),
                 started: false,
                 done: false,
-            });
-            fast_set_state(opaque(node), opaque(Box::into_raw(st)));
+            };
+            let (st, _) = sift_pg_base::pg::mcxt::pg_own_box(qcx, state)?;
+            fast_set_state(opaque(node), opaque(st));
             Ok(())
         })
     }
@@ -435,11 +436,11 @@ pub unsafe extern "C" fn sift_rs_pwt_win_end(node: *mut c_void, err: *mut SiftEr
     unsafe {
         run_ffi(err, || {
             let p: *mut WindowState = u64_p(fast_state(opaque(node)));
-            let Some(mut st) = sift_pg_base::guard::take_raw_box(p) else {
+            let Some(st) = p.as_mut() else {
                 return Ok(());
             };
             fast_set_state(opaque(node), u64_p(0));
-            let r = window_release(&mut st);
+            let r = window_release(st);
             let rcx = st.row_cx;
             let _ = c_try(|| MemoryContextDelete(rcx));
             r

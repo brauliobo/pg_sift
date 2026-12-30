@@ -49,7 +49,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_begin(
                 let expr: *mut u8 = u64_p(node_fields(8, te)?[0]);
                 attnos.push(node_fields(0, expr)?[1] as i64 as i16);
             }
-            let st = Box::new(TopNState {
+            let state = TopNState {
                 node: node.cast(),
                 spec,
                 attnos,
@@ -82,8 +82,9 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_begin(
                 keycx: ptr::null_mut(),
                 keycol: Vec::new(),
                 eq: [[0; FMGR_INFO_SIZE]; SIFT_TOURN_MAX_KEYS],
-            });
-            fast_set_state(opaque(node), opaque(Box::into_raw(st)));
+            };
+            let (st, _) = sift_pg_base::pg::mcxt::pg_own_box(ptr::null_mut(), state)?;
+            fast_set_state(opaque(node), opaque(st));
             Ok(())
         })
     }
@@ -133,10 +134,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_end(node: *mut c_void, err: *mut SiftE
         run_ffi(err, || {
             let p: *mut TopNState = u64_p(fast_state(opaque(node)));
             fast_set_state(opaque(node), u64_p(0));
-            let Some(mut st) = sift_pg_base::guard::take_raw_box(p) else {
-                return Ok(());
-            };
-            topn_release(&mut st)
+            p.as_mut().map_or(Ok(()), |st| topn_release(st))
         })
     }
 }
