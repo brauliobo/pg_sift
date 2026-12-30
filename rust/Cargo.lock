@@ -359,6 +359,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sift-mariadb"
+version = "6.0.0"
+dependencies = [
+ "sift-abi",
+ "sift-bm25",
+ "sift-ffi",
+ "sift-host",
+]
+
+[[package]]
 name = "sift-page"
 version = "6.0.0"
 dependencies = [

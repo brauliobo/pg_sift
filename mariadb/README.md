@@ -2,9 +2,8 @@
 
 BM25 full-text search for MariaDB tables: ranked top-k, exact counts, phrases, prefix / wildcard / fuzzy / regular
 expression terms, AND / OR / NOT, boosts, fields, filters and facets, as a user defined function library
-(`libsift_udf.so`) and two SQL files. It is the portable core of [pg_sift](../README.md) (the files of `src/portable.list`, compiled
-unmodified, the same ones the PostgreSQL and SQLite extensions use) over a small host in `mariadb/host/`, so the page format, the
-analyzer, the ranking and the query language are those of pg_sift; for the same text and the same options the counts, the top-10
+(`libsift_udf.so`) and two SQL files. It is a Rust library over the text engine of [pg_sift](../README.md), the same one the PostgreSQL
+and SQLite extensions use, so the page format, the analyzer, the ranking and the query language are those of pg_sift; for the same text and the same options the counts, the top-10
 order and the scores are bit identical.
 
 It adds no storage engine and patches nothing: a trigger-fed queue table keeps the index in step with an InnoDB table, the
@@ -27,7 +26,7 @@ Contents: [install](#install) - [quick start](#quick-start) - [queries](#queries
 server's plugin directory and run the two SQL files as below.
 
 **From source.** Needs a MariaDB server 10.5 to 13.x (built and tested on the series listed under "Versions"), its development
-headers (`libmariadbd-dev`, `/usr/include/mysql/server`), a C compiler and `make` (or CMake). Nothing else: the build needs no
+headers (`libmariadbd-dev`, `/usr/include/mysql/server`), Rust (`cargo`), a C compiler, Python 3 and `make` (or CMake). The build needs no
 PostgreSQL. `libmariadb` is only needed for the test tools.
 
 ```sh
@@ -244,7 +243,7 @@ own, so the library only takes an index definition (the `cfg` of `sift_create`) 
 `sift_q_<index>` of the database of the table (it must exist when the index is created), the key as `t.<column>` or through
 `sift_k_<index>`, and a text expression made of the columns of the table (`t.col`), literals and string functions (`CONCAT`,
 `CONCAT_WS`, `IFNULL`, `COALESCE`, `LOWER`, `SUBSTRING`, `REPLACE`, `CAST`, `CONVERT`, `JSON_VALUE`, ...); a sub-select, a comment, a
-variable or a function with side effects is refused. `tests/security.sh` and `tests/cfg_check.c` check it. An index made by an
+variable or a function with side effects is refused. `tests/security.sh` and the tests of the crate check it. An index made by an
 older build with another definition is refused with a message to `sift_rebuild` it. The UDFs themselves, like any UDF, are
 callable by every user of the server: grant access to the schema, not to the functions, and do not give untrusted users the
 accounts that run `sift_drain`, `sift_load` and `sift_drop`.
@@ -451,7 +450,9 @@ its own (`start|stop|sql|destroy`).
 | `test.sh` inno | match sets against InnoDB FULLTEXT (boolean mode), with the analyzer differences listed below |
 | `tests/functional.sh` | 67 checks: queries, DML visible at once, rollback, update / delete, drain, merge, restart, kill -9, concurrent writers, EVENT |
 | `tests/functions.sh` | every function at its edges: arguments, NULL, limits, refusals, filters, hand-fed drains and loads, sessions at once, restart |
+| `tests/cli.sh` | every command of `sift_cli`; with `OTHER_BUILD`, the same output and files as another build |
 | `tests/damage.sh` | damaged manifests, event logs and segments: an answer or an SQL error, never a stopped server; merges that cannot write |
+| `tests/corpus.sh` | two builds over a generated corpus (`tools/corpus.py`): bytes, counts, order and scores of 1,400 queries, instructions of the server |
 | `tests/compat.sh` | two builds of the library (`OTHER_BUILD`): the same bytes and answers, files read, extended and merged in both directions |
 | `tests/fresh.sh` | freshness without sync, LIMIT never short, rollback / savepoints, `REPEATABLE READ` / `READ COMMITTED`, TRUNCATE, `fresh=false` |
 | `tests/keys.sh` | text, UUID, composite keys, the integer fast path |
@@ -473,25 +474,19 @@ are off by 1 or 2 documents of tens of thousands.
 
 | path | what |
 | --- | --- |
-| `udf.c`, `sql/` | MariaDB-specific: the UDFs (arguments, JSON, the local SQL connection) and the procedures / triggers |
-| `engine.c`, `engine.h`, `ix.h`, `query.c`, `feed.c`, `merge.c` | the index: manifest, event log, live segment, queries, drains, merge driver, locks |
-| `host/host.h` | the host interface of the portable core (`SIFT_HOST_MARIADB` in `src/core/host.h`): the plain-C vocabulary of `sqlite/host/host.h`, whose `host.c`, `container.c`, `mb.c` and `spool.c` (memory contexts, `ereport` as `longjmp`, hash tables, strings, UTF-8, temporary files, heaps) are compiled as they are, with `host/stubs.c` (no write buffers, no kept docmap directories) |
-| `host/store.c`, `host/store.h` | `src/core/f1/page.h` over segment files mapped as the buffer pool: the stream reader and writer, write targets |
-| `host/stubs.c` | the engine's own visibility, and the filter of a list of documents as the TID bitmap the shared filter builder reads |
-| `../sqlite/host/regex.c`, `regex_parse.c`, `regex_exec.c` | `pg_regcomp` / `pg_regexec` / `pg_regprefix`: a matcher for PostgreSQL's advanced regular expressions |
-| `cli.c` | `sift_cli`: the engine without a server |
-| `Makefile`, `CMakeLists.txt` | the build (it reads `src/portable.list`) |
-| `tests/`, `bench/`, `tools/`, `test.sh`, `server.sh` | tests, the benchmark, the comparison tools, the private server |
+| `../rust/crates/sift-mariadb/` | the plugin, in safe Rust apart from the two modules named below |
+| `src/functions.rs`, `sql/` | the SQL functions (arguments, limits, JSON), and the procedures and triggers |
+| `src/definition.rs`, `manifest.rs`, `files.rs`, `documents.rs` | the definition and its check, what is stored, the documents and their keys |
+| `src/index.rs`, `registry.rs` | an open index with its locks, the open indexes, the merge thread |
+| `src/feed.rs`, `merge.rs`, `live.rs`, `query.rs`, `table.rs` | drains and rebuilds, merges, the live segment, queries, the statements over queue and table |
+| `src/cli.rs` | `sift_cli`: the indexes without a server, for development, the correctness harness and measurements; not part of the plugin |
+| `src/server/` | the interface to the server, the one place for its `unsafe` code: function calls, the local connection. `abi.rs` is generated and checked by `scripts/build/mariadb-bindings.py` |
+| `src/bridge.rs`, `bridge.c`, `bridge.h` | temporary: today's text engine behind whole operations, until `sift-bm25` reads and writes segments |
+| `host/`, `../sqlite/host/` | temporary: the C that engine calls (memory, errors, temporary files, mapped segment files, liveness) |
+| `Makefile`, `CMakeLists.txt` | the build |
+| `tests/`, `bench/`, `tools/`, `test.sh`, `server.sh` | tests, the benchmark, the comparison tools and the corpus, the private server |
 
-Compiled from `src/` unmodified: every `.c` file of `src/portable.list`, except that `bm25/bitmap/bitmap.c` is compiled from a copy whose seek limit is
-per thread (`sed`, checked by the build). No PostgreSQL header, library or code is involved: `scripts/check/portable.sh` guarantees that the
-files of the list reach their host only through `core/host.h`.
-
-**What is shared, and what is not.** Taken from the core and not copied: the merge policy (`sift_merge_pick`, tiers from 1 MiB), the merge of
-segments through sorted runs (`sift_run_from_segment`, `sift_runs_write`), the inverted buffer of a drain (`SiftInvBuf`), the deletion of a
-document from a segment (`sift_seg_delete_key`: the merge deletes the engine's dead documents from its private copy of the pages, then
-rewrites them), the filter builder (`sift_filter_build`), the extent bookkeeping and padding of byte streams (`core/stream.c`), the CPU
-dispatch, the analyzer options. MariaDB's own: the manifest, the event log and the queue protocol (`engine.c`, `feed.c`, `sql/`), the
-local-connection host callbacks and the UDF glue (`udf.c`), the mapped store with its `MADV_POPULATE_READ`, the background merge thread, the
-live segment of a query. The regular expression matcher (`sqlite/host/regex*.c`, PostgreSQL's advanced syntax in the C collation) is shared with the SQLite host, and `tests/regex_check.sh` compares it with PostgreSQL's on 227,040 pattern and word pairs.
-
+**What is shared, and what is not.** The analyzer, the segment format, queries and ranking, the regular expressions and the merge policy are those
+of pg_sift. MariaDB's own are the manifest, the event log, the queue protocol, the live segment and the merge thread. A merge deletes the dead
+documents from private copies of the pages and rewrites them, so queries go on beside it. `tests/regex_check.sh` compares the regular expressions with
+PostgreSQL's on 227,040 pattern and word pairs.

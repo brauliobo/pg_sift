@@ -1,4 +1,4 @@
-"""Compares two result files of the form "id TAB count TAB pk:score,pk:score,..." (pg_ref.sql and sift_cli run).
+"""Compares two result files of the form "id TAB count TAB pk:score,pk:score,..." (pg_ref.sh and json2ref.py).
 
     python3 -I compare.py REF GOT [--label NAME] [--known TEXT]
 

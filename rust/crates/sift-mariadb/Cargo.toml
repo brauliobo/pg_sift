@@ -1,0 +1,36 @@
+[package]
+name = "sift-mariadb"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "sift_udf"
+crate-type = ["staticlib", "rlib"]
+
+[features]
+# The symbols the server looks for, and today's engine, which needs the C of mariadb/ and sqlite/host/: what `make -C mariadb` builds.
+plugin = ["dep:sift-ffi"]
+simd-none = ["sift-ffi?/simd-none"]
+
+[dependencies]
+sift-abi.workspace = true
+sift-bm25.workspace = true
+sift-host.workspace = true
+sift-ffi = { path = "../sift-ffi", optional = true, default-features = false, features = ["host-embed"] }
+
+# The interface of the server: `src/server` is the only module that allows unsafe code.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+elided_lifetimes_in_paths = "warn"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "warn"
+expect_used = "warn"

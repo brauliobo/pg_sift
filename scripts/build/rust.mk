@@ -14,6 +14,10 @@ else
   SIFT_CARGO_PROFILE := sift-bench
 endif
 
+# The crate that becomes the static library: the MariaDB plugin brings its own, which contains sift-ffi.
+SIFT_RUST_CRATE ?= sift-ffi
+SIFT_RUST_ARCHIVE ?= libsift_rs.a
+
 # Feature flags mirror C preprocessor flags.
 SIFT_CARGO_FEATURES := $(SIFT_RUST_HOST_FEATURE)
 # The declarations of the PostgreSQL headers the library is built for (rust/crates/sift-pg-sys/bindings): one library for each major.
@@ -48,7 +52,7 @@ else ifneq ($(SIFT_RUST_SAN_FLAGS),)
   SIFT_RUST_SAN_ARGS := --target $(SIFT_RUST_TRIPLE)
 endif
 SIFT_CARGO_OUT := $(SIFT_CARGO_TARGET)/$(if $(SIFT_RUST_TRIPLE),$(SIFT_RUST_TRIPLE)/)$(SIFT_CARGO_PROFILE)
-SIFT_RS_LIB := $(or $(SIFT_RS_PREBUILT),$(SIFT_CARGO_OUT)/libsift_rs.a)
+SIFT_RS_LIB := $(or $(SIFT_RS_PREBUILT),$(SIFT_CARGO_OUT)/$(SIFT_RUST_ARCHIVE))
 SIFT_RS_FLAGS_STAMP := $(SIFT_CARGO_TARGET)/.rs-flags-$(SIFT_CARGO_PROFILE)$(if $(SIFT_RUST_TRIPLE),-tsan)
 
 # Lazy (=) so `make build-inputs` does not invoke $(CC) via SIFT_TARGET.
@@ -84,7 +88,7 @@ $(SIFT_RS_LIB): $(SIFT_RS_SRCS) $(SIFT_RS_FLAGS_STAMP)
 	$(SIFT_RUST_SAN_ENV) \
 	bash $(SIFT_RUST_ROOT)/scripts/build/rust.sh $(SIFT_RUST_ROOT) $@ \
 	$(CARGO) build --manifest-path $(SIFT_RUST_DIR)/Cargo.toml \
-		-p sift-ffi --lib --locked \
+		-p $(SIFT_RUST_CRATE) --lib --locked \
 		--profile $(SIFT_CARGO_PROFILE) \
 		--no-default-features \
 		--features "$(strip $(SIFT_CARGO_FEATURES))" $(SIFT_RUST_SAN_ARGS)

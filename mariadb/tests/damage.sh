@@ -68,6 +68,38 @@ for p in $(seq 1 $((PAGES / 12 + 1)) $((PAGES - 1))); do
   damage "segment: page $p zeroed" "$ANY" dd if=/dev/zero of="$SEG" bs=8192 count=1 seek="$p" conv=notrunc status=none
   damage "segment: bytes of page $p are 0xff" "$ANY" sh -c "head -c 64 /dev/zero | tr '\\0' '\\377' | dd of='$SEG' bs=1 seek=$((p * 8192 + 600)) conv=notrunc status=none"
 done
+# an error in the middle of a search whose rows are being read: without positions every document of a phrase is checked on the text of its row
+sql "CREATE TABLE dm_text (id BIGINT PRIMARY KEY, body TEXT)"
+sql "INSERT INTO dm_text SELECT seq, CONCAT('grey fox', seq % 13, ' and hen', seq) FROM seq_1_to_3000"
+sql "CALL sift_attach_opts('dm_text', 'dm_text', 'id', 't.body', '{\"dpp\":32,\"positions\":false}')" >/dev/null
+sync dm_text
+"$SRV" stop
+cp -a "$ROOT/dm_text" "$OUT/text"
+TEXTSEG=$(cd "$OUT/text" && ls seg-*.sift)
+PAGES=$(($(wc -c <"$OUT/text/$TEXTSEG") / 8192)) broken=0
+"$SRV" start
+phrase() { sqlerr "SELECT sift_count('dm_text', '\"fox5 and\"'), JSON_LENGTH(sift_topk('dm_text', '\"fox5 and\"', 3000)), JSON_LENGTH(sift_matches('dm_text', 'grey OR \"fox5 and\"'))"; }
+check "phrases read their rows" "231 231 3000" "$(phrase | tr '\t' ' ')"
+for p in $(seq 1 $((PAGES / 8 + 1)) $((PAGES - 1))); do
+  "$SRV" stop
+  rm -rf "$ROOT/dm_text" && cp -a "$OUT/text" "$ROOT/dm_text"
+  dd if=/dev/zero of="$ROOT/dm_text/$TEXTSEG" bs=8192 count=1 seek="$p" conv=notrunc status=none
+  "$SRV" start
+  pid=$(cat "$SIFT_MDB_ROOT/started.pid") out=$(phrase)
+  check_match "search over a table: page $p zeroed" '^231|^ERROR 1105' "$out"
+  [[ $out != ERROR* ]] || broken=$((broken + 1))
+  check "and the server answers after it" "$pid 3700" "$(cat "$SIFT_MDB_ROOT/started.pid") $(cnt common dm)"
+done
+check "some of these pages stopped a search" 1 "$((broken > 0))"
+"$SRV" stop
+rm -rf "$ROOT/dm_text" && cp -a "$OUT/text" "$ROOT/dm_text"
+"$SRV" start
+sql "RENAME TABLE dm_text TO dm_away"
+check_match "a table that is gone stops the search it answers" 'ERROR 1105.*sift: reading the table failed: ' "$(phrase)"
+sql "RENAME TABLE dm_away TO dm_text"
+check "and the next search is whole" "231 231 3000" "$(phrase | tr '\t' ' ')"
+sql "CALL sift_detach('dm_text')" >/dev/null
+
 # a merge that cannot write its file gives everything back: the index takes drains afterwards, however often it failed
 sql "SELECT sift_create('dm_full', 'dpp=32')" >/dev/null
 for i in 1 2; do sql "SELECT sift_drain('dm_full', $i, 'I', $i, 'word')" >/dev/null; done

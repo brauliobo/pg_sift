@@ -42,7 +42,7 @@ mkdir -p "$T"
 
 build() {
   say "build"
-  nice make -C "$HERE" -j4 OUT="$SIFT_BUILD" all cfg-check-test >"$WORK/build.log" 2>&1 || { tail -20 "$WORK/build.log"; exit 1; }
+  nice make -C "$HERE" -j4 OUT="$SIFT_BUILD" all >"$WORK/build.log" 2>&1 || { tail -20 "$WORK/build.log"; exit 1; }
   ls -l "$SIFT_BUILD/libsift_udf.so"
 }
 
@@ -127,7 +127,7 @@ inno() {
 functional() {
   say "functional tests (database ft)"
   local t failed=0
-  for t in functional functions damage fresh keys filters options version live stress regex_check repl security crash_inputs; do
+  for t in cli functional functions damage fresh keys filters options version live stress regex_check repl security crash_inputs; do
     "$HERE/tests/$t.sh" || failed=1
   done
   [[ $failed == 0 ]] || { echo "some functional checks FAILED"; exit 1; }

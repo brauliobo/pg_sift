@@ -23,6 +23,7 @@ members = [
     "crates/sift-shred",
     "crates/sift-f2-wire",
     "crates/sift-bm25",
+    "crates/sift-mariadb",
     "crates/sift-granule",
     "crates/sift-vec",
     "crates/sift-ht",

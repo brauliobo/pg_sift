@@ -6,6 +6,12 @@ extension are in [../CHANGELOG.md](../CHANGELOG.md), those of the SQLite extensi
 
 ## Unreleased
 
+- The plugin is written in Rust. SQL functions, stored files, results and messages are the same; building it from source needs `cargo` and Python 3.
+- `sift_create`, `sift_drop` and the first use of an index no longer wait for a background merge of another index.
+- A background merge that fails says so in the error log of the server.
+- A damaged manifest is an SQL error whatever is damaged in it: documents per page, slots and file names were used without a check and could stop the server.
+- A merge that cannot write its file gives back all it took: after about 250 such failures an index took no rows until the server restarted.
+- `sift_stats`, `sift_merge`, `sift_tokens`, `sift_ping` and `sift_drop` return their whole text from a derived table instead of its first bytes.
 - A merge that fails is an SQL error: it no longer releases a mapping it never took, which could crash the server on a later query.
 - A full merge no longer fails on an index with deleted or updated rows and more than 256 x dpp documents (65,536 by default).
 - An index definition is only taken in the forms sift_attach writes (the text expression is limited to the columns of the table, literals and string functions) and the routines of sift.sql run SQL SECURITY INVOKER with checked names: a user can no longer make the server run SQL of their choosing as itself.

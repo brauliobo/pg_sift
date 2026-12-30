@@ -25,7 +25,7 @@ EMBED_FFI_FILES = (
     "sqlite/host/f1_live_bridge.c",
     "sqlite/init.c",
     "mariadb/host/rs_store.c",
-    "mariadb/engine.c",
+    "mariadb/bridge.c",
 )
 
 

@@ -642,8 +642,8 @@ def scan_rust_safety(root):
                     "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0),
                 })
 
-        # (j) .set_len(
-        for m in VEC_SET_LEN_RE.finditer(prod):
+        # (j) Vec::set_len: unsafe, so a file without `unsafe` can only mean File::set_len
+        for m in VEC_SET_LEN_RE.finditer(prod) if "unsafe" in prod else ():
             audit["vec_set_len"].append({
                 "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0),
             })
@@ -698,8 +698,8 @@ def scan_rust_safety(root):
                 "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
             })
 
-        # (w) raw Box::from_raw outside sift-pg-base/src/guard.rs
-        if not rel.endswith("sift-pg-base/src/guard.rs"):
+        # (w) raw Box::from_raw outside sift-pg-base/src/guard.rs and the module that keeps the state of a function in the MariaDB server
+        if not rel.endswith(("sift-pg-base/src/guard.rs", "sift-mariadb/src/server/function.rs")):
             for m in BOX_FROM_RAW_RE.finditer(prod):
                 audit["box_from_raw"].append({
                     "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),

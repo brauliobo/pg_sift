@@ -1,8 +1,7 @@
 # sift for MariaDB with CMake: the same library as the Makefile (libsift_udf.so), built against the installed headers.
 #   cmake -S mariadb -B /tmp/sift-cmake -DCMAKE_BUILD_TYPE=Release && nice cmake --build /tmp/sift-cmake -j4
-# Finds the MariaDB server headers with mariadb_config / mysql_config (or -DMDB_INC=<dir with mysql_version.h>) and needs
-# nothing else: the portable core (src/portable.list) is compiled against the host in host/, which is plain C. The UDF file
-# is compiled against the MariaDB headers only.
+# Finds the MariaDB server headers with mariadb_config / mysql_config (or -DMDB_INC=<dir with mysql_version.h>) and needs cargo and python3.
+# The plugin is the crate rust/crates/sift-mariadb, linked with bridge.c and the C host of today's text engine.
 cmake_minimum_required(VERSION 3.16)
 project(sift_mariadb C)
 add_compile_options(-Werror)
@@ -44,13 +43,10 @@ set(SIFT_INCDIRS ${ROOT}/include ${ROOT})
 set(HOST ${ROOT}/sqlite/host/core.c ${ROOT}/sqlite/host/container.c ${ROOT}/sqlite/host/mb.c ${ROOT}/sqlite/host/spool.c ${ROOT}/sqlite/host/stubs.c
   ${ROOT}/sqlite/host/rs.c ${ROOT}/sqlite/host/bm25.c ${ROOT}/sqlite/host/core_util.c host/store.c host/stubs.c host/rs_store.c)
 set_source_files_properties(${ROOT}/sqlite/host/rs.c PROPERTIES COMPILE_DEFINITIONS SIFT_RS_EXTERNAL_STORE)
-set(GLUE engine.c docs.c persist.c delta.c query.c feed.c merge.c cfg_check.c)
-set(UDF udf.c udf_host.c udf_query.c udf_drain.c)
 
-add_library(sift_engine OBJECT ${HOST} ${GLUE})
+add_library(sift_engine OBJECT ${HOST} bridge.c)
 target_include_directories(sift_engine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/host ${CMAKE_CURRENT_SOURCE_DIR} ${SIFT_INCDIRS})
-target_compile_definitions(sift_engine PRIVATE _GNU_SOURCE SIFT_HOST_MARIADB
-  SIFT_MDB_SERVER_VERSION="${MDB_VER}" SIFT_MDB_RELEASE="${SIFT_VERSION}")
+target_compile_definitions(sift_engine PRIVATE _GNU_SOURCE SIFT_HOST_MARIADB)
 target_compile_options(sift_engine PRIVATE -O2 -ffp-contract=off -fwrapv -fno-strict-aliasing -Wall -Wno-declaration-after-statement
   -Wno-unused-function -Wno-misleading-indentation -fvisibility=hidden)
 # the portable baseline: x86-64, or armv8-a on Linux/AArch64 (NEON, no LSE or crypto); -march=x86-64 is an error on other architectures
@@ -66,9 +62,9 @@ if(NOT SIFT_FMV)
   target_compile_definitions(sift_engine PRIVATE SIFT_FMV_DISABLE=1)
 endif()
 
-# Build the Rust static library (libsift_rs.a) for the embedded host.
+# The plugin and the Rust part of the engine as one static library. The declarations of the server are checked against its headers first.
 set(SIFT_CARGO_TARGET ${CMAKE_CURRENT_BINARY_DIR}/cargo)
-set(SIFT_RS_LIB ${SIFT_CARGO_TARGET}/release/libsift_rs.a)
+set(SIFT_RS_LIB ${SIFT_CARGO_TARGET}/release/libsift_udf.a)
 file(GLOB_RECURSE SIFT_RS_SRCS
   ${ROOT}/rust/Cargo.toml
   ${ROOT}/rust/Cargo.lock
@@ -76,23 +72,35 @@ file(GLOB_RECURSE SIFT_RS_SRCS
   ${ROOT}/rust/crates/*/src/*.rs)
 add_custom_command(
   OUTPUT ${SIFT_RS_LIB}
-  COMMAND ${CMAKE_COMMAND} -E env CARGO_NET_OFFLINE=true CARGO_TARGET_DIR=${SIFT_CARGO_TARGET} "RUSTFLAGS=$ENV{RUSTFLAGS}"
-    cargo build --manifest-path ${ROOT}/rust/Cargo.toml -p sift-ffi --lib --locked
-    --profile release --no-default-features --features host-embed
+  COMMAND python3 -I ${ROOT}/scripts/build/mariadb-bindings.py --check ${MDB_INC}
+  COMMAND ${CMAKE_COMMAND} -E env CARGO_NET_OFFLINE=true SIFT_MDB_SERVER_VERSION=${MDB_VER} SIFT_MDB_RELEASE=${SIFT_VERSION} CARGO_TARGET_DIR=${SIFT_CARGO_TARGET} "RUSTFLAGS=$ENV{RUSTFLAGS}"
+    cargo build --manifest-path ${ROOT}/rust/Cargo.toml -p sift-mariadb --lib --locked
+    --profile release --no-default-features --features plugin
   DEPENDS ${SIFT_RS_SRCS}
-  COMMENT "Building libsift_rs.a (host-embed)")
+  COMMENT "Building libsift_udf.a")
 add_custom_target(sift_rs_build DEPENDS ${SIFT_RS_LIB})
 
-# the UDFs include MariaDB headers and nothing of the engine
-add_library(sift_udf SHARED ${UDF} $<TARGET_OBJECTS:sift_engine>)
+# what the library exports: the functions of sql/functions.sql with their companions
+file(STRINGS sql/functions.sql definitions REGEX "^CREATE OR REPLACE")
+foreach(definition ${definitions})
+  string(REGEX REPLACE ".* FUNCTION ([a-z_]+) .*" "\\1" name "${definition}")
+  list(APPEND EXPORTS ${name} ${name}_init ${name}_deinit)
+  if(definition MATCHES "AGGREGATE")
+    list(APPEND EXPORTS ${name}_clear ${name}_add)
+  endif()
+endforeach()
+list(JOIN EXPORTS ";\n" names)
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/exports.map "{ global: ${names}; local: *; };\n")
+list(TRANSFORM EXPORTS PREPEND "-Wl,-u," OUTPUT_VARIABLE PULL)
+
+add_library(sift_udf SHARED $<TARGET_OBJECTS:sift_engine>)
 add_dependencies(sift_udf sift_rs_build)
-set_target_properties(sift_udf PROPERTIES PREFIX "lib" OUTPUT_NAME sift_udf)
-target_include_directories(sift_udf PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${MDB_INC} ${MDB_INC}/private)
-set_source_files_properties(${UDF} PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden;-Wall")
+set_target_properties(sift_udf PROPERTIES PREFIX "lib" OUTPUT_NAME sift_udf LINKER_LANGUAGE C)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(SIFT_RS_LINK_EXTRA -static-libgcc)
 endif()
-target_link_libraries(sift_udf PRIVATE ${SIFT_RS_LIB} ${SIFT_RS_LINK_EXTRA} m ${CMAKE_DL_LIBS} Threads::Threads -Wl,--exclude-libs,ALL -Wl,-Bsymbolic)
+target_link_libraries(sift_udf PRIVATE ${PULL} ${SIFT_RS_LIB} ${SIFT_RS_LINK_EXTRA} m ${CMAKE_DL_LIBS} Threads::Threads
+  -Wl,--version-script,${CMAKE_CURRENT_BINARY_DIR}/exports.map -Wl,-Bsymbolic)
 
 install(TARGETS sift_udf LIBRARY DESTINATION lib/mysql/plugin)
 install(FILES sql/functions.sql sql/sift.sql DESTINATION share/sift)

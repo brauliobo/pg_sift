@@ -1,0 +1,2 @@
+3209
++3209	the MariaDB plugin, moved from 3,853 lines of C; bridge.rs goes when sift-bm25 reads and writes segments
