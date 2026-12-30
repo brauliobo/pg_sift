@@ -131,10 +131,6 @@ pub use sift_pg_f2_storage::storage::l0::ops::stage_exports::sift_stage_has_pend
 pub use sift_pg_f2_storage::storage::l0::rdep::{
     sift_rdep_add_i64, sift_rdep_builder_finish, sift_rdep_builder_free, sift_rdep_builder_init,
 };
-pub use sift_pg_f2_storage::storage::l0::rdep_read::{
-    SiftRdepLookupHashArgs, sift_rdep_lookup_hash, sift_rdep_lookup_i64, sift_rdep_mark_bm, sift_rdep_validate,
-    sift_rdep_validate_header,
-};
 pub use sift_pg_f2_storage::storage::l0::rowbuf::api::{sift_rowbuf_add_granule_cols, sift_rowbuf_new};
 pub use sift_pg_f2_storage::storage::l0::rowbuf::buf_granule::{sift_rowbuf_free, sift_rowbuf_rows};
 pub use sift_pg_f2_storage::storage::l0::rowbuf::sift_r3_rb_granule_rows;

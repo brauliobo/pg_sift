@@ -22,7 +22,7 @@ pub mod part_l0 {
     pub use crate::storage::codec::cfilt::kern;
     pub use crate::storage::codec::cfilt::vert;
     pub use crate::storage::l0::{
-        delvec_wire as delvec_l0_wire, rdep, rdep_read, rowbuf_reorder, rowbuf_sort, vers_codec, zone_verdict,
+        delvec_wire as delvec_l0_wire, rdep, rowbuf_reorder, rowbuf_sort, vers_codec, zone_verdict,
     };
 }
 #[cfg(feature = "host-pg")]

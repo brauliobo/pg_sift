@@ -10,10 +10,11 @@ use std::collections::HashMap;
 use crate::le;
 use crate::lookup::{route_find_payload, route_plan_folds};
 use crate::rdep::{
-    RdepBuilder, RdepDir, RdepDirHdr, RdepEntry, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY,
-    SIFT_RDEP_DOMAIN_LOOKUP_MAP, SIFT_RDEP_MAGIC, SIFT_RDEP_VERSION, rdep_i64_key,
+    RdepBuilder, RdepDamage, RdepDir, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY,
+    SIFT_RDEP_DOMAIN_LOOKUP_MAP, rdep_i64_key,
 };
 use crate::rup8_u64;
+use sift_host::SiftError;
 
 pub const SIFT_LOOKUP_ROUTE_MAGIC: u32 = 0x5452_4B4C;
 pub const SIFT_LOOKUP_ROUTE_VERSION: u16 = 1;
@@ -45,27 +46,6 @@ pub const fn route_v2_shard_for_key(domain: u8, binding_id: u64, key_hash: u64, 
     h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
     h ^= h >> 31;
     (h as usize) & ((nshards as usize) - 1)
-}
-
-/// O(1) header-only validation of an embedded `RDEP` v1 blob (avoids decoding all entries).
-fn validate_rdep_hdr_fast(data: &[u8]) -> bool {
-    let Ok(hdr) = RdepDirHdr::decode(data) else {
-        return false;
-    };
-    if hdr.magic != SIFT_RDEP_MAGIC
-        || hdr.version != SIFT_RDEP_VERSION
-        || hdr.flags != 0
-        || hdr.entries_off as usize != RdepDirHdr::WIRE_SIZE
-        || (hdr.total_bytes as usize) > data.len()
-        || (hdr.total_bytes as usize) < RdepDirHdr::WIRE_SIZE
-    {
-        return false;
-    }
-    let entries_end = u64::from(hdr.entries_off) + u64::from(hdr.nentries) * (RdepEntry::WIRE_SIZE as u64);
-    entries_end <= u64::from(hdr.total_bytes)
-        && u64::from(hdr.key_data_off) == entries_end
-        && hdr.post_data_off >= hdr.key_data_off
-        && hdr.post_data_off <= hdr.total_bytes
 }
 
 /// Identity fields checked against `SiftDerivedListBuildView` (`route_hdr_matches_view`).
@@ -211,7 +191,7 @@ pub fn validate_route_leaf_header(sec: &[u8]) -> Result<RouteLeafHdr, &'static s
     }
     let rdep = &sec[roff..roff + rlen];
     if hdr.version == SIFT_LOOKUP_ROUTE_VERSION {
-        if !validate_rdep_hdr_fast(rdep) {
+        if RdepDir::open(rdep).is_err() {
             return Err("lookup route v1 rdep header is invalid");
         }
     } else {
@@ -231,20 +211,13 @@ pub fn validate_route_leaf_header(sec: &[u8]) -> Result<RouteLeafHdr, &'static s
             }
             if soff < dir_bytes
                 || soff.checked_add(slen).is_none_or(|end| end > rdep.len())
-                || !validate_rdep_hdr_fast(&rdep[soff..soff + slen])
+                || RdepDir::open(&rdep[soff..soff + slen]).is_err()
             {
                 return Err("lookup route v2 shard slice is invalid");
             }
         }
     }
     Ok(hdr)
-}
-
-/// Statistics returned by a selective `LKRT` v2 probe.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct RouteProbeStats {
-    pub shards_total: u16,
-    pub shards_decoded: u16,
 }
 
 /// One validated route leaf loaded into memory (`LKRT` v1 or v2).
@@ -289,106 +262,43 @@ impl RouteLeafData {
         Some(Self { hdr, payload_gens, rdep_data, shard_dir, bm_base: 0 })
     }
 
-    /// Iterates every `(domain, binding_id, key_hash, payload_ordinal)` entry in v1 or v2 leaves.
-    pub fn for_each_rdep(&self, mut cb: impl FnMut(u8, u64, u64, u32)) {
-        if self.rdep_data.is_empty() {
-            return;
+    fn shard(&self, shard: usize) -> &[u8] {
+        if self.hdr.version != SIFT_LOOKUP_ROUTE_VERSION_V2 {
+            return &self.rdep_data;
         }
-        if self.hdr.version == SIFT_LOOKUP_ROUTE_VERSION_V2 {
-            for &(soff, slen) in &self.shard_dir {
-                if slen == 0 {
-                    continue;
-                }
-                let start = soff as usize;
-                let end = start + (slen as usize);
-                if let Ok(dir) = RdepDir::open(&self.rdep_data[start..end]) {
-                    let _ = dir.for_each(&mut cb);
-                }
-            }
-        } else if let Ok(dir) = RdepDir::open(&self.rdep_data) {
-            let _ = dir.for_each(cb);
-        }
+        self.shard_dir.get(shard).map_or(&[], |&(off, len)| &self.rdep_data[off as usize..][..len as usize])
     }
 
-    /// Probes an `LKRT` v2 leaf by deserializing ONLY the shards touched by `entity_ids`,
-    /// `map_hashes`, and (when present) `CANDIDATE_ONLY`.
-    pub fn affected_payloads_v2_selective(
-        &self,
-        bm_sub: &mut [u8],
-        entity_unchanged: bool,
-        lookup_unchanged: bool,
-        entity_ids: &[i64],
-        map_hashes: &[i64],
-    ) -> RouteProbeStats {
-        let nshards = self.hdr.nshards();
-        if self.rdep_data.is_empty() || self.shard_dir.is_empty() {
-            return RouteProbeStats { shards_total: nshards, shards_decoded: 0 };
-        }
-        let spec64 = self.hdr.id.spec64;
-        let has_cand = self.hdr.has_candidate_only();
-        let cand_shard = route_v2_shard_for_key(SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, rdep_i64_key(0), nshards);
+    /// Iterates every `(domain, binding_id, key_hash, payload_ordinal)` entry.
+    pub fn for_each_rdep(&self, mut cb: impl FnMut(u8, u64, u64, u32)) -> Result<(), RdepDamage> {
+        (0..usize::from(self.hdr.nshards()))
+            .map(|shard| self.shard(shard))
+            .filter(|bytes| !bytes.is_empty())
+            .try_for_each(|bytes| RdepDir::open(bytes)?.for_each(&mut cb))
+    }
 
-        let mut shard_mask: u64 = 0;
-        if has_cand {
-            shard_mask |= 1u64 << cand_shard;
-        }
-        if !entity_unchanged {
-            for &eid in entity_ids {
-                let s = route_v2_shard_for_key(SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, rdep_i64_key(eid), nshards);
-                shard_mask |= 1u64 << s;
-            }
-        }
-        if !lookup_unchanged {
-            for &mh in map_hashes {
-                let s = route_v2_shard_for_key(SIFT_RDEP_DOMAIN_LOOKUP_MAP, spec64, mh as u64, nshards);
-                shard_mask |= 1u64 << s;
-            }
-        }
-
-        let lim = self.hdr.npayloads;
-        let mut decoded = 0u16;
-        let mut rem = shard_mask;
-        while rem != 0 {
-            let s = rem.trailing_zeros() as usize;
-            rem &= rem - 1;
-            let Some(&(soff, slen)) = self.shard_dir.get(s) else {
-                continue;
-            };
-            if slen == 0 {
-                continue;
-            }
-            let start = soff as usize;
-            let end = start + (slen as usize);
-            let Ok(dir) = RdepDir::open(&self.rdep_data[start..end]) else {
-                continue;
-            };
-            decoded += 1;
-            if has_cand
-                && s == cand_shard
-                && let Ok(cands) = dir.lookup_i64(SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, 0)
-            {
-                mark_slices(bm_sub, lim, &cands);
-            }
-            if !entity_unchanged {
-                for &eid in entity_ids {
-                    if route_v2_shard_for_key(SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, rdep_i64_key(eid), nshards) == s
-                        && let Ok(hits) = dir.lookup_i64(SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, eid)
+    /// Marks the payloads that depend on a changed key, and returns the number of shards read.
+    pub fn mark_affected(&self, bm: &mut [u8], entity_ids: &[i64], map_hashes: &[i64]) -> Result<u32, RdepDamage> {
+        let (spec64, nshards) = (self.hdr.id.spec64, self.hdr.nshards());
+        let candidates = self.hdr.has_candidate_only().then(|| (SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, rdep_i64_key(0)));
+        let entities = entity_ids.iter().map(|&id| (SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, rdep_i64_key(id)));
+        let maps = map_hashes.iter().map(|&hash| (SIFT_RDEP_DOMAIN_LOOKUP_MAP, spec64, hash as u64));
+        let mut read = 0u64;
+        for (domain, binding_id, key_hash) in candidates.into_iter().chain(entities).chain(maps) {
+            let shard = route_v2_shard_for_key(domain, binding_id, key_hash, nshards);
+            let bytes = self.shard(shard);
+            if !bytes.is_empty() {
+                read |= 1 << shard;
+                RdepDir::open(bytes)?.lookup(domain, binding_id, key_hash, |payload| {
+                    if payload < self.hdr.npayloads
+                        && let Some(byte) = bm.get_mut((payload >> 3) as usize)
                     {
-                        mark_slices(bm_sub, lim, &hits);
+                        *byte |= 1 << (payload & 7);
                     }
-                }
-            }
-            if !lookup_unchanged {
-                for &mh in map_hashes {
-                    if route_v2_shard_for_key(SIFT_RDEP_DOMAIN_LOOKUP_MAP, spec64, mh as u64, nshards) == s
-                        && let Ok(hits) = dir.lookup_hash_any_key(SIFT_RDEP_DOMAIN_LOOKUP_MAP, spec64, mh as u64)
-                    {
-                        mark_slices(bm_sub, lim, &hits);
-                    }
-                }
+                })?;
             }
         }
-        RouteProbeStats { shards_total: nshards, shards_decoded: decoded }
+        Ok(read.count_ones())
     }
 }
 
@@ -398,17 +308,6 @@ pub struct RouteViewEngine {
     pub leaves: Vec<RouteLeafData>,
     pub bm_bits: u32,
     cache: HashMap<Vec<u8>, (bool, Vec<u8>)>,
-}
-
-fn mark_slices(bm: &mut [u8], limit: u32, slices: &[u32]) {
-    for &s in slices {
-        if s < limit {
-            let idx = (s >> 3) as usize;
-            if idx < bm.len() {
-                bm[idx] |= 1u8 << (s & 7);
-            }
-        }
-    }
 }
 
 impl RouteViewEngine {
@@ -429,10 +328,10 @@ impl RouteViewEngine {
         lookup_exact: bool,
         entity_ids: &[i64],
         map_hashes: &[i64],
-    ) -> (bool, Option<&[u8]>) {
+    ) -> Result<(bool, Option<&[u8]>), RdepDamage> {
         if self.cache.contains_key(dirty_key) {
             let (exact, bm) = &self.cache[dirty_key];
-            return (*exact, (*exact).then_some(bm.as_slice()));
+            return Ok((*exact, (*exact).then_some(bm.as_slice())));
         }
         if self.cache.len() >= SIFT_LOOKUP_ROUTE_CACHE_MAX {
             self.cache.clear();
@@ -440,50 +339,15 @@ impl RouteViewEngine {
         let exact = (entity_unchanged || (entity_exact && !entity_unkeyed_add)) && (lookup_unchanged || lookup_exact);
         let mut bm = if exact { vec![0u8; (self.bm_bits as usize) / 8 + 1] } else { Vec::new() };
         if exact {
+            let entity_ids = if entity_unchanged { &[] } else { entity_ids };
+            let map_hashes = if lookup_unchanged { &[] } else { map_hashes };
             for leaf in &self.leaves {
-                if leaf.rdep_data.is_empty() {
-                    continue;
-                }
-                let byte_base = (leaf.bm_base / 8) as usize;
-                let sub = &mut bm[byte_base..];
-                if leaf.hdr.version == SIFT_LOOKUP_ROUTE_VERSION_V2 {
-                    let _ = leaf.affected_payloads_v2_selective(
-                        sub,
-                        entity_unchanged,
-                        lookup_unchanged,
-                        entity_ids,
-                        map_hashes,
-                    );
-                    continue;
-                }
-                let Ok(dir) = RdepDir::open(&leaf.rdep_data) else {
-                    continue;
-                };
-                let lim = leaf.hdr.npayloads;
-                if let Ok(cands) = dir.lookup_i64(SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, 0) {
-                    mark_slices(sub, lim, &cands);
-                }
-                if !entity_unchanged {
-                    for &eid in entity_ids {
-                        if let Ok(hits) = dir.lookup_i64(SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, leaf.hdr.id.spec64, eid) {
-                            mark_slices(sub, lim, &hits);
-                        }
-                    }
-                }
-                if !lookup_unchanged {
-                    for &mh in map_hashes {
-                        if let Ok(hits) =
-                            dir.lookup_hash_any_key(SIFT_RDEP_DOMAIN_LOOKUP_MAP, leaf.hdr.id.spec64, mh as u64)
-                        {
-                            mark_slices(sub, lim, &hits);
-                        }
-                    }
-                }
+                leaf.mark_affected(&mut bm[(leaf.bm_base / 8) as usize..], entity_ids, map_hashes)?;
             }
         }
         self.cache.insert(dirty_key.to_vec(), (exact, bm));
         let (ex, ref bytes) = self.cache[dirty_key];
-        (ex, ex.then_some(bytes.as_slice()))
+        Ok((ex, ex.then_some(bytes.as_slice())))
     }
 
     pub fn payload_clean(&self, affected_bm: &[u8], payload_id: u64) -> bool {
@@ -674,13 +538,9 @@ fn feed_route_rdep_entries(
     plan: &RouteFinishPlan,
     prior_leaves: &[RouteLeafData],
     fresh_rdeps: &[(u32, Option<Option<&[u8]>>)],
-    mut overflowed: impl FnMut() -> bool,
     mut add: impl FnMut(u8, u64, u64, u32),
-) {
+) -> Result<(), RdepDamage> {
     for (pi, leaf) in prior_leaves.iter().enumerate() {
-        if overflowed() {
-            break;
-        }
         if !plan.prior_fold[pi] || plan.prior_live[pi] == 0 {
             continue;
         }
@@ -698,24 +558,16 @@ fn feed_route_rdep_entries(
             {
                 add(dom, bid, kh, mapped as u32);
             }
-        });
+        })?;
     }
     for &(pidx, state) in fresh_rdeps {
-        if overflowed() {
-            break;
-        }
         match state {
             None => add(SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, rdep_i64_key(0), pidx),
             Some(None) => {}
-            Some(Some(bytes)) => {
-                if let Ok(dir) = RdepDir::open(bytes) {
-                    dir.for_each_key(|dom, bid, kh| {
-                        add(dom, bid, kh, pidx);
-                    });
-                }
-            }
+            Some(Some(bytes)) => RdepDir::open(bytes)?.for_each_key(|dom, bid, kh| add(dom, bid, kh, pidx)),
         }
     }
+    Ok(())
 }
 
 /// Builds a `SEC_LOOKUP_ROUTE` section using an explicit format `version` (`1` or `2`) and `nshards`.
@@ -727,68 +579,56 @@ pub fn build_route_leaf_section_with_version(
     rdep_budget: u64,
     version: u16,
     nshards: u16,
-) -> Option<Vec<u8>> {
+) -> Result<Option<Vec<u8>>, SiftError> {
     let n = plan.new_leaf_gens.len() as u32;
     if version == SIFT_LOOKUP_ROUTE_VERSION {
         let mut rb = RdepBuilder::new(rdep_budget);
-        feed_route_rdep_entries(
-            plan,
-            prior_leaves,
-            fresh_rdeps,
-            || false,
-            |dom, bid, kh, pidx| {
-                if !rb.overflowed() {
-                    rb.add_hash(dom, bid, kh, pidx);
-                }
-            },
-        );
+        feed_route_rdep_entries(plan, prior_leaves, fresh_rdeps, |dom, bid, kh, pidx| {
+            if !rb.overflowed() {
+                rb.add_hash(dom, bid, kh, pidx);
+            }
+        })?;
         if rb.overflowed() {
-            return None;
+            return Ok(None);
         }
-        let rdep_buf = rb.finish(n).ok().flatten();
-        return Some(encode_flat_leaf(id, &plan.new_leaf_gens, rdep_buf.as_deref()));
+        let rdep_buf = rb.finish(n)?;
+        return Ok(Some(encode_flat_leaf(id, &plan.new_leaf_gens, rdep_buf.as_deref())));
     }
     if version != SIFT_LOOKUP_ROUTE_VERSION_V2 || !route_v2_valid_nshards(nshards) {
-        return None;
+        return Ok(None);
     }
     let mut shards: Vec<RdepBuilder> = (0..nshards).map(|_| RdepBuilder::new(rdep_budget)).collect();
     let mut any_overflow = false;
     let mut has_cand_only = false;
-    feed_route_rdep_entries(
-        plan,
-        prior_leaves,
-        fresh_rdeps,
-        || false,
-        |dom, bid, kh, pidx| {
-            if any_overflow {
-                return;
-            }
-            if dom == SIFT_RDEP_DOMAIN_CANDIDATE_ONLY {
-                has_cand_only = true;
-            }
-            let s = route_v2_shard_for_key(dom, bid, kh, nshards);
-            shards[s].add_hash(dom, bid, kh, pidx);
-            if shards[s].overflowed() {
-                any_overflow = true;
-            }
-        },
-    );
+    feed_route_rdep_entries(plan, prior_leaves, fresh_rdeps, |dom, bid, kh, pidx| {
+        if any_overflow {
+            return;
+        }
+        if dom == SIFT_RDEP_DOMAIN_CANDIDATE_ONLY {
+            has_cand_only = true;
+        }
+        let s = route_v2_shard_for_key(dom, bid, kh, nshards);
+        shards[s].add_hash(dom, bid, kh, pidx);
+        if shards[s].overflowed() {
+            any_overflow = true;
+        }
+    })?;
     if any_overflow {
-        return None;
+        return Ok(None);
     }
     let mut shard_bufs = Vec::with_capacity(nshards as usize);
     let mut total_rdep_bytes = (nshards as u64) * 8;
     for rb in shards {
-        let buf = rb.finish(n).ok().flatten();
+        let buf = rb.finish(n)?;
         if let Some(ref b) = buf {
             total_rdep_bytes = rup8_u64(total_rdep_bytes) + (b.len() as u64);
         }
         shard_bufs.push(buf);
     }
     if rdep_budget > 0 && total_rdep_bytes > rdep_budget {
-        return None;
+        return Ok(None);
     }
-    encode_v2_leaf(id, &plan.new_leaf_gens, &shard_bufs, has_cand_only)
+    Ok(encode_v2_leaf(id, &plan.new_leaf_gens, &shard_bufs, has_cand_only))
 }
 
 /// Builds the serialized `SEC_LOOKUP_ROUTE` section bytes for a newly folded/fresh leaf.
@@ -801,7 +641,7 @@ pub fn build_route_leaf_section(
     prior_leaves: &[RouteLeafData],
     fresh_rdeps: &[(u32, Option<Option<&[u8]>>)],
     rdep_budget: u64,
-) -> Option<Vec<u8>> {
+) -> Result<Option<Vec<u8>>, SiftError> {
     if plan.new_leaf_gens.len() > SIFT_LOOKUP_ROUTE_V2_AUTO_THRESHOLD {
         build_route_leaf_section_with_version(
             id,

@@ -1,56 +1,5 @@
 use super::*;
-struct RdepLookupCtx<'a> {
-    sec: &'a SiftScopeSectionC,
-    hdr: &'a SiftMemberPostHdrC,
-    data_cap: u64,
-    part_hdrs: &'a [SiftMemberPostPartC],
-    layouts: &'a [SiftMpostLayoutC],
-    part_ok: &'a [bool],
-    member: i64,
-    grans: &'a mut Vec<u32>,
-    hits: &'a mut Vec<(i64, u32)>,
-    ok: bool,
-    err: Option<sift_host::SiftError>,
-}
-pub unsafe fn sift_f2a_mpost_rdep_part_cb(arg: *mut c_void, pi: u32) {
-    unsafe {
-        let c = &mut *arg.cast::<RdepLookupCtx<'_>>();
-        if !c.ok || c.err.is_some() {
-            return;
-        }
-        let idx = pi as usize;
-        if idx >= c.part_hdrs.len() {
-            c.ok = false;
-            return;
-        }
-        if !c.part_ok[idx] {
-            return;
-        }
-        let st = match mpost_lookup_in_part(c.sec, c.hdr, c.data_cap, &c.part_hdrs[idx], c.member, c.grans) {
-            Ok(v) => v,
-            Err(e) => {
-                c.err = Some(e);
-                c.ok = false;
-                return;
-            }
-        };
-        if st == LookupStatus::Corrupt {
-            c.ok = false;
-            return;
-        }
-        if st == LookupStatus::Found {
-            sift_f2a_mpost_stat_add(1, c.grans.len() as u64);
-            for &lg in c.grans.iter() {
-                let mut gidx = 0u32;
-                if !sift_mpost_local_to_global(&c.layouts[idx], lg, &mut gidx) {
-                    c.ok = false;
-                    return;
-                }
-                c.hits.push((c.member, gidx));
-            }
-        }
-    }
-}
+use sift_f2_part::SIFT_RDEP_DOMAIN_SCOPE_MEMBER;
 pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
     old: &SiftScopeMetaC,
     parts: *const SiftScopePartMapEntryC,
@@ -114,9 +63,8 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 oldr.member_postings.len - u64::from(h.reserved),
                 u64::from(h.reserved),
             )?;
-            if !sift_f2a_mpost_rdep_validate(rdep_raw, u64::from(h.reserved)) {
-                ok = false;
-            }
+            let dir = RdepDir::open_checked(opt_slice(rdep_raw.cast(), h.reserved as usize));
+            ok = dir.is_ok();
             let mut status: Result<(), sift_host::SiftError> = Ok(());
             for pi in 0..np {
                 if !ok {
@@ -169,41 +117,46 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                     }
                 }
             }
-            if status.is_ok() && ok {
-                let mut rctx = RdepLookupCtx {
-                    sec: &oldr.member_postings,
-                    hdr: &h,
-                    data_cap,
-                    part_hdrs: &phdrs,
-                    layouts: &layouts,
-                    part_ok: &part_ok,
-                    member: 0,
-                    grans: &mut grans,
-                    hits: &mut hits,
-                    ok: true,
-                    err: None,
-                };
-                for &mem in members {
-                    if !rctx.ok || rctx.err.is_some() {
-                        break;
+            if let Ok(dir) = dir
+                && status.is_ok()
+                && ok
+            {
+                let mut dependents = Vec::new();
+                status = (|| {
+                    for &member in members {
+                        dependents.clear();
+                        let postings = dir
+                            .lookup_i64(SIFT_RDEP_DOMAIN_SCOPE_MEMBER, 0, member, |pi| dependents.push(pi as usize))?;
+                        sift_f2a_mpost_stat_add(u64::from(postings), 0);
+                        for &pi in &dependents {
+                            if pi >= np {
+                                ok = false;
+                                return Ok(());
+                            }
+                            if !part_ok[pi] {
+                                continue;
+                            }
+                            let sec = &oldr.member_postings;
+                            match mpost_lookup_in_part(sec, &h, data_cap, &phdrs[pi], member, &mut grans)? {
+                                LookupStatus::Absent => continue,
+                                LookupStatus::Corrupt => {
+                                    ok = false;
+                                    return Ok(());
+                                }
+                                LookupStatus::Found => sift_f2a_mpost_stat_add(1, grans.len() as u64),
+                            }
+                            for &lg in &grans {
+                                let mut gidx = 0u32;
+                                if !sift_mpost_local_to_global(&layouts[pi], lg, &mut gidx) {
+                                    ok = false;
+                                    return Ok(());
+                                }
+                                hits.push((member, gidx));
+                            }
+                        }
                     }
-                    rctx.member = mem;
-                    if let Err(e) = sift_f2a_mpost_rdep_lookup(
-                        rdep_raw,
-                        u64::from(h.reserved),
-                        mem,
-                        ptr::from_mut(&mut rctx).cast(),
-                    ) {
-                        status = Err(e);
-                        break;
-                    }
-                }
-                if status.is_ok()
-                    && let Some(e) = rctx.err
-                {
-                    status = Err(e);
-                }
-                ok = rctx.ok;
+                    Ok(())
+                })();
             }
             pfree(rdep_owned);
             for l in &layouts {

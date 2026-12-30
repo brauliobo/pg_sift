@@ -10,7 +10,8 @@ use sift_f2_l0::slab_page::{NewSlab, SlabAppend};
 use sift_f2_l0::wire::INVALID_BLOCK_NO;
 use sift_f2_part::prune::{SIFT_ZONE_ALL_INT_EXACT, SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN};
 use sift_f2_part::rdep::{
-    RdepBuilder, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP, varint_get, varint_put,
+    RdepBuilder, RdepDir, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP, encode_composite_key,
+    varint_get, varint_put,
 };
 use sift_f2_wire::page::crc32c;
 use sift_pg_f2_storage::storage::codec::cfilt::kern::SiftCfBounds;
@@ -30,10 +31,6 @@ use sift_pg_f2_storage::storage::l0::delvec_wire::{
     sift_dv_cov_check_stream, sift_dvd_base_crc, sift_dvd_check_stream, sift_l0_slab_sum_ok,
 };
 use sift_pg_f2_storage::storage::l0::rdep::{SiftRdepEncodeCompositeArgs, sift_rdep_encode_composite};
-use sift_pg_f2_storage::storage::l0::rdep_read::{
-    SiftRdepBmCtx, SiftRdepLookupHashArgs, sift_rdep_lookup_hash, sift_rdep_lookup_i64, sift_rdep_mark_bm,
-    sift_rdep_validate, sift_rdep_validate_header,
-};
 use sift_pg_f2_storage::storage::l0::rowbuf_reorder::{sift_rowbuf_drop_at, sift_rowbuf_drop_sub, sift_rowbuf_permute};
 use sift_pg_f2_storage::storage::l0::rowbuf_sort::{
     SiftPartSpec, SiftRowBuf, SiftStrArena, sift_rowbuf_cmp_val, sift_rowbuf_sort, sift_rowbuf_sort_perm,
@@ -330,7 +327,7 @@ fn zone_verdict_int_and_float_nan_semantics() {
 }
 
 // ============================================================================
-// 4. Reverse Dependency Postings Directory (`rdep` + `rdep_read`)
+// 4. Reverse Dependency Postings Directory (`rdep`)
 // ============================================================================
 
 #[test]
@@ -351,31 +348,10 @@ fn rdep_builder_validate_and_lookup_all_encodings() {
     }
     builder.add_composite(SIFT_RDEP_DOMAIN_LOOKUP_MAP, 3, 0xBEEF, Some(b"alpha"), Some(b"beta"), None, 19);
     let section = builder.finish(50_000).unwrap().unwrap();
-    let sec = section.as_ptr().cast();
-    let sec_len = section.len() as u64;
-    assert!(sec_len >= 32);
-    // SAFETY: validates built section.
-    assert!(unsafe { sift_rdep_validate_header(sec, sec_len) }.is_null());
-    // SAFETY: full deep validation.
-    assert!(unsafe { sift_rdep_validate(sec, sec_len) }.is_null());
-
-    // Lookup into bitmap via `sift_rdep_mark_bm`
-    let mut bm = [0u8; 8];
-    let mut bm_ctx = SiftRdepBmCtx { bm: bm.as_mut_ptr(), limit: 64, nset: 0 };
-    // SAFETY: valid `sec` and `bm_ctx`.
-    let hit = unsafe {
-        sift_rdep_lookup_i64(
-            sec,
-            sec_len,
-            SIFT_RDEP_DOMAIN_LOOKUP_ENTITY,
-            1,
-            100,
-            Some(sift_rdep_mark_bm),
-            (&mut bm_ctx as *mut SiftRdepBmCtx).cast(),
-        )
-    };
-    assert!(hit);
-    assert_eq!(bm_ctx.nset, 30);
+    let dir = RdepDir::open_checked(&section).unwrap();
+    let mut slices = Vec::new();
+    assert_eq!(dir.lookup_i64(SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, 1, 100, |s| slices.push(s)), Ok(1));
+    assert_eq!(slices, (0..30).collect::<Vec<_>>());
 
     // Composite key lookup
     let mut cbuf = [0i8; 64];
@@ -392,27 +368,11 @@ fn rdep_builder_validate_and_lookup_all_encodings() {
             dst_cap: 64,
         })
     };
-    assert!(clen > 0);
-    let mut got_slices = Vec::<u32>::new();
-    unsafe fn push_slice(arg: *mut c_void, sid: u32) {
-        // SAFETY: `arg` points to `Vec<u32>`.
-        unsafe { (&mut *arg.cast::<Vec<u32>>()).push(sid) };
-    }
-    // SAFETY: valid lookup.
-    assert!(unsafe {
-        sift_rdep_lookup_hash(SiftRdepLookupHashArgs {
-            data: sec,
-            len: sec_len,
-            domain: SIFT_RDEP_DOMAIN_LOOKUP_MAP,
-            binding_id: 3,
-            key_hash: 0xBEEF,
-            canon: cbuf.as_ptr(),
-            canon_len: clen,
-            cb: Some(push_slice),
-            arg: (&mut got_slices as *mut Vec<u32>).cast(),
-        })
-    });
-    assert_eq!(got_slices, vec![19]);
+    let key: Vec<u8> = cbuf[..clen as usize].iter().map(|&b| b as u8).collect();
+    assert_eq!(key, encode_composite_key(Some(b"alpha"), Some(b"beta"), None).unwrap());
+    slices.clear();
+    assert_eq!(dir.lookup(SIFT_RDEP_DOMAIN_LOOKUP_MAP, 3, 0xBEEF, |s| slices.push(s)), Ok(1));
+    assert_eq!(slices, [19]);
 }
 
 // ============================================================================

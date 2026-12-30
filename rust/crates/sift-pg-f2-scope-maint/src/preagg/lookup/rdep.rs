@@ -1,25 +1,22 @@
+use crate::f2::cube::abi::sift_f2a_mpost_stat_add;
 use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::lookup::orch::{
     sift_derived_list_dirty_view, sift_derived_list_view_cache, sift_host_lookup_cache_reset_scratch,
 };
-use crate::host::{
-    SiftRdepLookupHashArgs, host_alloc_bytes, sift_derived_list_stamps_current, sift_rdep_lookup_hash,
-    sift_rdep_lookup_i64,
-};
+use crate::f2::preagg::pdl::lookup::sift_host_lookup_seg_corrupt;
+use crate::host::{host_alloc_bytes, sift_derived_list_stamps_current};
 use crate::preagg::decl::cstr_bytes;
 use crate::preagg::lookup::deps::{SiftDerivedListHdr, SiftDerivedListPart, SiftLookupDirtyView};
 #[cfg(feature = "testing")]
 use crate::preagg::sift_preagg_refresh_stats;
-use crate::shared::SiftRdepBmCtx;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_derived::lookup::make_lookup_spec;
 use sift_f2_part::rdep::{
-    SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP,
+    RdepDamage, RdepDir, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP,
 };
-const DLP_OFF_RDEP_DATA: usize = 376;
-const DLP_OFF_RDEP_LEN: usize = 384;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 const VIEW_OFF_STAMPS: usize = 16;
 const VIEW_STAMPS_SIZE: usize = 48;
 const VIEW_OFF_PROBE: usize = 64;
@@ -34,6 +31,33 @@ struct ViewPackMeta {
     probe_bytes: usize,
     where_bytes: usize,
 }
+/// Marks the granules that depend on a changed key. Returns the postings read and the granules marked.
+fn mark_dependent_granules(
+    rdep: &[u8],
+    spec64: u64,
+    entity_ids: &[i64],
+    map_hashes: &[i64],
+    ng: u32,
+    bm: &mut [u8],
+) -> Result<(u32, u32), RdepDamage> {
+    let dir = RdepDir::open(rdep)?;
+    let mut nset = 0;
+    let mut mark = |g: u32| {
+        let (byte, bit) = ((g >> 3) as usize, 1u8 << (g & 7));
+        if g < ng && bm[byte] & bit == 0 {
+            bm[byte] |= bit;
+            nset += 1;
+        }
+    };
+    let mut postings = dir.lookup_i64(SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, 0, &mut mark)?;
+    for &id in entity_ids {
+        postings += dir.lookup_i64(SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, id, &mut mark)?;
+    }
+    for &hash in map_hashes {
+        postings += dir.lookup(SIFT_RDEP_DOMAIN_LOOKUP_MAP, spec64, hash as u64, &mut mark)?;
+    }
+    Ok((postings, nset))
+}
 pub unsafe fn sift_lookup_rdep_dirty_granules(
     dlp: *const SiftDerivedListPart,
     ng: u32,
@@ -47,73 +71,42 @@ pub unsafe fn sift_lookup_rdep_dirty_granules(
         if dlp.is_null() || dirty.is_null() || ng == 0 {
             return false;
         }
-        let rdep_data = { dlp.byte_add(DLP_OFF_RDEP_DATA).cast::<*const c_void>().read() };
-        if rdep_data.is_null() {
+        let (p, dv) = (&*dlp, &*dirty);
+        if p.rdep_data.is_null() {
             return false;
         }
-        let (rdep_len, dv) = (dlp.byte_add(DLP_OFF_RDEP_LEN).cast::<u64>().read_unaligned(), &*dirty);
         if !dv.entity_unchanged && (!dv.entity_exact || dv.entity_unkeyed_add) {
             return false;
         }
         if !dv.lookup_unchanged && !dv.lookup_exact {
             return false;
         }
-        let p = &*dlp;
         let spec64 = make_lookup_spec(p.hdr.lk_attr_attnum, p.hdr.lk_key_attnum[0], p.hdr.lk_key_attnum[1]);
         #[cfg(feature = "testing")]
         {
             sift_preagg_refresh_stats.rdep_payload_evals += 1;
         }
-        let bm_bytes = (ng as usize).div_ceil(8);
-        let bm = host_alloc_bytes(bm_bytes, true);
-        let mut ctx = SiftRdepBmCtx { bm, limit: ng, nset: 0 };
-
-        let _ = sift_rdep_lookup_i64(
-            rdep_data.cast(),
-            rdep_len,
-            SIFT_RDEP_DOMAIN_CANDIDATE_ONLY,
-            0,
-            0,
-            Some(crate::host::sift_rdep_mark_bm),
-            (&raw mut ctx).cast(),
+        let bm = host_alloc_bytes((ng as usize).div_ceil(8), true);
+        let marked = mark_dependent_granules(
+            opt_slice(p.rdep_data.cast(), p.rdep_len as usize),
+            spec64,
+            if dv.entity_unchanged { &[] } else { opt_slice(dv.entity_ids.keys, dv.entity_ids.n as usize) },
+            if dv.lookup_unchanged { &[] } else { opt_slice(dv.map_hashes.keys, dv.map_hashes.n as usize) },
+            ng,
+            opt_slice_mut(bm, (ng as usize).div_ceil(8)),
         );
-
-        if !dv.entity_unchanged && dv.entity_ids.n > 0 && !dv.entity_ids.keys.is_null() {
-            let keys = sift_pg_base::guard::opt_slice(dv.entity_ids.keys, dv.entity_ids.n as usize);
-            for &k in keys {
-                let _ = sift_rdep_lookup_i64(
-                    rdep_data.cast(),
-                    rdep_len,
-                    SIFT_RDEP_DOMAIN_LOOKUP_ENTITY,
-                    spec64,
-                    k,
-                    Some(crate::host::sift_rdep_mark_bm),
-                    (&raw mut ctx).cast(),
-                );
-            }
-        }
-        if !dv.lookup_unchanged && dv.map_hashes.n > 0 && !dv.map_hashes.keys.is_null() {
-            let keys = sift_pg_base::guard::opt_slice(dv.map_hashes.keys, dv.map_hashes.n as usize);
-            for &k in keys {
-                let _ = sift_rdep_lookup_hash(SiftRdepLookupHashArgs {
-                    data: rdep_data.cast(),
-                    len: rdep_len,
-                    domain: SIFT_RDEP_DOMAIN_LOOKUP_MAP,
-                    binding_id: spec64,
-                    key_hash: k as u64,
-                    canon: ptr::null(),
-                    canon_len: 0,
-                    cb: Some(crate::host::sift_rdep_mark_bm),
-                    arg: (&raw mut ctx).cast(),
-                });
-            }
-        }
-        #[cfg(feature = "testing")]
-        {
-            sift_preagg_refresh_stats.logical_slices_changed += i64::from(ctx.nset);
-        }
-        *dirty_bm_out = ctx.bm;
-        *nchanged_out = ctx.nset;
+        let (postings, nset) = match marked {
+            Ok(counts) => counts,
+            Err(damage) => sift_host_lookup_seg_corrupt(
+                p.source,
+                (*p.part).hdr.part_gen,
+                c"The lookup dependencies section is damaged: %s.".as_ptr(),
+                damage.0.as_ptr(),
+            ),
+        };
+        sift_f2a_mpost_stat_add(u64::from(postings), u64::from(nset));
+        *dirty_bm_out = bm;
+        *nchanged_out = nset;
         true
     }
 }

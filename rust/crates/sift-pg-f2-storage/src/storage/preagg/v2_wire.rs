@@ -109,7 +109,7 @@ pub(crate) fn corrupt(what: &str) -> SiftError {
     SiftError::corrupt_index(format!("The pre-aggregate section of a part is damaged: {what}."))
 }
 pub use crate::f2::storage::abi::granule::maxalign64 as align8;
-pub use crate::f2::storage::l0::rdep_read::range_within;
+pub use sift_abi::bytes::range_within;
 #[inline]
 pub(crate) const fn layout_cube_desc_size(layout: u32) -> u64 {
     if layout == SIFT_PAG_WIRE_LEGACY_V2 {

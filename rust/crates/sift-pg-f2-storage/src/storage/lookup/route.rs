@@ -29,6 +29,7 @@ use sift_f2_part::lookup::route_engine::{
     SIFT_LOOKUP_ROUTE_V2_DEFAULT_SHARDS, SIFT_LOOKUP_ROUTE_VERSION, SIFT_LOOKUP_ROUTE_VERSION_V2,
     build_route_leaf_section_with_version, collect_unique_live_payloads, plan_route_finish, validate_route_leaf_header,
 };
+use sift_host::SiftError;
 /// C-ABI mirror of `SiftDerivedListBuildView` (`src/col/f2/journal.h`, 280 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -51,7 +52,9 @@ sift_pg_base::from_zeros!(CDerivedListBuildView);
 const _: () = assert!(size_of::<CDerivedListBuildView>() == 280);
 use crate::f2::storage::abi::SEC_LOOKUP_DEPS;
 use crate::f2::storage::abi::mcxt_delete_raw as MemoryContextDelete;
-use crate::f2::storage::common::{part_section_length, part_view_section, part_write, sift_f2c_current_mem_ctx};
+use crate::f2::storage::common::{
+    part_section_length, part_view_section, part_write, raise_sift_err, sift_f2c_current_mem_ctx,
+};
 use crate::host::{DerivedOutputPrefix, sift_mem_allocset_create, sift_meta_resolve_minor};
 #[repr(C)]
 #[derive(Debug)]
@@ -212,7 +215,7 @@ pub(crate) unsafe fn lookup_route_affected(
             opt_slice(dr.entity_ids.keys, dr.entity_ids.n as usize),
             opt_slice(dr.map_hashes.keys, dr.map_hashes.n as usize),
         );
-        let (exact, bm) = eng.affected_bitmap(
+        let affected = eng.affected_bitmap(
             &dr.key_raw,
             dr.entity_unchanged,
             dr.entity_exact,
@@ -222,6 +225,10 @@ pub(crate) unsafe fn lookup_route_affected(
             eids,
             mhs,
         );
+        let (exact, bm) = match affected {
+            Ok(affected) => affected,
+            Err(damage) => raise_sift_err(damage.into()),
+        };
         exact_out.write(exact);
         bm.map_or(ptr::null(), |s| s.as_ptr())
     }
@@ -356,27 +363,27 @@ pub unsafe fn lookup_route_finish(
     spec: *const sift_abi::handles::SiftAggSpec,
     previous: *const SiftDerivedLedger,
     build_raw: *mut SiftDerivedBuildPrefix,
-) {
+) -> Result<(), SiftError> {
     if spec.is_null() || build_raw.is_null() {
-        return;
+        return Ok(());
     }
     let build = build_raw;
     unsafe {
         let current = &raw mut (*build).ledger;
         if (*current).n == 0 || sift_meta_resolve_minor(index) < SIFT_F2_FMT_2_4 || !format_24_ext_write_allowed() {
-            return;
+            return Ok(());
         }
         if (*build).partial_step {
             carry_route(previous, build);
-            return;
+            return Ok(());
         }
         let view_ptr = (*build).lookup_view.cast::<CDerivedListBuildView>();
         if view_ptr.is_null() || (*view_ptr).snapshot.is_null() {
-            return;
+            return Ok(());
         }
         let cur_n = (*current).n;
         if (cur_n as u64) > lookup_route_record_cap((*build).budget) {
-            return;
+            return Ok(());
         }
         let out_p = (*current).output.cast::<DerivedOutputPrefix>();
         let sp = if out_p.is_null() { ptr::null_mut() } else { (*out_p).records };
@@ -403,7 +410,7 @@ pub unsafe fn lookup_route_finish(
         if npairs == 0 {
             drop(_mcxt);
             MemoryContextDelete(cx.cast());
-            return;
+            return Ok(());
         }
         let (pfirst, pn) = if !previous.is_null() {
             let f = route_first(previous);
@@ -514,13 +521,14 @@ pub unsafe fn lookup_route_finish(
                 };
                 build_route_leaf_section_with_version(id, &plan, &prior_leaves, &fresh_rdeps, rdep_budget, ver, nshards)
                     .map(|sec| {
+                        let sec = sec?;
                         let len = sec.len() as u64;
                         let raw = crate::f2::storage::common::host_alloc_bytes(sec.len(), false);
                         if !raw.is_null() {
                             sift_pg_base::guard::write_slice(raw, sec.as_ref());
                         }
-                        (raw, len)
-                    })
+                        Some((raw, len))
+                    })?
             };
             if let Some((sec_buf, sec_len)) = built_sec
                 && !sec_buf.is_null()
@@ -557,6 +565,7 @@ pub unsafe fn lookup_route_finish(
         }
         drop(_mcxt);
         MemoryContextDelete(cx.cast());
+        Ok(())
     }
 }
 #[inline]

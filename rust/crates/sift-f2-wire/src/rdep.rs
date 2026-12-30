@@ -8,6 +8,7 @@
 //! - `SIFT_RDEP_ENC_RUNS` (2): varint nruns + `(gap, rlen - 1)` varint pairs
 //! - `SIFT_RDEP_ENC_BITMAP` (3): varint base + varint nbits + packed bitset
 
+use core::ffi::CStr;
 use sift_host::SiftError;
 
 use crate::le;
@@ -17,14 +18,6 @@ use sift_host::{corrupt_index as corrupt, invalid_param as invalid};
 #[inline]
 const fn rup8(n: usize) -> usize {
     (n + 7) & !7
-}
-
-#[inline]
-const fn range_within(off: u64, len: u64, total: u64) -> bool {
-    match off.checked_add(len) {
-        Some(end) => end <= total,
-        None => false,
-    }
 }
 
 pub const SIFT_RDEP_MAGIC: u32 = 0x5045_4452; // "RDEP"
@@ -112,20 +105,21 @@ const _: () = assert!(core::mem::size_of::<RdepEntry>() == 32);
 impl RdepEntry {
     pub const WIRE_SIZE: usize = 32;
 
-    pub fn decode(b: &[u8]) -> Result<Self, SiftError> {
-        let Some((head, _)) = b.split_at_checked(Self::WIRE_SIZE) else {
-            return Err(corrupt("SiftRdepEntry truncated"));
-        };
-        Ok(Self {
-            binding_id: le::u64_at(head, 0),
-            key_hash: le::u64_at(head, 8),
-            key_off: le::u32_at(head, 16),
-            key_len: le::u16_at(head, 20),
-            domain: head[22],
-            enc: head[23],
-            post_off: le::u32_at(head, 24),
-            post_len: le::u32_at(head, 28),
-        })
+    fn parse(b: &[u8; Self::WIRE_SIZE]) -> Self {
+        Self {
+            binding_id: le::u64_at(b, 0),
+            key_hash: le::u64_at(b, 8),
+            key_off: le::u32_at(b, 16),
+            key_len: le::u16_at(b, 20),
+            domain: b[22],
+            enc: b[23],
+            post_off: le::u32_at(b, 24),
+            post_len: le::u32_at(b, 28),
+        }
+    }
+
+    const fn sort_key(&self) -> (u8, u64, u64) {
+        (self.domain, self.binding_id, self.key_hash)
     }
 
     pub fn encode(&self, dst: &mut [u8]) {
@@ -404,210 +398,171 @@ fn encode_posting(slices: &[u32], entry: &mut RdepEntry, post: &mut Vec<u8>) -> 
     Ok(())
 }
 
-fn decode_posting(e: &RdepEntry, post_base: &[u8], mut cb: impl FnMut(u32)) -> Result<(), SiftError> {
-    if e.enc == SIFT_RDEP_ENC_SINGLETON {
-        if e.post_len != 0 {
-            return Err(corrupt("RDEP singleton posting has non-zero post_len"));
-        }
-        cb(e.post_off);
-        return Ok(());
-    }
-    if e.post_len == 0 || !range_within(u64::from(e.post_off), u64::from(e.post_len), post_base.len() as u64) {
-        return Err(corrupt("RDEP posting slice out of bounds"));
-    }
-    let slice = &post_base[e.post_off as usize..(e.post_off + e.post_len) as usize];
-    let mut pos = 0usize;
+/// Damage found in a stored directory; the text completes "The ... is damaged: %s."
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct RdepDamage(pub &'static CStr);
 
-    match e.enc {
-        SIFT_RDEP_ENC_DELTA => {
-            let cnt =
-                varint_get(slice, &mut pos).filter(|&c| c > 0).ok_or_else(|| corrupt("RDEP delta count malformed"))?;
-            let mut prev = 0u64;
-            for i in 0..cnt {
-                let d = varint_get(slice, &mut pos).ok_or_else(|| corrupt("RDEP delta entry truncated"))?;
-                prev = if i == 0 {
-                    d
-                } else {
-                    prev.checked_add(1).and_then(|v| v.checked_add(d)).ok_or_else(|| corrupt("RDEP delta overflow"))?
-                };
-                if prev > u64::from(u32::MAX) {
-                    return Err(corrupt("RDEP delta slice_id exceeds u32"));
-                }
-                cb(prev as u32);
-            }
-            if pos != slice.len() {
-                return Err(corrupt("RDEP delta posting has trailing bytes"));
-            }
-            Ok(())
-        }
-        SIFT_RDEP_ENC_RUNS => {
-            let nruns =
-                varint_get(slice, &mut pos).filter(|&c| c > 0).ok_or_else(|| corrupt("RDEP runs count malformed"))?;
-            let mut prev = 0u64;
-            for r in 0..nruns {
-                let gap = varint_get(slice, &mut pos).ok_or_else(|| corrupt("RDEP run gap truncated"))?;
-                let rlen_m1 = varint_get(slice, &mut pos).ok_or_else(|| corrupt("RDEP run len truncated"))?;
-                let start = if r == 0 {
-                    gap
-                } else {
-                    prev.checked_add(1)
-                        .and_then(|v| v.checked_add(gap))
-                        .ok_or_else(|| corrupt("RDEP run start overflow"))?
-                };
-                let rlen = rlen_m1.checked_add(1).ok_or_else(|| corrupt("RDEP run length overflow"))?;
-                if start > u64::from(u32::MAX) || rlen > u64::from(u32::MAX) - start + 1 {
-                    return Err(corrupt("RDEP run exceeds u32"));
-                }
-                for q in 0..rlen {
-                    cb((start + q) as u32);
-                }
-                prev = start + rlen;
-            }
-            if pos != slice.len() {
-                return Err(corrupt("RDEP runs posting has trailing bytes"));
-            }
-            Ok(())
-        }
-        SIFT_RDEP_ENC_BITMAP => {
-            let base = varint_get(slice, &mut pos).ok_or_else(|| corrupt("RDEP bitmap base truncated"))?;
-            let nbits =
-                varint_get(slice, &mut pos).filter(|&b| b > 0).ok_or_else(|| corrupt("RDEP bitmap nbits malformed"))?;
-            let nbytes = nbits.div_ceil(8);
-            if (slice.len() - pos) as u64 != nbytes
-                || base > u64::from(u32::MAX)
-                || nbits > u64::from(u32::MAX) - base + 1
-            {
-                return Err(corrupt("RDEP bitmap length invalid"));
-            }
-            let bits = &slice[pos..];
-            for (bi, &byte) in bits.iter().enumerate() {
-                let mut v = byte;
-                while v != 0 {
-                    let bit = v.trailing_zeros() as u64;
-                    let idx = (bi as u64) * 8 + bit;
-                    if idx < nbits {
-                        cb((base + idx) as u32);
-                    }
-                    v &= v - 1;
-                }
-            }
-            Ok(())
-        }
-        _ => Err(corrupt("RDEP unknown posting encoding")),
+impl From<RdepDamage> for SiftError {
+    fn from(damage: RdepDamage) -> Self {
+        corrupt(format!("The reverse dependency directory is damaged: {}.", damage.0.to_string_lossy()))
     }
 }
 
-/// Zero-copy validated reader for an `RDEP` v1 reverse-dependency directory.
-#[derive(Clone, Debug)]
+const BAD_POSTING: RdepDamage = RdepDamage(c"a reverse dependency posting is malformed");
+
+fn slice_id(v: Option<u64>) -> Result<u32, RdepDamage> {
+    v.and_then(|v| u32::try_from(v).ok()).ok_or(BAD_POSTING)
+}
+
+fn decode_posting(e: &RdepEntry, post_base: &[u8], mut cb: impl FnMut(u32)) -> Result<(), RdepDamage> {
+    if e.enc == SIFT_RDEP_ENC_SINGLETON {
+        cb(if e.post_len == 0 { e.post_off } else { return Err(BAD_POSTING) });
+        return Ok(());
+    }
+    let bytes = post_base.get(e.post_off as usize..).and_then(|b| b.get(..e.post_len as usize)).ok_or(BAD_POSTING)?;
+    let mut pos = 0usize;
+    let mut next = || varint_get(bytes, &mut pos).ok_or(BAD_POSTING);
+    match e.enc {
+        SIFT_RDEP_ENC_DELTA => {
+            let count = next()?;
+            let mut at = slice_id(Some(next()?))?;
+            cb(at);
+            for _ in 1..count {
+                at = slice_id(next()?.checked_add(u64::from(at) + 1))?;
+                cb(at);
+            }
+            if count == 0 || pos != bytes.len() { Err(BAD_POSTING) } else { Ok(()) }
+        }
+        SIFT_RDEP_ENC_RUNS => {
+            let nruns = next()?;
+            let mut min_start = 0u64;
+            for _ in 0..nruns {
+                let first = slice_id(next()?.checked_add(min_start))?;
+                let last = slice_id(next()?.checked_add(u64::from(first)))?;
+                (first..=last).for_each(&mut cb);
+                min_start = u64::from(last) + 2;
+            }
+            if nruns == 0 || pos != bytes.len() { Err(BAD_POSTING) } else { Ok(()) }
+        }
+        SIFT_RDEP_ENC_BITMAP => {
+            let (base, nbits) = (slice_id(Some(next()?))?, next()?);
+            let bits = &bytes[pos..];
+            if nbits == 0 || bits.len() as u64 != nbits.div_ceil(8) || nbits - 1 > u64::from(u32::MAX - base) {
+                return Err(BAD_POSTING);
+            }
+            for (at, &byte) in (0u64..).step_by(8).zip(bits) {
+                let mut left = byte;
+                while left != 0 {
+                    let bit = at + u64::from(left.trailing_zeros());
+                    if bit < nbits {
+                        cb(base + bit as u32);
+                    }
+                    left &= left - 1;
+                }
+            }
+            Ok(())
+        }
+        _ => Err(BAD_POSTING),
+    }
+}
+
+/// Zero-copy reader for an `RDEP` v1 reverse-dependency directory.
+#[derive(Copy, Clone, Debug)]
 pub struct RdepDir<'a> {
-    pub hdr: RdepDirHdr,
-    entries: Vec<RdepEntry>,
+    entries: &'a [[u8; RdepEntry::WIRE_SIZE]],
     key_base: &'a [u8],
     post_base: &'a [u8],
 }
 
 impl<'a> RdepDir<'a> {
-    /// Validates the header and offset boundaries (`sift_rdep_validate_header`).
-    pub fn open(data: &'a [u8]) -> Result<Self, SiftError> {
-        let hdr = RdepDirHdr::decode(data)?;
+    /// Checks the header and the bounds of the tables, not the entries.
+    pub fn open(data: &'a [u8]) -> Result<Self, RdepDamage> {
+        let hdr = RdepDirHdr::decode(data)
+            .map_err(|_| RdepDamage(c"the reverse dependency directory header is truncated"))?;
         if hdr.magic != SIFT_RDEP_MAGIC
             || hdr.version != SIFT_RDEP_VERSION
             || hdr.flags != 0
             || hdr.entries_off as usize != RdepDirHdr::WIRE_SIZE
-            || (hdr.total_bytes as usize) > data.len()
+            || hdr.total_bytes as usize > data.len()
             || (hdr.total_bytes as usize) < RdepDirHdr::WIRE_SIZE
         {
-            return Err(corrupt("RDEP directory header has invalid fields"));
+            return Err(RdepDamage(c"the reverse dependency directory header has invalid fields"));
         }
-        let entries_bytes = u64::from(hdr.nentries) * (RdepEntry::WIRE_SIZE as u64);
-        let entries_end = u64::from(hdr.entries_off) + entries_bytes;
-        if entries_end > u64::from(hdr.total_bytes)
-            || u64::from(hdr.key_data_off) != entries_end
+        let entries_end = u64::from(hdr.entries_off) + u64::from(hdr.nentries) * (RdepEntry::WIRE_SIZE as u64);
+        if entries_end > u64::from(hdr.total_bytes) {
+            return Err(RdepDamage(c"the reverse dependency entry table exceeds the section"));
+        }
+        if u64::from(hdr.key_data_off) != entries_end
             || hdr.post_data_off < hdr.key_data_off
             || hdr.post_data_off > hdr.total_bytes
         {
-            return Err(corrupt("RDEP directory offsets are invalid"));
+            return Err(RdepDamage(c"the reverse dependency offsets are invalid"));
         }
-        let entries: Vec<_> = (0..(hdr.nentries as usize))
-            .map(|i| {
-                let off = hdr.entries_off as usize + i * RdepEntry::WIRE_SIZE;
-                RdepEntry::decode(&data[off..off + RdepEntry::WIRE_SIZE])
-            })
-            .collect::<Result<_, _>>()?;
         Ok(Self {
-            hdr,
-            entries,
+            entries: data[hdr.entries_off as usize..hdr.key_data_off as usize].as_chunks().0,
             key_base: &data[hdr.key_data_off as usize..hdr.post_data_off as usize],
             post_base: &data[hdr.post_data_off as usize..hdr.total_bytes as usize],
         })
     }
 
-    /// Looks up all slice IDs for an `i64` key (`sift_rdep_lookup_i64`).
-    pub fn lookup_i64(&self, domain: u8, binding_id: u64, key: i64) -> Result<Vec<u32>, SiftError> {
-        self.lookup_hash(domain, binding_id, rdep_i64_key(key), None)
+    /// Opens the directory and checks every entry, posting and the order of the keys.
+    pub fn open_checked(data: &'a [u8]) -> Result<Self, RdepDamage> {
+        let dir = Self::open(data)?;
+        let mut prev = None;
+        for e in dir.entries() {
+            if e.enc > SIFT_RDEP_ENC_BITMAP {
+                return Err(RdepDamage(c"a reverse dependency entry has an unknown encoding"));
+            }
+            let key = (e.key_off as usize)
+                .checked_add(usize::from(e.key_len))
+                .and_then(|end| dir.key_base.get(if e.key_len == 0 { 0..0 } else { e.key_off as usize..end }))
+                .ok_or(RdepDamage(c"a reverse dependency canonical key lies outside the directory"))?;
+            decode_posting(&e, dir.post_base, |_| ())?;
+            let at = Some((e.sort_key(), e.key_len, key));
+            if prev >= at {
+                return Err(RdepDamage(c"the reverse dependency directory is not strictly sorted"));
+            }
+            prev = at;
+        }
+        Ok(dir)
     }
 
-    /// Looks up all slice IDs for `(domain, binding_id, key_hash, optional canon_key)`.
-    pub fn lookup_hash(
+    fn entries(&self) -> impl Iterator<Item = RdepEntry> + use<'a> {
+        self.entries.iter().map(RdepEntry::parse)
+    }
+
+    /// Gives `cb` every slice that depends on the key, and returns the number of postings read.
+    pub fn lookup(
         &self,
         domain: u8,
         binding_id: u64,
         key_hash: u64,
-        canon: Option<&[u8]>,
-    ) -> Result<Vec<u32>, SiftError> {
-        let lo =
-            self.entries.partition_point(|e| (e.domain, e.binding_id, e.key_hash) < (domain, binding_id, key_hash));
-        let mut out = Vec::new();
-        for e in &self.entries[lo..] {
-            if (e.domain, e.binding_id, e.key_hash) != (domain, binding_id, key_hash) {
-                break;
-            }
-            if let Some(want) = canon {
-                if usize::from(e.key_len) != want.len() {
-                    continue;
-                }
-                let kstart = e.key_off as usize;
-                if &self.key_base[kstart..kstart + want.len()] != want {
-                    continue;
-                }
-            } else if e.key_len != 0 {
-                continue;
-            }
-            decode_posting(e, self.post_base, |sid| out.push(sid))?;
+        mut cb: impl FnMut(u32),
+    ) -> Result<u32, RdepDamage> {
+        let want = (domain, binding_id, key_hash);
+        let first = self.entries.partition_point(|b| RdepEntry::parse(b).sort_key() < want);
+        let mut postings = 0;
+        for e in self.entries[first..].iter().map(RdepEntry::parse).take_while(|e| e.sort_key() == want) {
+            decode_posting(&e, self.post_base, &mut cb)?;
+            postings += 1;
         }
-        Ok(out)
+        Ok(postings)
     }
 
-    /// Looks up all slice IDs matching `(domain, binding_id, key_hash)` regardless of canonical key bytes
-    /// (matching `sift_rdep_lookup_hash(..., canon=NULL, 0)`).
-    pub fn lookup_hash_any_key(&self, domain: u8, binding_id: u64, key_hash: u64) -> Result<Vec<u32>, SiftError> {
-        let lo =
-            self.entries.partition_point(|e| (e.domain, e.binding_id, e.key_hash) < (domain, binding_id, key_hash));
-        let mut out = Vec::new();
-        for e in &self.entries[lo..] {
-            if (e.domain, e.binding_id, e.key_hash) != (domain, binding_id, key_hash) {
-                break;
-            }
-            decode_posting(e, self.post_base, |sid| out.push(sid))?;
-        }
-        Ok(out)
+    /// Looks up an `i64` key.
+    pub fn lookup_i64(&self, domain: u8, binding_id: u64, key: i64, cb: impl FnMut(u32)) -> Result<u32, RdepDamage> {
+        self.lookup(domain, binding_id, rdep_i64_key(key), cb)
     }
 
-    /// Iterates every `(domain, binding_id, key_hash, slice_id)` tuple (`sift_rdep_for_each`).
-    pub fn for_each(&self, mut cb: impl FnMut(u8, u64, u64, u32)) -> Result<(), SiftError> {
-        for e in &self.entries {
-            decode_posting(e, self.post_base, |sid| {
-                cb(e.domain, e.binding_id, e.key_hash, sid);
-            })?;
-        }
-        Ok(())
+    /// Iterates every `(domain, binding_id, key_hash, slice_id)` tuple.
+    pub fn for_each(&self, mut cb: impl FnMut(u8, u64, u64, u32)) -> Result<(), RdepDamage> {
+        self.entries()
+            .try_for_each(|e| decode_posting(&e, self.post_base, |sid| cb(e.domain, e.binding_id, e.key_hash, sid)))
     }
 
-    /// Iterates every distinct key entry (`sift_rdep_for_each_key`).
+    /// Iterates every distinct key entry.
     pub fn for_each_key(&self, mut cb: impl FnMut(u8, u64, u64)) {
-        for e in &self.entries {
-            cb(e.domain, e.binding_id, e.key_hash);
-        }
+        self.entries().for_each(|e| cb(e.domain, e.binding_id, e.key_hash));
     }
 }
 

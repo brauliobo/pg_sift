@@ -58,6 +58,7 @@ fn v2_20k_payload_parity_selective_shards_and_speedup() {
         blobs.iter().enumerate().map(|(i, b)| (i as u32, Some(Some(b.as_slice())))).collect();
 
     let sec_flat = build_route_leaf_section_with_version(id, &plan, &[], &fresh_rdeps, 0, SIFT_LOOKUP_ROUTE_VERSION, 1)
+        .unwrap()
         .expect("v1 section");
     let sec_v2 = build_route_leaf_section_with_version(
         id,
@@ -68,8 +69,9 @@ fn v2_20k_payload_parity_selective_shards_and_speedup() {
         SIFT_LOOKUP_ROUTE_VERSION_V2,
         SIFT_LOOKUP_ROUTE_V2_DEFAULT_SHARDS,
     )
+    .unwrap()
     .expect("v2 section");
-    let sec_auto = build_route_leaf_section(id, &plan, &[], &fresh_rdeps, 0).expect("auto section");
+    let sec_auto = build_route_leaf_section(id, &plan, &[], &fresh_rdeps, 0).unwrap().expect("auto section");
 
     let hdr_flat = validate_route_leaf_header(&sec_flat).expect("valid v1 hdr");
     let hdr_v2 = validate_route_leaf_header(&sec_v2).expect("valid v2 hdr");
@@ -95,8 +97,8 @@ fn v2_20k_payload_parity_selective_shards_and_speedup() {
     let mut eng_v2 = RouteViewEngine::default();
     eng_v2.push_leaf(leaf_v2.clone());
 
-    let (ex1, bm1) = eng_flat.affected_bitmap(b"k1", false, true, false, false, true, &dirty_eids, &dirty_mhs);
-    let (ex2, bm2) = eng_v2.affected_bitmap(b"k1", false, true, false, false, true, &dirty_eids, &dirty_mhs);
+    let (ex1, bm1) = eng_flat.affected_bitmap(b"k1", false, true, false, false, true, &dirty_eids, &dirty_mhs).unwrap();
+    let (ex2, bm2) = eng_v2.affected_bitmap(b"k1", false, true, false, false, true, &dirty_eids, &dirty_mhs).unwrap();
     assert!(ex1 && ex2);
     let bm1 = bm1.expect("bm1").to_vec();
     let bm2 = bm2.expect("bm2").to_vec();
@@ -110,29 +112,23 @@ fn v2_20k_payload_parity_selective_shards_and_speedup() {
 
     // Verify selective shard decode touches <= 5 out of 16 shards.
     let mut probe_bm = vec![0u8; (npayloads + 7) / 8 + 1];
-    let stats = leaf_v2.affected_payloads_v2_selective(&mut probe_bm, false, false, &dirty_eids, &dirty_mhs);
-    assert_eq!(stats.shards_total, 16);
-    assert!(
-        stats.shards_decoded <= 5,
-        "expected <= 5/16 shards decoded, got {}/{}",
-        stats.shards_decoded,
-        stats.shards_total
-    );
-    assert!(stats.shards_decoded >= 1);
+    let shards_read = leaf_v2.mark_affected(&mut probe_bm, &dirty_eids, &dirty_mhs).unwrap();
+    assert_eq!(leaf_v2.hdr.nshards(), 16);
+    assert!((1..=5).contains(&shards_read), "expected 1 to 5 of 16 shards read, got {shards_read}");
 
     // Micro-benchmark: compare uncached probe latency of v1 vs v2 over 40 probes.
     let iters = 40u32;
     let t1 = Instant::now();
     for i in 0..iters {
         let key = i.to_le_bytes();
-        let _ = eng_flat.affected_bitmap(&key, false, true, false, false, true, &dirty_eids, &dirty_mhs);
+        let _ = eng_flat.affected_bitmap(&key, false, true, false, false, true, &dirty_eids, &dirty_mhs).unwrap();
     }
     let dt_flat = t1.elapsed();
 
     let t2 = Instant::now();
     for i in 0..iters {
         let key = i.to_le_bytes();
-        let _ = eng_v2.affected_bitmap(&key, false, true, false, false, true, &dirty_eids, &dirty_mhs);
+        let _ = eng_v2.affected_bitmap(&key, false, true, false, false, true, &dirty_eids, &dirty_mhs).unwrap();
     }
     let dt_v2 = t2.elapsed();
 
@@ -141,8 +137,8 @@ fn v2_20k_payload_parity_selective_shards_and_speedup() {
         iters,
         dt_flat,
         dt_v2,
-        stats.shards_decoded,
-        stats.shards_total,
+        shards_read,
+        leaf_v2.hdr.nshards(),
         dt_flat.as_secs_f64() / dt_v2.as_secs_f64().max(1e-9),
     );
 }
@@ -158,7 +154,7 @@ fn flat_and_sharded_mixed_leaf_coexistence_and_folding() {
     let small_blobs = build_synthetic_rdeps(64, id.spec64);
     let small_fresh: Vec<(u32, Option<Option<&[u8]>>)> =
         small_blobs.iter().enumerate().map(|(i, b)| (i as u32, Some(Some(b.as_slice())))).collect();
-    let sec_small = build_route_leaf_section(id, &small_plan, &[], &small_fresh, 0).expect("small v1");
+    let sec_small = build_route_leaf_section(id, &small_plan, &[], &small_fresh, 0).unwrap().expect("small v1");
     let leaf_flat = RouteLeafData::from_section(&sec_small, &id).expect("decode small v1");
     assert_eq!(leaf_flat.hdr.version, SIFT_LOOKUP_ROUTE_VERSION);
 
@@ -171,7 +167,7 @@ fn flat_and_sharded_mixed_leaf_coexistence_and_folding() {
     let mut large_fresh: Vec<(u32, Option<Option<&[u8]>>)> =
         large_blobs.iter().enumerate().map(|(i, b)| (i as u32, Some(Some(b.as_slice())))).collect();
     large_fresh[0] = (0, None); // candidate-only fallback payload
-    let sec_large = build_route_leaf_section(id, &large_plan, &[], &large_fresh, 0).expect("large v2");
+    let sec_large = build_route_leaf_section(id, &large_plan, &[], &large_fresh, 0).unwrap().expect("large v2");
     let leaf_v2 = RouteLeafData::from_section(&sec_large, &id).expect("decode large v2");
     assert_eq!(leaf_v2.hdr.version, SIFT_LOOKUP_ROUTE_VERSION_V2);
     assert!(leaf_v2.hdr.has_candidate_only());
@@ -182,7 +178,7 @@ fn flat_and_sharded_mixed_leaf_coexistence_and_folding() {
     engine.push_leaf(leaf_v2.clone());
 
     let dirty_eid_small = 5 * 7 + 11; // hits payload 5 in small v1 leaf AND payload 5 in large v2 leaf
-    let (exact, bm) = engine.affected_bitmap(b"mix", false, true, false, true, true, &[dirty_eid_small], &[]);
+    let (exact, bm) = engine.affected_bitmap(b"mix", false, true, false, true, true, &[dirty_eid_small], &[]).unwrap();
     assert!(exact);
     let bm = bm.expect("mixed bm").to_vec();
     assert!(!engine.payload_clean(&bm, 1005));
@@ -205,6 +201,7 @@ fn flat_and_sharded_mixed_leaf_coexistence_and_folding() {
         &[],
         0,
     )
+    .unwrap()
     .expect("folded v2");
     let folded_leaf = RouteLeafData::from_section(&folded_sec, &id).expect("decode folded");
     assert_eq!(folded_leaf.hdr.version, SIFT_LOOKUP_ROUTE_VERSION_V2);
@@ -212,7 +209,8 @@ fn flat_and_sharded_mixed_leaf_coexistence_and_folding() {
 
     let mut folded_eng = RouteViewEngine::default();
     folded_eng.push_leaf(folded_leaf);
-    let (ex_f, bm_f) = folded_eng.affected_bitmap(b"mix", false, true, false, true, true, &[dirty_eid_small], &[]);
+    let (ex_f, bm_f) =
+        folded_eng.affected_bitmap(b"mix", false, true, false, true, true, &[dirty_eid_small], &[]).unwrap();
     assert!(ex_f);
     let bm_f = bm_f.expect("folded bm").to_vec();
     assert!(!folded_eng.payload_clean(&bm_f, 1005));
@@ -246,4 +244,41 @@ fn v2_rejects_invalid_shard_counts_and_truncated_directory() {
     let valid = encode_v2_leaf(id, &[10], &shard_bufs, false).expect("valid v2");
     assert!(RouteLeafData::from_section(&valid, &id).is_some());
     assert!(RouteLeafData::from_section(&valid[..valid.len() - 4], &id).is_none());
+}
+
+#[test]
+fn damaged_postings_stop_the_probe_and_the_fold() {
+    let id = test_id();
+    let blobs = build_synthetic_rdeps(8, id.spec64);
+    let pairs: Vec<(u64, u32)> = (0..8).map(|i| (u64::from(i) + 100, i)).collect();
+    let live = collect_unique_live_payloads(&pairs);
+    let plan = plan_route_finish(&live, &[], 8);
+    let fresh: Vec<(u32, Option<Option<&[u8]>>)> = (0..).zip(blobs.iter().map(|b| Some(Some(b.as_slice())))).collect();
+    for (version, nshards) in [(SIFT_LOOKUP_ROUTE_VERSION, 1), (SIFT_LOOKUP_ROUTE_VERSION_V2, 16)] {
+        let build = |fresh, prior: &[RouteLeafData], plan| {
+            build_route_leaf_section_with_version(id, plan, prior, fresh, 0, version, nshards)
+        };
+        let section = build(&fresh, &[], &plan).unwrap().unwrap();
+        let mut leaf = RouteLeafData::from_section(&section, &id).unwrap();
+        damage_encodings(&mut leaf.rdep_data);
+        assert!(leaf.mark_affected(&mut [0; 2], &[11], &[]).is_err());
+        let mut engine = RouteViewEngine::default();
+        engine.push_leaf(leaf.clone());
+        assert!(engine.affected_bitmap(b"k", false, true, false, true, true, &[11], &[]).is_err());
+        let prior = [leaf];
+        let fold =
+            plan_route_finish(&collect_unique_live_payloads(&[pairs.clone(), vec![(500, 8)]].concat()), &prior, 1);
+        assert!(build(&[(8, None)], &prior, &fold).is_err());
+        assert!(build(&[(0, Some(Some(&blobs[0][..8])))], &[], &plan).is_err());
+    }
+}
+
+/// Gives every entry of every directory in `bytes` an encoding that does not exist.
+fn damage_encodings(bytes: &mut [u8]) {
+    let starts: Vec<usize> = (0..bytes.len() - 32).step_by(8).filter(|&at| bytes[at..].starts_with(b"RDEP")).collect();
+    assert!(!starts.is_empty());
+    for at in starts {
+        let entries = u32::from_le_bytes(bytes[at + 8..at + 12].try_into().unwrap()) as usize;
+        (0..entries).for_each(|i| bytes[at + 32 + i * 32 + 23] = 9);
+    }
 }

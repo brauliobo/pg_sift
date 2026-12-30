@@ -118,31 +118,6 @@ pub unsafe fn sift_f2a_mpost_collect_source_parts(
         Ok(())
     }
 }
-sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_mpost_rdep_validate(raw: *const c_char, len: u64) -> bool => crate::host::sift_rdep_validate(raw.cast(), len).is_null();
-}
-#[inline]
-pub unsafe fn sift_f2a_mpost_rdep_lookup(
-    raw: *const c_char,
-    len: u64,
-    member: i64,
-    ctx: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    {
-        unsafe {
-            let _ = crate::host::sift_rdep_lookup_i64(
-                raw.cast(),
-                len,
-                sift_f2_part::SIFT_RDEP_DOMAIN_SCOPE_MEMBER,
-                0,
-                member,
-                Some(crate::f2::cube::mpost_read::lookup::sift_f2a_mpost_rdep_part_cb),
-                ctx,
-            );
-        }
-        Ok(())
-    }
-}
 #[inline]
 pub unsafe fn sift_f2a_mpost_stat_add(postings: u64, slices: u64) {
     {

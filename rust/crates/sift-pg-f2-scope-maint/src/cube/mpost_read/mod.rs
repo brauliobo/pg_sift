@@ -3,9 +3,9 @@ use crate::f2::cube::abi::{
     SIFT_MPOST_V2_MAGIC, SIFT_MPOST_V2_VER, SIFT_MPOST_VER, SiftMemberPostBlockC, SiftMemberPostHdrC,
     SiftMemberPostPartC, SiftMpostAccC, SiftMpostLayoutC, SiftMpostWriterC, SiftScopeMetaC, SiftScopePartMapEntryC,
     SiftScopePoolBudgetC, SiftScopeSectionC, sift_f2a_bytes_read, sift_f2a_merge_job_mpost_info,
-    sift_f2a_mpost_call_hit_cb, sift_f2a_mpost_map_gidx, sift_f2a_mpost_rdep_lookup, sift_f2a_mpost_rdep_validate,
-    sift_f2a_mpost_stat_add, sift_f2a_phase_visit_mpost_read, sift_f2a_refresh_job_mpost_info, sift_f2a_scpool_close,
-    sift_f2a_scpool_init, sift_f2a_scpool_meta, sift_f2a_v3_copy_parts,
+    sift_f2a_mpost_call_hit_cb, sift_f2a_mpost_map_gidx, sift_f2a_mpost_stat_add, sift_f2a_phase_visit_mpost_read,
+    sift_f2a_refresh_job_mpost_info, sift_f2a_scpool_close, sift_f2a_scpool_init, sift_f2a_scpool_meta,
+    sift_f2a_v3_copy_parts,
 };
 use crate::f2::cube::mpost::{
     mw_push_block_inner, sift_mpost_build_layout, sift_mpost_local_to_global, sift_mpost_note_coarse,
@@ -18,6 +18,8 @@ use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_f2_part::rdep::RdepDir;
+use sift_pg_base::guard::opt_slice;
 pub(crate) mod lookup;
 pub(crate) mod merge;
 use crate::f2::cube::common::SIFT_SCOPE_POOL_INLINE;
@@ -322,7 +324,7 @@ pub unsafe fn sift_rs_f2a_mpost_check(
         };
         if (h.flags & SIFT_MPOST_HDR_RDEP) != 0 {
             let (owned, raw) = crate::f2::cube::bytes_view(s, sr.len - u64::from(h.reserved), u64::from(h.reserved))?;
-            let valid = sift_f2a_mpost_rdep_validate(raw, u64::from(h.reserved));
+            let valid = RdepDir::open_checked(opt_slice(raw.cast(), h.reserved as usize)).is_ok();
             pfree(owned);
             if !valid {
                 return Ok(());

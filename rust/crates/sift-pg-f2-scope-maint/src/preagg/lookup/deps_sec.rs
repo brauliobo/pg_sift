@@ -1,6 +1,4 @@
-use crate::host::{
-    sift_deps_pool_parse, sift_deps_pooled_refs_validate, sift_rdep_validate, sift_rdep_validate_header,
-};
+use crate::host::{sift_deps_pool_parse, sift_deps_pooled_refs_validate};
 use crate::preagg::lookup::deps::{
     SiftDerivedListPart, SiftLookupDepsHdr, SiftLookupDepsSlot, align8, deps_slot_validate, deps_spec_valid,
 };
@@ -14,6 +12,7 @@ use sift_f2_derived::lookup::{
     SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LDEP_HDR_HAS_RDEP, SIFT_LDEP_HDR_HAS_REFS, SIFT_LDEP_HDR_REFS_POOLED,
     SIFT_LOOKUP_DEPS_MAGIC, SIFT_LOOKUP_DEPS_VERSION, SIFT_LOOKUP_DEPS_VERSION_V2,
 };
+use sift_f2_part::rdep::RdepDir;
 pub(crate) unsafe fn validate_hdr_impl(
     sec: *const c_void,
     len: u64,
@@ -89,6 +88,12 @@ pub(crate) unsafe fn validate_hdr_impl(
         Ok((h, dir_end, payload_end, pool_nstrings, false))
     }
 }
+/// Null when the reverse dependency directory is sound.
+pub(super) unsafe fn rdep_damage(data: *const u8, len: u64, header_only: bool) -> *const c_char {
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(data, len as usize) };
+    let dir = if header_only { RdepDir::open(bytes) } else { RdepDir::open_checked(bytes) };
+    dir.err().map_or(ptr::null(), |damage| damage.0.as_ptr())
+}
 unsafe fn validate_rdep_tail(
     sec: *const c_void,
     len: u64,
@@ -104,12 +109,7 @@ unsafe fn validate_rdep_tail(
         if rdep_off > len {
             return c"the reverse dependency directory lies outside the section".as_ptr();
         }
-        let rdep_ptr = sec.byte_add(rdep_off as usize);
-        if header_only {
-            sift_rdep_validate_header(rdep_ptr.cast(), len - rdep_off)
-        } else {
-            sift_rdep_validate(rdep_ptr.cast(), len - rdep_off)
-        }
+        rdep_damage(sec.byte_add(rdep_off as usize).cast(), len - rdep_off, header_only)
     }
 }
 pub unsafe fn sift_deps_sec_validate_header(

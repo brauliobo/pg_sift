@@ -97,7 +97,7 @@ pub fn sift_blocked_sec_stats_reset() {
     STAT_BYTES_DECODED.store(0, Ordering::Relaxed);
     STAT_COMP_BYTES_READ.store(0, Ordering::Relaxed);
 }
-use crate::f2::storage::l0::rdep_read::range_within;
+use sift_abi::bytes::range_within;
 #[inline]
 const fn alloc_size_valid(sz: u64) -> bool {
     sz <= PG_MAX_ALLOC_SIZE as u64
