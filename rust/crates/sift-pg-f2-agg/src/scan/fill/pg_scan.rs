@@ -55,9 +55,10 @@ pub(crate) struct CF2ZoneClauseInfo {
     pub v_ty: [u32; 2],
 }
 pub(crate) use crate::leaf::scan_api::sift_f2e_pg_part_read_sec;
-pub(crate) use crate::proj::ctx_key::{sift_f2e_pg_collate_is_c, sift_f2e_pg_collation_deterministic};
+pub(crate) use crate::proj::ctx_key::sift_f2e_pg_collate_is_c;
 pub(crate) use sift_pg_base::pg::externs::{
-    sift_f2e_pg_collation_ascii_lower, sift_f2e_pg_varlena_bytes, sift_r3_host_check_interrupts,
+    sift_f2e_pg_collation_ascii_lower, sift_f2e_pg_collation_deterministic, sift_f2e_pg_varlena_bytes,
+    sift_r3_host_check_interrupts,
 };
 pub(crate) use sift_pg_col::am::host_b::sift_r3_pred_key_value_try;
 #[inline]

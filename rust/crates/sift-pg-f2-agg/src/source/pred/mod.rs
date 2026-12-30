@@ -1,6 +1,6 @@
 pub mod eval;
 pub mod set;
-use crate::common::{fmix64, fnv1a_64};
+use crate::common::{call_eb, fmix64, fnv1a_64};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 pub use eval::*;
@@ -49,10 +49,22 @@ sift_pg_base::pg_extern! {
     fn sift_f2e_pg_icontains_utf8(collid: u32, needle: *const u8, nlen: u32, s: *const c_char, len: u32, err: *mut SiftErrBuf) -> bool;
     fn sift_f2e_pg_ctype_is_c(collid: u32, err: *mut SiftErrBuf) -> bool;
 }
-use crate::proj::ctx_key::sift_f2e_pg_collation_deterministic;
+use crate::preagg::core::host::run_pg_res;
 use crate::scan::fill::pg_scan::sift_f2e_pg_collate_is_c;
-use sift_pg_base::pg::externs::{sift_f2e_pg_collation_ascii_lower, sift_f2e_pg_varlena_bytes};
+use sift_pg_base::pg::externs::sift_f2e_pg_varlena_bytes;
 pub use sift_pg_f2_storage::storage::common::sift_f2_str_cmp;
+fn ask_collation(ask: impl FnOnce(*mut SiftErrBuf) -> bool) -> bool {
+    unsafe { run_pg_res(false, || call_eb(ask)) }
+}
+pub(crate) fn collation_deterministic(collid: u32) -> bool {
+    ask_collation(|eb| unsafe { sift_pg_base::pg::externs::sift_f2e_pg_collation_deterministic(collid, eb) })
+}
+fn collation_ascii_lower(collid: u32) -> bool {
+    ask_collation(|eb| unsafe { sift_pg_base::pg::externs::sift_f2e_pg_collation_ascii_lower(collid, eb) })
+}
+fn ctype_is_c(collid: u32) -> bool {
+    ask_collation(|eb| unsafe { sift_f2e_pg_ctype_is_c(collid, eb) })
+}
 #[inline]
 const fn cmp_op(op: u32, c: i32) -> bool {
     match op {

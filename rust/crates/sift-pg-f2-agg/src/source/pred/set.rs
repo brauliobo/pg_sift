@@ -6,7 +6,7 @@ use crate::source::predicate_sets::{SIFT_LIKE_MAYBE, SIFT_LIKE_YES};
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::HostMemCtx;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
 #[cfg(not(feature = "testing"))]
 #[inline]
@@ -320,7 +320,7 @@ pub unsafe fn sift_f2_icontains_utf8(collid: u32, nd: *const CSiftLikeNeedle, s:
         if ndr.len == 0 {
             return true;
         }
-        sift_f2e_pg_icontains_utf8(collid, ndr.bytes, ndr.len, s, len, SiftErrBuf::uninit_header().as_mut_ptr())
+        ask_collation(|eb| sift_f2e_pg_icontains_utf8(collid, ndr.bytes, ndr.len, s, len, eb))
     }
 }
 unsafe fn str_contains(ps: *mut CSiftPredSet, p: &SiftColPred, s: *const c_char, len: u32) -> bool {
@@ -334,7 +334,7 @@ unsafe fn str_icontains(ps: *mut CSiftPredSet, p: &SiftColPred, s: *const c_char
     unsafe {
         let mut tmp = CSiftLikeNeedle::zero();
         let nd = pred_needle(ps, p, true, &mut tmp);
-        if p.collid == 0 || sift_f2e_pg_ctype_is_c(p.collid, SiftErrBuf::uninit_header().as_mut_ptr()) {
+        if p.collid == 0 || ctype_is_c(p.collid) {
             return sift_like_find(nd.cast(), s.cast::<u8>(), len as usize) >= 0;
         }
         let lv = sift_like_test(nd.cast(), s.cast::<u8>(), len) as u32;

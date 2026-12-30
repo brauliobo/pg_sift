@@ -97,7 +97,7 @@ use crate::proj::host::{
     sift_r3_pg_proj_key_meta, sift_r3_pg_proj_part_missing_err, sift_r3_pg_proj_plan_rest_rows,
     sift_r3_pg_proj_rest_stage_and_slabs,
 };
-pub(crate) use sift_pg_base::pg::externs::sift_f2e_pg_collation_deterministic;
+use crate::source::pred::collation_deterministic;
 fn serve_source(c: &CSiftAggProjCtx, s: &mut CSiftAggProjSource) {
     unsafe {
         let b = &c.base;
@@ -277,11 +277,7 @@ pub extern "C" fn sift_proj_type_supported(typid: u32, collid: u32, ordered: boo
                 if collid == 0 {
                     return false;
                 }
-                if ordered {
-                    sift_f2e_pg_collate_is_c(collid)
-                } else {
-                    sift_f2e_pg_collation_deterministic(collid, SiftErrBuf::uninit_header().as_mut_ptr())
-                }
+                if ordered { sift_f2e_pg_collate_is_c(collid) } else { collation_deterministic(collid) }
             }
             BPCHAROID => false,
             _ => true,
@@ -323,9 +319,7 @@ pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
             return Ok(false);
         }
         if kc == ProjKeyClass::Text {
-            if meta.collation == 0
-                || !sift_f2e_pg_collation_deterministic(meta.collation, SiftErrBuf::uninit_header().as_mut_ptr())
-            {
+            if meta.collation == 0 || !collation_deterministic(meta.collation) {
                 return Ok(false);
             }
             if st != BTEQUAL_STRAT && st != COL_STRAT_NE as u16 && !sift_f2e_pg_collate_is_c(meta.collation) {
