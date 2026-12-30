@@ -50,7 +50,7 @@ pub struct CSiftLive2BoundsHdr {
     pub checksum: u32,
     pub pad: u32,
 }
-#[cfg(not(feature = "host-embed"))]
+#[cfg(feature = "host-pg")]
 pub(super) use crate::dispatch::io::pg_seg_index_nfields_pg;
 pub(super) use crate::dispatch::io::{pg_budget_check_label, pg_live2_dead_fields};
 use crate::dispatch::io::{pg_live2_bounds_header, pg_live2_bounds_read};

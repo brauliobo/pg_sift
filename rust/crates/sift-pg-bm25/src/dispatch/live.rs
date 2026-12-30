@@ -326,7 +326,7 @@ pub(crate) unsafe fn pg_dir_version(dir: *const c_void) -> u32 {
         unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }.u0 as u32
     }
 }
-#[cfg(all(feature = "host-pg", not(feature = "host-embed")))]
+#[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn pg_seg_index_nfields_pg(index: *mut HostRel) -> Result<c_int, SiftError> {
     unsafe {

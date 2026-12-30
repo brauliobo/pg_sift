@@ -8,7 +8,7 @@ use crate::host::{
     host_alloc_arr_checked, host_mcxt_create_checked, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, pg_pfree,
     raise_sift_err, unwrap_or_raise,
 };
-#[cfg(not(feature = "host-embed"))]
+#[cfg(feature = "host-pg")]
 use crate::livebounds_api::pg_seg_index_nfields_pg;
 use crate::livebounds_api::{
     pg_budget_check_label, pg_live2_dead_fields, seg_corrupt_msg, seg_live_of, seg_maint_budget, seg_post_open_local,
@@ -18,7 +18,7 @@ use crate::livebounds_walk::sift_rs_doc_rank;
 use crate::liveness::{live2_rs, seg_live_totals_rs, seg_page_live_rs};
 use crate::posting_api::sift_post_cursor;
 use crate::posting_tf_api::sift_post_group_tf;
-#[cfg(not(feature = "host-embed"))]
+#[cfg(feature = "host-pg")]
 use crate::seg_abi::SIFT_SEGFMT_FIELDDL;
 use crate::seg_abi::{
     CDocMap, CSiftDocChunk, CSiftSegment, SIFT_BLK_PAGES, SIFT_MAX_FIELDS, SIFT_SB_PAGES, SIFT_SEG_DIRTY,
@@ -38,12 +38,12 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 const SIFT_SEGCACHE_FIELDDEAD: c_int = 4;
 pub unsafe fn sift_seg_index_nfields(seg: *mut CSiftSegment) -> c_int {
-    #[cfg(feature = "host-embed")]
+    #[cfg(not(feature = "host-pg"))]
     {
         let _ = seg;
         0
     }
-    #[cfg(not(feature = "host-embed"))]
+    #[cfg(feature = "host-pg")]
     {
         unsafe {
             let seg_ref = &*seg;
