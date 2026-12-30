@@ -9,6 +9,7 @@ from rust_ffi_safety_ub import (
     UNSAFE_BASELINE_REL,
     check_unsafe_baseline,
     count_unsafe_in_prod,
+    scan_dropped_pg_errors,
     scan_c_memory_safety,
     scan_c_stats_hook_uninit,
     scan_rs_extra_ub,
@@ -71,6 +72,7 @@ RATCHET_CEILINGS = {
     "option_raw_ptr_some_null": 0,
     "host_out_ptr_autoderef_cast": 0,
     "cstring_as_ptr_dangling": 0,
+    "dropped_pg_error": 275,
 }
 
 GET_UNCHECKED_RE = re.compile(r"\bget_unchecked(?:_mut)?\s*\(")
@@ -536,6 +538,7 @@ def scan_rust_safety(root):
         "option_raw_ptr_some_null": [],
         "host_out_ptr_autoderef_cast": [],
         "cstring_as_ptr_dangling": [],
+        "dropped_pg_error": [],
     }
     imported_c_syms = defaultdict(set)
 
@@ -716,6 +719,7 @@ def scan_rust_safety(root):
 
         # (aa)-(af) additional avoidable-unsafe & UB gates + per-crate unsafe counts
         scan_rs_extra_ub(prod, rel, crate, line_of, audit)
+        scan_dropped_pg_errors(prod, rel, crate, line_of, audit)
         nb, nf = count_unsafe_in_prod(prod)
         if nb:
             unsafe_blocks[crate] += nb

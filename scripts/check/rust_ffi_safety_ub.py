@@ -1,4 +1,4 @@
-"""Additional avoidable-unsafe & memory-safety UB gates (aa)-(as) for rust-ffi-safety.py."""
+"""Additional avoidable-unsafe & memory-safety UB gates (aa)-(at) for rust-ffi-safety.py."""
 
 import re
 
@@ -27,6 +27,13 @@ FORBID_UNSAFE_RE = re.compile(r"#!\s*\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
 TRY_STATUS_RE = re.compile(r"\btry_status!\s*\(")
 PG_OP_DISPATCH_RE = re.compile(r"\b(?:pg_op|plan_op|cd_op|lock_op)\s*\(\s*\d+")
 STATUS_OF_CALL_RE = re.compile(r"\bstatus_of\s*\(")
+CAUGHT_CALL_RE = re.compile(
+    r"(let\s+_\s*=\s*(?:unsafe\s*\{\s*)?)?(?:\w+::)*"
+    r"\b(?:pg_try|pg_try_call|try_pg|c_try|host_try|host_out|call_eb|call_host|call_host_ptr|call_host_init|host_result!)\s*\("
+)
+DROPPED_RESULT_RE = re.compile(
+    r"\s*(?:\}\s*)?\.\s*(?:is_ok|is_err|is_ok_and|ok|unwrap_or|unwrap_or_else|unwrap_or_default)\s*\("
+)
 WHILE_IDX_LOOP_RE = re.compile(r"\bwhile\s+[a-z_]\w*\s*<\s*[a-z_0-9]")
 REQ_MACRO_RE = re.compile(r"\breq!\s*\(")
 RES_SIFT_STATUS_RE = re.compile(r"\bResult\s*<[^>\n]+,\s*(?:[a-zA-Z0-9_]+::)*SiftStatus\s*>")
@@ -90,6 +97,23 @@ def _find_balanced(text, open_idx, op="{", cl="}"):
                 return i
         i += 1
     return -1
+
+
+def scan_dropped_pg_errors(prod, rel, crate, line_of, audit):
+    """(at) Record caught PostgreSQL errors that never reach the caller."""
+    for m in CAUGHT_CALL_RE.finditer(prod):
+        if prod[max(0, m.start() - 8):m.start()].rstrip().endswith("fn"):
+            continue
+        end = _find_balanced(prod, m.end() - 1, "(", ")")
+        if end < 0:
+            continue
+        tail = prod[end + 1:end + 80]
+        discarded = m.group(1) and not re.match(r"\s*(?:\}\s*)?\?", tail)
+        if discarded or DROPPED_RESULT_RE.match(tail):
+            audit["dropped_pg_error"].append({
+                "file": rel, "crate": crate, "line": line_of(m.start()),
+                "detail": "caught PostgreSQL error is dropped: return Result and use `?` up to the boundary that reports it",
+            })
 
 
 def scan_rs_extra_ub(prod, rel, crate, line_of, audit):

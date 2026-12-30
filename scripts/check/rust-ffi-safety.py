@@ -23,6 +23,7 @@ Hard ratchet gates (default mode exits 1 on any violation):
   (aq)-(as) Zero Option<*ptr> .then_some(...) without is_null() guard, zero host_out/result_out
             closure auto-deref `<out>.cast()` on `&mut *mut T` initialized to NULL, and zero
             temporary CString::new/cstring_lossy/from_vec_unchecked(...).as_ptr() dangling pointers.
+  (at) Ratcheted caught PostgreSQL errors dropped with `let _ =`, .is_ok()/.is_err(), .ok(), or .unwrap_or*().
 
 Usage: python3 -I scripts/check/rust-ffi-safety.py [--audit|--json|--selftest|--update-cvoid-baseline|--update-unsafe-baseline]
 """
@@ -136,6 +137,7 @@ def print_audit(gates, audit, elapsed):
         ("option_raw_ptr_some_null", "(aq) Option<*ptr> .then_some(...) without is_null() guard"),
         ("host_out_ptr_autoderef_cast", "(ar) host_out/result_out(null, |out| out.cast()) auto-deref"),
         ("cstring_as_ptr_dangling", "(as) temporary CString::new/cstring_lossy/from_vec_unchecked(...).as_ptr()"),
+        ("dropped_pg_error", "(at) caught PostgreSQL error that never reaches the caller"),
     ]
     for key, label in ms_labels:
         items = audit[key]
@@ -573,8 +575,32 @@ def run_selftest():
         )
         _, audit = scan_rust_safety(root)
         assert len(audit["cstring_as_ptr_dangling"]) == 4, f"expected 4 cstring_as_ptr_dangling, got {audit['cstring_as_ptr_dangling']}"
+        (root / "rust/crates/sift-core/src/lib.rs").write_text(
+            "fn pg_try(f: impl FnOnce()) -> Result<(), ()> { f(); Ok(()) }\n"
+            "fn good(r: &mut Req) -> Result<bool, ()> {\n"
+            "    pg_try(|eb| r.call(eb))?;\n"
+            "    let _ = host_out(0, |o, eb| r.read(o, eb))?;\n"
+            "    let closed = pg_try(|eb| r.close(eb));\n"
+            "    closed.and(Ok(r.flag))\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        _, audit = scan_rust_safety(root)
+        assert not audit["dropped_pg_error"], f"false positive in dropped_pg_error: {audit['dropped_pg_error']}"
+        (root / "rust/crates/sift-core/src/lib.rs").write_text(
+            "fn bad(r: &mut Req) -> bool {\n"
+            "    let _ = pg_try(|eb| r.call(eb));\n"
+            "    let _ = crate::guard::call_host(|eb| {\n        r.close(eb)\n    });\n"
+            "    if pg_try(|eb| r.open(eb)).is_err() { return false; }\n"
+            "    let n = host_out(0, |o, eb| r.read(o, eb))\n        .unwrap_or(0);\n"
+            "    call_eb(|eb| r.test(eb)).is_ok() && n > 0\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        _, audit = scan_rust_safety(root)
+        assert len(audit["dropped_pg_error"]) == 5, f"expected 5 dropped_pg_error, got {audit['dropped_pg_error']}"
 
-    print("rust-ffi-safety: selftest passed (gates a-as)")
+    print("rust-ffi-safety: selftest passed (gates a-at)")
     return 0
 
 
@@ -644,7 +670,7 @@ def main():
             ("while_idx_loop", "al_while_idx"), ("req_macro", "am_req"), ("res_sift_status", "an_res_st"),
             ("c_raw_mul_alloc", "ao_c_mul"), ("c_banned_unsafe_api", "ap_c_api"),
             ("option_raw_ptr_some_null", "aq_opt_null"), ("host_out_ptr_autoderef_cast", "ar_host_out"),
-            ("cstring_as_ptr_dangling", "as_cstr_ptr"),
+            ("cstring_as_ptr_dangling", "as_cstr_ptr"), ("dropped_pg_error", "at_dropped"),
         )]
     )
     print(f"rust-ffi-safety: {total + len(ratchet_errs)} violation(s) ({summary}, {elapsed:.2f}s)")
