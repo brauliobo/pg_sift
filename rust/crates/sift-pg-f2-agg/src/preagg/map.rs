@@ -12,6 +12,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PCUBE_LIST;
+use sift_host::SiftError;
 fn map_key_matches(o: &CSiftF2GranOffer, leaf: c_int, parent: c_int) -> bool {
     unsafe {
         if o.schema.is_null() {
@@ -68,10 +69,10 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
     pb: *const sift_abi::HostPreaggBlock,
     o: *const CSiftF2GranOffer,
     gran: *const CSiftPreaggGranPrefix,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         if pa.is_null() || spec.is_null() || pb.is_null() || o.is_null() || gran.is_null() {
-            return false;
+            return Ok(false);
         }
         let mut cd = ptr::null();
         let mut dict_ptr = ptr::null();
@@ -79,7 +80,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
         let mut naggs = 0i32;
         sift_f2e_pg_pb_map_fold_view(pb, spec.cast(), &mut cd, &mut dict_ptr, &mut dim, &mut naggs);
         if cd.is_null() || dict_ptr.is_null() || dim < 0 || naggs <= 0 {
-            return false;
+            return Ok(false);
         }
         let cdr = &*cd;
         let dict = &(*dict_ptr).d;
@@ -89,7 +90,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
         let cells = host_alloc_in(ptr::null_mut(), cap * size_of::<c_int>(), 4, false).cast::<c_int>();
         let acc = host_alloc_in(ptr::null_mut(), cap * na * size_of::<CAggAcc>(), 8, true).cast::<CAggAcc>();
         if cells.is_null() || acc.is_null() {
-            return false;
+            return Ok(false);
         }
         let csize = cdr.cell_size();
         let base = gr.cells.cast::<u8>();
@@ -104,14 +105,14 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
             let out = acc.add(ncells * na);
             if is_rows {
                 if dim == 0 {
-                    return false;
+                    return Ok(false);
                 }
                 crate::abi_readers::map_counts(spec.cast(), grph.row_count, out);
             } else {
                 let Some((sptr, slen)) = crate::common::dict_lookup_str(dict, grph.keys[dim as usize]) else {
-                    return false;
+                    return Ok(false);
                 };
-                let matched = sift_f2e_pg_map_match_cell(spec.cast(), pb, cd, grp, sptr, slen, out);
+                let matched = sift_f2e_pg_map_match_cell(spec.cast(), pb, cd, grp, sptr, slen, out)?;
                 if !matched {
                     continue;
                 }
@@ -125,7 +126,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
             *cells.add(ncells) = -1;
             ncells += 1;
         }
-        sift_f2e_pg_preagg_merge_cells(pa, pb, gran, cells, ncells as i32, acc);
-        true
+        sift_f2e_pg_preagg_merge_cells(pa, pb, gran, cells, ncells as i32, acc)?;
+        Ok(true)
     }
 }

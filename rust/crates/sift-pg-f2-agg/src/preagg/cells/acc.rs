@@ -2,7 +2,7 @@ use super::*;
 use crate::preagg::core::host::run_pg_res;
 use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PDIM_MONTH, pag_month_first_day};
 use crate::preagg::filter::{
-    sift_agg_preagg_cells_to, sift_agg_preagg_dist_to, sift_agg_preagg_fcols_put, sift_agg_preagg_fcols_reset,
+    cells_to, sift_agg_preagg_dist_to, sift_agg_preagg_fcols_put, sift_agg_preagg_fcols_reset,
 };
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::source::totals::CAggAcc;
@@ -108,7 +108,7 @@ pub(super) unsafe fn cell_acc(
     grp: *const CSiftPreaggGroupHdr,
     naggs: c_int,
     out: *mut CAggAcc,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let gr = &*grp;
         let out_mu: *mut MaybeUninit<CAggAcc> = out.cast();
@@ -130,7 +130,7 @@ pub(super) unsafe fn cell_acc(
                     };
                     let res = dim_key_meas_acc(ai.agg_kind, gr.keys[d], gr.row_count, nonnull);
                     if !write_meas_result(res, dst) {
-                        return false;
+                        return Ok(false);
                     }
                 }
                 ASRC_MEAS => {
@@ -141,14 +141,14 @@ pub(super) unsafe fn cell_acc(
                         !float_sum_lost(ai.agg_kind, is_float, pm) && try_meas_acc_inner(ai.agg_kind, is_float, pm, dst)
                     };
                     if !ok {
-                        return false;
+                        return Ok(false);
                     }
                 }
                 ASRC_HLL => {
                     let sk_ref = &*pag_sketch(cd, grp, ai.idx);
                     if sk_ref.len != 0 {
-                        if !sift_f2e_pg_cells_hll_acc(pb, gran.cast(), ai.idx, sk_ref, dst) {
-                            return false;
+                        if !sift_f2e_pg_cells_hll_acc(pb, gran.cast(), ai.idx, sk_ref, dst)? {
+                            return Ok(false);
                         }
                         dst.n = AGGGEN_INIT;
                     }
@@ -167,14 +167,14 @@ pub(super) unsafe fn cell_acc(
                         } else if float_sum_lost(ai.agg_kind, is_float, &meas)
                             || !try_meas_acc_inner(ai.agg_kind, is_float, &meas, dst)
                         {
-                            return false;
+                            return Ok(false);
                         }
                     }
                 }
                 _ => {}
             }
         }
-        true
+        Ok(true)
     }
 }
 #[inline]
@@ -297,7 +297,11 @@ pub(super) unsafe fn kb_put(
         Ok(())
     }
 }
-unsafe fn kb_finish(pa: *mut SiftAggPreagg, pb: *const HostPreaggBlock, v: &CPreaggCellsView) -> *const *mut CSiftVec {
+unsafe fn kb_finish(
+    pa: *mut SiftAggPreagg,
+    pb: *const HostPreaggBlock,
+    v: &CPreaggCellsView,
+) -> Result<*const *mut CSiftVec, SiftError> {
     unsafe {
         let n = *v.kb_n as u16;
         let nkeys = v.nkeys.max(0) as usize;
@@ -310,24 +314,25 @@ unsafe fn kb_finish(pa: *mut SiftAggPreagg, pb: *const HostPreaggBlock, v: &CPre
             vp.all_valid = !any_null;
             vp.valid = if any_null { kb_valids[i].as_mut_ptr() } else { ptr::null_mut() };
             if sift_f2e_pg_cells_has_bin_out(pa.cast(), i as i32) {
-                sift_f2e_pg_cells_kb_bin_key(pa.cast(), pb, i as i32, vp);
+                sift_f2e_pg_cells_kb_bin_key(pa.cast(), pb, i as i32, vp)?;
             }
         }
     }
-    v.kb_vp as *const *mut CSiftVec
+    Ok(v.kb_vp as *const *mut CSiftVec)
 }
 pub(super) unsafe fn cells_flush(
     pa: *mut SiftAggPreagg,
     pb: *const HostPreaggBlock,
     v: &CPreaggCellsView,
     acc: *const CAggAcc,
-) {
+) -> Result<(), SiftError> {
     unsafe {
-        let keys = kb_finish(pa, pb, v);
+        let keys = kb_finish(pa, pb, v)?;
         let n = *v.kb_n as u16;
         let fc = if v.eval_fclause_mask != 0 { v.fc } else { ptr::null_mut() };
-        sift_agg_preagg_cells_to(v.group.cast(), fc, pb, keys, acc, n);
+        cells_to(v.group.cast(), fc, pb, keys, acc, n)?;
         kb_reset(v, pb);
+        Ok(())
     }
 }
 pub unsafe extern "C" fn sift_agg_preagg_merge_cells(
@@ -364,7 +369,7 @@ pub(super) unsafe fn merge_cells(
             let kbn = *v.kb_n;
             if kbn == (VEC_LEN as i32) || i == ncells - 1 {
                 let start = ((i + 1 - kbn) as usize) * (v.naggs as usize);
-                cells_flush(pa, pb, &v, acc.add(start));
+                cells_flush(pa, pb, &v, acc.add(start))?;
             }
         }
         Ok(())
@@ -382,7 +387,7 @@ pub(super) unsafe fn read_dist(
     cells: *const c_int,
     ncells: c_int,
     j: c_int,
-) -> Option<DistSetVec> {
+) -> Result<Option<DistSetVec>, SiftError> {
     unsafe {
         let mut ai = CCellsAggInfo::default();
         sift_f2e_pg_cells_agg_info(pa.cast(), pb, j, &mut ai);
@@ -399,7 +404,7 @@ pub(super) unsafe fn read_dist(
                     vals.push(vec![gr.keys[d]]);
                 }
             }
-            return Some(DistSetVec { vals });
+            return Ok(Some(DistSetVec { vals }));
         }
         let by_dict = preagg_dict_dim(ai.dist_kind);
         let mut refs: Vec<*const CSiftPreaggDistRef> = Vec::with_capacity(nc.max(1));
@@ -412,33 +417,39 @@ pub(super) unsafe fn read_dist(
             if mode == SIFT_PDIST_OVERFLOW
                 || (mode != SIFT_PDIST_EMPTY && sift_f2_preagg::merge_exec::is_int_dist_mode(mode) == by_dict)
             {
-                return None;
+                return Ok(None);
             }
             refs.push(r);
         }
-        if nc > 0 && !sift_f2e_pg_cells_dist_batch_read(gran.cast(), refs.as_ptr(), ncells, payloads.as_mut_ptr()) {
-            return None;
+        if nc > 0 {
+            sift_f2e_pg_cells_dist_batch_read(gran.cast(), refs.as_ptr(), ncells, payloads.as_mut_ptr())?;
         }
         for i in 0..nc {
             let n = sift_preagg_dist_values(refs[i].cast(), payloads[i], v.scratch, SIFT_PAG_DIST_BM_BITS as u32);
             if n > SIFT_PAG_DIST_BM_BITS as u32 {
-                return None;
+                return Ok(None);
             }
             vals.push(if n > 0 { opt_slice(v.scratch, n as usize).to_vec() } else { Vec::new() });
         }
-        Some(DistSetVec { vals })
+        Ok(Some(DistSetVec { vals }))
     }
 }
 #[inline]
-pub(super) unsafe fn dist_flush(pa: *mut SiftAggPreagg, pb: *const HostPreaggBlock, v: &CPreaggCellsView, j: c_int) {
+pub(super) unsafe fn dist_flush(
+    pa: *mut SiftAggPreagg,
+    pb: *const HostPreaggBlock,
+    v: &CPreaggCellsView,
+    j: c_int,
+) -> Result<(), SiftError> {
     unsafe {
-        let keys = kb_finish(pa, pb, v);
+        let keys = kb_finish(pa, pb, v)?;
         let n = *v.kb_n as u16;
         let dv = &mut *v.dvec;
         (dv.len, dv.all_valid, dv.valid, dv.dense) = (n, true, ptr::null_mut(), true);
         let fc = if v.eval_fclause_mask != 0 { v.fc } else { ptr::null_mut() };
-        sift_agg_preagg_dist_to(v.group, fc, pb, j, keys, v.dvec, n);
+        sift_agg_preagg_dist_to(v.group, fc, pb, j, keys, v.dvec, n)?;
         kb_reset(v, pb);
+        Ok(())
     }
 }
 #[inline]
@@ -492,12 +503,12 @@ pub(super) unsafe fn merge_dist(
             for &val in &sets.vals[i] {
                 dist_put_val(pa.cast_const(), pb, v, cd, kd, ai.dist_kind, val, grp)?;
                 if *v.kb_n == (VEC_LEN as i32) {
-                    dist_flush(pa, pb, v, j);
+                    dist_flush(pa, pb, v, j)?;
                 }
             }
         }
         if *v.kb_n > 0 {
-            dist_flush(pa, pb, v, j);
+            dist_flush(pa, pb, v, j)?;
         }
         Ok(())
     }

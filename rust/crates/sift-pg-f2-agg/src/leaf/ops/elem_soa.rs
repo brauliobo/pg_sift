@@ -90,18 +90,16 @@ pub(crate) unsafe fn sift_f2e_pg_elem_eval_one(
     eev: *mut sift_abi::handles::SiftAggElemEval,
     ev1: *const CSiftVec,
     keep: *mut u64,
-) {
+) -> Result<(), SiftError> {
     let ev1_m = ev1.cast_mut();
     let mut a = leaf::preaggregate::AggElemEval::new(1, eev.cast(), ev1_m.cast(), keep.cast());
-    if pg_try(|eb| unsafe { a.call(eb) }).is_err() {
-        unsafe { *keep = 0 };
-    }
+    pg_try(|eb| unsafe { a.call(eb) })
 }
-pub(crate) unsafe fn sift_f2e_pg_group_merge_count(group: *mut c_void, count: u32) {
+pub(crate) unsafe fn sift_f2e_pg_group_merge_count(group: *mut c_void, count: u32) -> Result<(), SiftError> {
     let mut acc: CAggAcc = CAggAcc::default();
     acc.n = i64::from(count);
     let mut a = leaf::preaggregate::AggGroupMergeCells::new(group.cast(), (&raw mut acc).cast());
-    let _ = pg_try(|eb| unsafe { a.call(eb) });
+    pg_try(|eb| unsafe { a.call(eb) })
 }
 pub(crate) unsafe fn sift_f2e_pg_decode_keyp(v: *const c_void, col: c_int, n: c_int) -> *const bool {
     let mut a = leaf::preaggregate::F2DecodeKeyp::new(col, n, v.cast_mut());
@@ -409,23 +407,21 @@ pub(crate) unsafe fn sift_f2e_pg_soa_fold_prepare(
     pa: *mut c_void,
     pb: *const sift_abi::HostPreaggBlock,
     out: &mut CSoaFoldView,
-) -> bool {
+) -> Result<(), SiftError> {
     let pb_m = pb.cast_mut();
     let mut a0 = leaf::preaggregate::Spec::new(pa, pb_m.cast());
-    let _ = pg_try(|eb| unsafe { a0.call(eb) });
+    pg_try(|eb| unsafe { a0.call(eb) })?;
     let naggs = a0.index0;
     let nkeys = a0.index1;
     let mut cells_p = ptr::null_mut();
     let mut acc_p = ptr::null_mut();
-    if !unsafe {
-        super::cells_map::sift_f2e_pg_cells_ensure_fold_bufs(pa, SIFT_VEC_LEN as u32, naggs, &mut cells_p, &mut acc_p)
-    } {
-        return false;
+    unsafe {
+        super::cells_map::sift_f2e_pg_cells_ensure_fold_bufs(pa, SIFT_VEC_LEN as u32, naggs, &mut cells_p, &mut acc_p)?;
     }
     let mut a1 = leaf::preaggregate::KeyDim::new(1, ptr::null_mut(), pb_m.cast());
-    let _ = pg_try(|eb| unsafe { a1.call(eb) });
+    pg_try(|eb| unsafe { a1.call(eb) })?;
     let mut a2 = leaf::preaggregate::Vec::new(pa);
-    let _ = pg_try(|eb| unsafe { a2.call(eb) });
+    pg_try(|eb| unsafe { a2.call(eb) })?;
     let bin_out: *const *mut i64 = a2.arg8.cast();
     let nk = (nkeys.max(0) as usize).min(SIFT_AGG_MAX_KEYS);
     for (i, &bp) in unsafe { opt_slice(bin_out, nk) }.iter().enumerate() {
@@ -451,7 +447,7 @@ pub(crate) unsafe fn sift_f2e_pg_soa_fold_prepare(
         kb_any_null: a2.arg5.cast(),
         has_bin_out: SOA_HAS_BIN.as_ptr().cast::<bool>(),
     };
-    true
+    Ok(())
 }
 pub(crate) unsafe fn sift_f2e_pg_soa_finish_batch(
     pa: *mut c_void,
@@ -460,14 +456,14 @@ pub(crate) unsafe fn sift_f2e_pg_soa_finish_batch(
     acc: *const CAggAcc,
     nout: u16,
     used_dict32: bool,
-) {
+) -> Result<(), SiftError> {
     let pb_m = pb.cast_mut();
     let mut a0 = leaf::preaggregate::Spec::new(pa, pb_m.cast());
-    let _ = pg_try(|eb| unsafe { a0.call(eb) });
+    pg_try(|eb| unsafe { a0.call(eb) })?;
     let mut a1 = leaf::preaggregate::KeyDim::new(1, ptr::null_mut(), pb_m.cast());
-    let _ = pg_try(|eb| unsafe { a1.call(eb) });
+    pg_try(|eb| unsafe { a1.call(eb) })?;
     let mut a2 = leaf::preaggregate::Vec::new(pa);
-    let _ = pg_try(|eb| unsafe { a2.call(eb) });
+    pg_try(|eb| unsafe { a2.call(eb) })?;
     let nk = a0.index1.max(0) as usize;
     let key_dim_p: *const c_int = a1.arg0.cast();
     let bin_out_p: *const *mut i64 = a2.arg8.cast();
@@ -482,9 +478,7 @@ pub(crate) unsafe fn sift_f2e_pg_soa_finish_batch(
                 pb_m.cast(),
                 (unsafe { kb_vec.add(i) }).cast(),
             );
-            if pg_try(|eb| unsafe { ba.call(eb) }).is_err() {
-                return;
-            }
+            pg_try(|eb| unsafe { ba.call(eb) })?;
         }
     }
     if used_dict32 {
@@ -493,5 +487,5 @@ pub(crate) unsafe fn sift_f2e_pg_soa_finish_batch(
     let acc_m = acc.cast_mut();
     let mut ct =
         leaf::preaggregate::AggPreaggCellsTo::new(u32::from(nout), a0.arg1.cast(), pb_m.cast(), a2.arg2, acc_m.cast());
-    let _ = pg_try(|eb| unsafe { ct.call(eb) });
+    pg_try(|eb| unsafe { ct.call(eb) })
 }

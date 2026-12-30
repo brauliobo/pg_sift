@@ -26,6 +26,7 @@ use sift_abi::col::{
 use sift_abi::format::{SIFT_PCUBE_ELEMENTS, SIFT_PDIM_IMAGE32, SIFT_PDIM_INT64};
 use sift_abi::handles::SiftAggSpec;
 use sift_abi::pg::{BYTEAOID, NUMERICOID, UUIDOID};
+use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_base::abi::SAGG_SRC_ATTR;
 use sift_pg_f2_scope::preagg::path::sift_preagg_dimension_kind;
@@ -266,12 +267,12 @@ pub unsafe fn sift_agg_preagg_bind_cond_agg(
     pb: *const sift_abi::HostPreaggBlock,
     j: c_int,
     out: *mut c_void,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let mut info = CFilterAggBindInfo::default();
         sift_f2e_pg_filter_agg_info(pa, pb, j, &mut info);
         if info.fclause <= 0 || !info.has_cond_streams {
-            return false;
+            return Ok(false);
         }
         let is_count_star = info.agg_kind == SAGG_COUNT_STAR;
         if !is_count_star
@@ -281,12 +282,12 @@ pub unsafe fn sift_agg_preagg_bind_cond_agg(
             && info.agg_kind != SAGG_MIN
             && info.agg_kind != SAGG_MAX
         {
-            return false;
+            return Ok(false);
         }
         let oref = &*o;
         let leaf = if info.agg_leaf < 0 { info.agg_leaf } else { offer_leaf(oref, info.agg_leaf) };
         if !is_count_star && (leaf < 0 || info.arg_jleaf > 0 || info.arg_derive != 0) {
-            return false;
+            return Ok(false);
         }
         sift_f2e_pg_bind_cond_stream(pa, o, pb, info.fclause, leaf, is_count_star, out)
     }

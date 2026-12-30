@@ -370,30 +370,6 @@ pub(crate) unsafe fn elem_live_subtract_rs(
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn elem_live_subtract_inner(
-    stored: *mut CLiveStored,
-    record: *const SiftDerivedRecord,
-    o: *const CSiftF2GranOffer,
-    cd: *const CSiftPreaggCubeDesc,
-    dicts: *const CSiftKeyDict,
-    dict_cx: *mut HostMemCtx,
-    reads_in: *const CLiveReads,
-    rel_att_bloom: u64,
-    rel_inputs: *const c_void,
-    gran: *mut CLiveGran,
-    err: *mut sift_abi::SiftErrBuf,
-) -> bool {
-    match unsafe {
-        elem_live_subtract_rs(stored, record, o, cd, dicts, dict_cx, reads_in, rel_att_bloom, rel_inputs, gran)
-    } {
-        Ok(v) => v,
-        Err(e) => {
-            let _ = unsafe { crate::common::result_to_status(err, Err(e)) };
-            false
-        }
-    }
-}
 pub unsafe extern "C" fn sift_preagg_elem_live_subtract(
     stored: *mut CLiveStored,
     record: *const SiftDerivedRecord,

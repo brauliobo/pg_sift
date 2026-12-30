@@ -417,9 +417,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
             kb_any_null: ptr::null_mut(),
             has_bin_out: ptr::null(),
         };
-        if !sift_f2e_pg_soa_fold_prepare(pa, pb, &mut fv) {
-            return Ok(false);
-        }
+        sift_f2e_pg_soa_fold_prepare(pa, pb, &mut fv)?;
         let cdr = &*fv.cd;
         let naggs = fv.naggs.max(0) as usize;
         let nkeys = fv.nkeys.max(0) as usize;
@@ -564,7 +562,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                 vec_i.all_valid = !*any_null;
                 vec_i.valid = if *any_null { valid.as_mut_ptr() } else { ptr::null_mut() };
             }
-            sift_f2e_pg_soa_finish_batch(pa, pb, fv.cd, fv.fold_acc, nout as u16, used_dict32);
+            sift_f2e_pg_soa_finish_batch(pa, pb, fv.cd, fv.fold_acc, nout as u16, used_dict32)?;
         }
         Ok(true)
     }

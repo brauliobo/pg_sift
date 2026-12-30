@@ -162,6 +162,16 @@ pub unsafe extern "C" fn sift_agg_preagg_cells_to(
     acc: *const CAggAcc,
     n: u16,
 ) {
+    unsafe { crate::preagg::core::host::run_pg_res((), || cells_to(g, f, pb, keys, acc, n)) }
+}
+pub(crate) unsafe fn cells_to(
+    g: *mut sift_abi::handles::SiftAggGroup,
+    f: *mut SiftPreaggFcols,
+    pb: *const HostPreaggBlock,
+    keys: *const *mut CSiftVec,
+    acc: *const CAggAcc,
+    n: u16,
+) -> Result<(), SiftError> {
     unsafe {
         let (mut eval_mask, agg_mode) = if !pb.is_null() {
             let info = read_pb_fcols_info(pb);
@@ -181,7 +191,7 @@ pub unsafe extern "C" fn sift_agg_preagg_cells_to(
         } else {
             ptr::null()
         };
-        sift_f2e_pg_group_update_cells_prov(g.cast(), n, keys, argvec, acc, eval_mask, agg_mode);
+        sift_f2e_pg_group_update_cells_prov(g.cast(), n, keys, argvec, acc, eval_mask, agg_mode)
     }
 }
 pub unsafe fn sift_agg_preagg_dist_to(
@@ -192,7 +202,7 @@ pub unsafe fn sift_agg_preagg_dist_to(
     keys: *const *mut CSiftVec,
     v: *mut CSiftVec,
     n: u16,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         let mut eval_mask = 0u64;
         if !f.is_null() && !pb.is_null() {
@@ -217,6 +227,6 @@ pub unsafe fn sift_agg_preagg_dist_to(
         } else {
             ptr::null_mut()
         };
-        sift_f2e_pg_group_dist_cells_prov(g, agg, n, keys, v, argvec, eval_mask);
+        sift_f2e_pg_group_dist_cells_prov(g, agg, n, keys, v, argvec, eval_mask)
     }
 }

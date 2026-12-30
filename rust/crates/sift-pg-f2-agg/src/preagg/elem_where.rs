@@ -129,7 +129,7 @@ pub unsafe fn sift_agg_preagg_elem_where_passes(
                 valid1[c] = 1;
             }
         }
-        sift_f2e_pg_elem_eval_one(eev, ev1.as_ptr(), keep.as_mut_ptr());
+        sift_f2e_pg_elem_eval_one(eev, ev1.as_ptr(), keep.as_mut_ptr())?;
         Ok((keep[0] & 1) != 0)
     }
 }

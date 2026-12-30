@@ -719,7 +719,7 @@ pub unsafe fn call_elem_live_subtract(
         if crate::common::err_failed(err) {
             return false;
         }
-        let sub_ok = crate::preagg::live::elem::elem_live_subtract_inner(
+        let subtracted = crate::preagg::live::elem::elem_live_subtract_rs(
             ctx.pb.stored.cast(),
             ctx.pb.record,
             o,
@@ -730,12 +730,11 @@ pub unsafe fn call_elem_live_subtract(
             att_bloom,
             inputs.cast(),
             ptr::from_mut(gran).cast(),
-            err,
         );
         if !inputs.is_null() && ctx.pb.stored.as_ref().is_none_or(|st| inputs != st.inputs) {
             crate::preagg::core::host::pg_bms_free(inputs.cast_mut());
         }
-        !crate::common::err_failed(err) && sub_ok
+        crate::common::or_err(err, subtracted, false)
     }
 }
 #[inline]

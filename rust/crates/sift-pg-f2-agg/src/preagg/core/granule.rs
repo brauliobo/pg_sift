@@ -520,7 +520,7 @@ unsafe fn read_and_fold_inner(
                     gd_adj.nrows = gd_adj.nrows.saturating_sub(nexcl as u16);
                     o_adj.gd = &gd_adj;
                 }
-                sift_agg_preagg_fold_map(pa.cast(), par.spec.cast(), pb_ptr.cast(), &o_adj, ptr::addr_of!(gran).cast())
+                sift_agg_preagg_fold_map(pa.cast(), par.spec.cast(), pb_ptr.cast(), &o_adj, ptr::addr_of!(gran).cast())?
             } else {
                 sift_agg_preagg_fold_cells(pa.cast(), pb_ptr.cast(), o, ptr::addr_of!(gran).cast())?
             };
@@ -546,7 +546,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_granule(arg: *mut c_void, o: *const
                 return Ok(false);
             }
             if try_stored_inner(pa, o)?
-                || sift_agg_preagg_count(par.spec.cast(), par.group, o)
+                || sift_agg_preagg_count(par.spec.cast(), par.group, o)?
                 || sift_agg_totals_try_granule(par.totals.cast(), o)
             {
                 (*par.stats).grans_preagg += 1;

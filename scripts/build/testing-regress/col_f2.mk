@@ -249,6 +249,7 @@ TESTING_REGRESS += col/f2/preagg_dict_growth
 TESTING_REGRESS += col/f2/preagg_dv_diff_clean_slices
 TESTING_REGRESS += col/f2/preagg_filtered_count_distinct
 TESTING_REGRESS += col/f2/preagg_grouping_sets_storage
+TESTING_REGRESS += col/f2/preagg_key_error
 TESTING_REGRESS += col/f2/preagg_list_delete
 TESTING_REGRESS += col/f2/preagg_list_part_leaves
 TESTING_REGRESS += col/f2/preagg_lookup_mapping_edits

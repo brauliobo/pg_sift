@@ -11,6 +11,7 @@ use sift_abi::HostRel;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_host::SiftError;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::PgMcxtGuard;
@@ -176,7 +177,7 @@ pub(crate) unsafe fn sift_f2e_pg_bind_cond_stream(
     leaf_idx: c_int,
     is_count_star: bool,
     out_agg_bind: *mut c_void,
-) -> bool {
+) -> Result<bool, SiftError> {
     let mut a = leaf::preaggregate::PreaggCondParseExpr::new(
         fclause,
         leaf_idx,
@@ -186,7 +187,8 @@ pub(crate) unsafe fn sift_f2e_pg_bind_cond_stream(
         crate::common::host_arg(pb),
         out_agg_bind.cast(),
     );
-    pg_try(|eb| unsafe { a.call(eb) }).is_ok() && a.flag0
+    pg_try(|eb| unsafe { a.call(eb) })?;
+    Ok(a.flag0)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -397,7 +399,7 @@ pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(
     acc: *const CAggAcc,
     eval_mask: u64,
     agg_mode: *const u8,
-) {
+) -> Result<(), SiftError> {
     let mut bs = super::elem_soa::all_rows_sel(n);
     let mut a = leaf::preaggregate::AggGroupUpdateCellsProv::new(
         eval_mask,
@@ -408,7 +410,7 @@ pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(
         crate::common::host_arg(acc),
         agg_mode.cast_mut(),
     );
-    let _ = pg_try(|eb| unsafe { a.call(eb) });
+    pg_try(|eb| unsafe { a.call(eb) })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -420,7 +422,7 @@ pub(crate) unsafe fn sift_f2e_pg_group_dist_cells_prov(
     v: *mut CSiftVec,
     argvec: *mut *mut CSiftVec,
     eval_mask: u64,
-) {
+) -> Result<(), SiftError> {
     if eval_mask == 0 {
         let mut a = leaf::preaggregate::AggGroupMergeDist::new(
             agg,
@@ -429,8 +431,7 @@ pub(crate) unsafe fn sift_f2e_pg_group_dist_cells_prov(
             crate::common::host_arg(keys),
             v.cast(),
         );
-        let _ = pg_try(|eb| unsafe { a.call(eb) });
-        return;
+        return pg_try(|eb| unsafe { a.call(eb) });
     }
     let mut bs = super::elem_soa::all_rows_sel(n);
     unsafe {
@@ -443,7 +444,8 @@ pub(crate) unsafe fn sift_f2e_pg_group_dist_cells_prov(
             crate::common::host_arg(keys),
             argvec.cast(),
         );
-        let _ = pg_try(|eb| a.call(eb));
+        let res = pg_try(|eb| a.call(eb));
         *argvec.add(agg as usize) = ptr::null_mut();
+        res
     }
 }

@@ -13,7 +13,7 @@ pub(crate) fn sift_pg_map_my_pid() -> u32 {
     a.oid5
 }
 pub(crate) use crate::leaf::ops::two_level_storage::sift_f2pg_two_agg_force as sift_pg_map_force_agg;
-pub unsafe fn sift_pg_map_granule_rows() -> u32 {
+pub fn sift_pg_map_granule_rows() -> u32 {
     let a = unsafe { leaf::primitives::Catalog230::default().query() };
     a.oid3
 }

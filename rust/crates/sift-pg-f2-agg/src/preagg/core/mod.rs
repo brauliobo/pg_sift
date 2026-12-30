@@ -485,7 +485,7 @@ pub(crate) unsafe fn bind_cube(
             let a = &*sr.agg.add(j);
             let out_ptr = pbr.agg.add(j);
             let bound = if !elements
-                && sift_agg_preagg_bind_cond_agg(pa.cast(), o, pb.cast(), j as c_int, out_ptr.cast())
+                && sift_agg_preagg_bind_cond_agg(pa.cast(), o, pb.cast(), j as c_int, out_ptr.cast())?
             {
                 true
             } else {

@@ -134,14 +134,14 @@ fn merge_dist_star(
                 if *ctx.v.kb_n == (VEC_LEN as i32) {
                     let kbn = *ctx.v.kb_n as u16;
                     kb_gather_star(ctx, dim_rows, Some(&row_map[..kbn as usize]), kbn);
-                    dist_flush(ctx.pa, ctx.pb, ctx.v, j);
+                    dist_flush(ctx.pa, ctx.pb, ctx.v, j)?;
                 }
             }
         }
         if *ctx.v.kb_n > 0 {
             let kbn = *ctx.v.kb_n as u16;
             kb_gather_star(ctx, dim_rows, Some(&row_map[..kbn as usize]), kbn);
-            dist_flush(ctx.pa, ctx.pb, ctx.v, j);
+            dist_flush(ctx.pa, ctx.pb, ctx.v, j)?;
         }
         Ok(())
     }
@@ -206,7 +206,7 @@ fn fold_star_stage(
                 );
             }
             kb_gather_star(ctx, dr, None, n);
-            cells_flush(ctx.pa, ctx.pb, ctx.v, ctx.out_acc.as_ptr());
+            cells_flush(ctx.pa, ctx.pb, ctx.v, ctx.out_acc.as_ptr())?;
             for j in 0..ctx.naggs {
                 if let Some(pool_idx) = ctx.sets[j] {
                     merge_dist_star(ctx, j as i32, &ctx.dist_pool[pool_idx], n, cell_idx, dr)?;
@@ -363,9 +363,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
         let need = v.gran_ncells.max(1);
         let mut cells = ptr::null_mut();
         let mut acc = ptr::null_mut();
-        if !sift_f2e_pg_cells_ensure_fold_bufs(pa, need, naggs, &mut cells, &mut acc) {
-            return Ok(false);
-        }
+        sift_f2e_pg_cells_ensure_fold_bufs(pa, need, naggs, &mut cells, &mut acc)?;
         let pa_t: *mut SiftAggPreagg = pa.cast();
         let gran_t: *const SiftPreaggGran = gran.cast();
         let cells_mu: *mut MaybeUninit<c_int> = cells.cast();
@@ -386,7 +384,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
                 }
             }
             let dst_acc = acc.add((ncells as usize) * (naggs as usize));
-            if !cell_acc(pa_t.cast_const(), pb, cd, gran_t, v.gran_granule, c, grp, naggs, dst_acc) {
+            if !cell_acc(pa_t.cast_const(), pb, cd, gran_t, v.gran_granule, c, grp, naggs, dst_acc)? {
                 return Ok(false);
             }
             if v.scope_mode != SIFT_PSCOPE_NONE && !sift_f2e_pg_cells_scope_scale(pa, pb, dst_acc, mult) {
@@ -417,7 +415,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
                     }
                 }
                 if set_map[j].is_none() {
-                    let Some(ds) = read_dist(pa_t.cast_const(), pb, &v, cd, gran_t, cells, ncells, j as i32) else {
+                    let Some(ds) = read_dist(pa_t.cast_const(), pb, &v, cd, gran_t, cells, ncells, j as i32)? else {
                         return Ok(false);
                     };
                     let pool_idx = dist_pool.len();
