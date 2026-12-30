@@ -228,7 +228,20 @@ fn attach_mat_cte_member_lookup(
         return Ok(false);
     }
     let old_n = pl.nlookup_rels.max(0) as usize;
-    let new_n = old_n + 1;
+    let existing_2hop = unsafe {
+        if old_n > 0 && !pl.lookup_rels.is_null() {
+            crate::guard::opt_slice(pl.lookup_rels, old_n)
+                .iter()
+                .position(|lr| lr.nkeys == 0 && !lr.rel.is_null())
+        } else {
+            None
+        }
+    };
+    let new_n = if existing_2hop.is_some() {
+        old_n
+    } else {
+        old_n + 1
+    };
     let new_rels = pg_alloc_typed::<CScopeLookupRel>(new_n, true)?;
     let new_lookups = pg_alloc_typed::<CScopeLookupJoin>(new_n, true)?;
     unsafe {
@@ -256,12 +269,18 @@ fn attach_mat_cte_member_lookup(
             opno: 0,
             ec: ptr::null(),
         };
-        opt_slice_mut(new_rels, new_n)[old_n] = CScopeLookupRel {
-            rel: pl.pairs,
-            left: false,
-            nkeys: 1,
-            keys,
-        };
+        if let Some(slot) = existing_2hop {
+            let dst = &mut opt_slice_mut(new_rels, new_n)[slot];
+            dst.nkeys = 1;
+            dst.keys = keys;
+        } else {
+            opt_slice_mut(new_rels, new_n)[old_n] = CScopeLookupRel {
+                rel: pl.pairs,
+                left: false,
+                nkeys: 1,
+                keys,
+            };
+        }
     }
     pl.lookup_rels = new_rels;
     pl.nlookup_rels = new_n as i32;

@@ -153,8 +153,9 @@ pub fn dim_out_walk(
         return Ok(false);
     }
     let t = tag(n)?;
+    let np = n as usize as *mut PgNode;
     if t == 21 {
-        let ar = nodes::aggref_args_fields(n as usize as *mut PgNode)?;
+        let ar = nodes::aggref_args_fields(np)?;
         if bms_is_member(relid as i32, nodes::varnos(core::ptr::null_mut(), ar.0)?)? {
             return Ok(true);
         }
@@ -177,7 +178,7 @@ pub fn dim_out_walk(
         return Ok(false);
     }
     if expr_only_rel(root, n, relid)? && t != 28 && t != 29 && t != 49 {
-        if nodes::node_quiet(n)? == 0
+        if !expr_quiet_or_lookup_subplan(root, np)?
             || nodes::collation_deterministic(u64::from(expr_type_mod_coll(n)?.2))? == 0
         {
             return Ok(true);
@@ -223,7 +224,10 @@ pub fn check_dim_output_usage(
         if !is_mem {
             continue;
         }
-        if cnt != 1 || nodes::node_quiet(g)? == 0 || !expr_hashable_det(g as usize as *mut PgNode)?
+        let gp = g as usize as *mut PgNode;
+        if cnt != 1
+            || !expr_quiet_or_lookup_subplan(root, gp)?
+            || !expr_hashable_det(gp)?
         {
             return Ok(false);
         }
@@ -785,9 +789,10 @@ pub fn add_dim_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(),
             if dr_id == rid {
                 let d = dim_rel_layout_dim(p, k)?;
                 bms_free(vnos)?;
+                let np = u2p(n);
                 if d < 0
-                    || nodes::node_quiet(n)? == 0
-                    || register_dim_out_expr(p, k, d, u2p(n), false)? < 0
+                    || !expr_quiet_or_lookup_subplan(pl.root.cast(), np)?
+                    || register_dim_out_expr(p, k, d, np, false)? < 0
                 {
                     *ok = false;
                 }

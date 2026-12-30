@@ -134,6 +134,7 @@ fn init_pair_plan(
     rs: &[i32],
     fi: i32,
     pi: i32,
+    allow_pairs_ji: bool,
 ) -> Result<
     Option<(
         *mut CScopePlan,
@@ -144,7 +145,7 @@ fn init_pair_plan(
 > {
     let fact = rel_at(root.cast(), rs[fi as usize])?;
     let pairs = rel_at(root.cast(), rs[pi as usize])?;
-    if fact.is_null() || pairs.is_null() || !rel_joininfo_empty(pairs)? {
+    if fact.is_null() || pairs.is_null() || (!allow_pairs_ji && !rel_joininfo_empty(pairs)?) {
         return Ok(None);
     }
     let p = scratch.acquire_zeroed()?;
@@ -175,7 +176,9 @@ fn init_semi_pair_plan(
     )>,
     SiftError,
 > {
-    let Some((p, fact, pairs)) = init_pair_plan(scratch, scope, root, rs, fi, pi)? else {
+    let Some((p, fact, pairs)) =
+        init_pair_plan(scratch, scope, root, rs, fi, pi, !check_outer)?
+    else {
         return Ok(None);
     };
     let is_outer = if check_outer {
@@ -274,7 +277,8 @@ pub unsafe fn sift_agg_scope_try_dim_compose(
                     Ok(!fp.is_null() && fact_ok(root, fp.cast())?)
                 },
                 |scratch, fi, pi| {
-                    let Some((p, fact, _)) = init_pair_plan(scratch, scope, root, rs, fi, pi)?
+                    let Some((p, fact, _)) =
+                        init_pair_plan(scratch, scope, root, rs, fi, pi, false)?
                     else {
                         return Ok(false);
                     };

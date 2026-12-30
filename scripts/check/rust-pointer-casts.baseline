@@ -180,7 +180,7 @@ rust/crates/sift-pg-agg-plan/src/plan/scope/keys_cube/keys.rs	55
 rust/crates/sift-pg-agg-plan/src/plan/scope/keys_cube/mod.rs	29
 rust/crates/sift-pg-agg-plan/src/plan/scope/lookup_graph.rs	9
 rust/crates/sift-pg-agg-plan/src/plan/scope/lookup_map/map_each.rs	21
-rust/crates/sift-pg-agg-plan/src/plan/scope/lookup_map/mod.rs	15
+rust/crates/sift-pg-agg-plan/src/plan/scope/lookup_map/mod.rs	14
 rust/crates/sift-pg-agg-plan/src/plan/scope/map_summary.rs	16
 rust/crates/sift-pg-agg-plan/src/plan/scope/match_driver.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/scope/matching/mod.rs	8

@@ -53,7 +53,10 @@ pub unsafe fn sift_agg_scope_compile_lookups(p: *mut CScopePlan) -> bool {
             let dims = layout_dims_vec(&plan.layout);
             for k in 0..n {
                 let lr = ScopePlanView::new(plan).lookup_rels()[k];
-                let nk = (lr.nkeys.max(0) as usize).min(lr.keys.len());
+                if lr.nkeys <= 0 {
+                    return Ok(());
+                }
+                let nk = (lr.nkeys as usize).min(lr.keys.len());
                 let mut kin = [LookupKeyCompileIn::default(); 8];
                 let mut kout = [LookupKeyCompileOut::default(); 8];
                 for (j, slot) in kin.iter_mut().enumerate().take(nk) {

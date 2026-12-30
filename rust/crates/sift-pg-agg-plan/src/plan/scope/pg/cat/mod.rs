@@ -15,6 +15,33 @@ use crate::plan::host::scope::summary;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+pub fn rewrite_expr_pairs(
+    expr: *mut sift_abi::PgNode,
+    origs: &[*mut sift_abi::PgNode],
+    vals: &[*mut sift_abi::PgNode],
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    if origs.is_empty() {
+        return Ok(expr);
+    }
+    let mut mcx = VarMutCtx {
+        mode: 4,
+        varno: 0,
+        attno: 0,
+        repl: ptr::null_mut(),
+        row: ptr::null(),
+        origs: origs.as_ptr().cast_mut().cast(),
+        vals: vals.as_ptr().cast_mut().cast(),
+        npairs: origs.len() as i32,
+        ok: true,
+    };
+    let mut st = SiftStatus::Ok;
+    let mut eb = SiftErrBuf::default();
+    let res = unsafe { var_mut_cb(expr.cast(), (&raw mut mcx).cast(), &mut st, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(SiftError::from_err_buf(st, &eb));
+    }
+    Ok(res.cast())
+}
 pub fn cat_ap_var_mut_cb(
     a: u64,
     b: u64,

@@ -1,5 +1,7 @@
 #[cfg(feature = "host-pg")]
 pub mod dimension_groups;
+#[cfg(feature = "host-pg")]
+pub mod subplan_2hop;
 use crate::guard;
 use crate::plan::abi::scope::{CScopeDimGroup, CScopeDimRel, CScopePlan};
 use crate::plan::consts::{
@@ -562,7 +564,7 @@ pub fn dim_build_join_path(p: *mut CScopePlan, k: i32) -> Result<*mut sift_abi::
     let pt = cat::empty_target()?;
     let _ = cat::add_column(pt, v)?;
     for item in crate::plan::scope::pg_leaf::list_ptrs(out_exprs) {
-        let e = strip_nullingrels(item)? as usize as *mut sift_abi::PgNode;
+        let e = rewrite_lookup_subplans(root.cast(), strip_nullingrels(item)? as usize as *mut sift_abi::PgNode)?;
         let _ = cat::add_column(pt, e)?;
     }
     for item in crate::plan::scope::pg_leaf::list_ptrs(flt_exprs) {
@@ -729,6 +731,7 @@ pub fn dim_compose_setup(
     Ok(true)
 }
 pub use crate::plan::scope::dim_compose::dimension_groups::*;
+pub use crate::plan::scope::dim_compose::subplan_2hop::*;
 pub fn scope_unique_col(
     drel: *mut sift_abi::PgNode,
     pk_att: i16,

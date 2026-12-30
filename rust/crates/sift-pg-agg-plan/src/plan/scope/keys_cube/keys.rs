@@ -101,9 +101,23 @@ pub fn keys_ext(
                         | (u64::from(!p.leaf.is_null()) << 1)
                         | (u64::from(p.layout.has_dsets) << 2);
                 } else {
+                    let p_id = scope_pg::relation_base(p.pairs.cast())?.0 as i32;
+                    let pairs_2hop = crate::plan::views::ScopePlanView::new(p)
+                        .lookup_rels()
+                        .iter()
+                        .any(|lr| {
+                            lr.rel != p.pairs
+                                && scope_pg::relation_shape(lr.rel.cast())
+                                    .and_then(|s| bms_is_member(p_id, s.1))
+                                    .unwrap_or(false)
+                        });
                     out[0] = scope_pg::relation_base(p.pairs.cast())?.1;
                     out[1] = (p.pairs_query) as usize as u64;
-                    out[2] = scope_pg::relation_shape(p.pairs.cast())?.2;
+                    out[2] = if pairs_2hop {
+                        0
+                    } else {
+                        scope_pg::relation_shape(p.pairs.cast())?.2
+                    };
                     out[3] = u64::from(p.spec.key_type)
                         | ((p.leg.key as u16 as u64) << 32)
                         | (u64::from(p.spec.by_key) << 48)

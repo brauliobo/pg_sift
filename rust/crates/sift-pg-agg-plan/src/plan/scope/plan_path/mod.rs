@@ -408,16 +408,16 @@ pub fn plan_agg_prep(
 pub fn plan_pairs_groups_ok(p: *mut CScopePlan) -> Result<bool, SiftError> {
     unsafe {
         let pl = &mut *p;
-        if ScopePlanView::new(pl)
-            .lookup_rels()
-            .iter()
-            .any(|lr| lr.rel == pl.pairs)
-        {
-            return Ok(true);
+        let pid = scope_pg::relation_base(pl.pairs.cast())?.0 as i32;
+        for lr in ScopePlanView::new(pl).lookup_rels() {
+            if lr.rel == pl.pairs
+                || bms_is_member(pid, scope_pg::relation_shape(lr.rel.cast())?.1)?
+            {
+                return Ok(true);
+            }
         }
         let r6 = scope_pg::planner_query(pl.root.cast())?;
         let tlist = scope_pg::query_shape(r6.0)?[3];
-        let pid = scope_pg::relation_base(pl.pairs.cast())?.0 as i32;
         for i in 0..list_len((r6.2) as usize as u64)? {
             let g = cat::sort_expression(list_nth((r6.2) as usize as u64, i)?, tlist)?;
             if !key_var(p, g)?
