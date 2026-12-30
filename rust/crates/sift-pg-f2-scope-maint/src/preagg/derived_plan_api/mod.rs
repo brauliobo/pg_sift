@@ -27,14 +27,12 @@ pub mod dv_diff;
 pub mod par_refresh;
 pub mod sched_exec;
 use super::api::cd_stamp::sift_preagg_cd_source_current;
-use super::derived_ledger_api::{
-    derived_cursor_before, record_granule_span, sift_derived_get, sift_derived_lower, sift_derived_next_record,
-};
+use super::derived_ledger_api::{record_granule_span, sift_derived_get, sift_derived_lower, sift_derived_next_record};
 use super::derived_maint_api::inspect::derived_ledger_gens;
-pub(super) use crate::f2::consts::{SIFT_DPART_DEFERRED_PENDING, SIFT_DPART_UNSETTLED_CARRY};
+use crate::f2::consts::SIFT_PREAGG_DEAD_PCT;
 pub(super) use crate::f2::preagg::common::{
-    SIFT_AM_PREAGG, SIFT_DDEFER_BUDGET, SIFT_DDEFER_LOCK_WAITER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DPART_LINEAGE,
-    SIFT_DPART_REBUILD, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART,
+    SIFT_AM_PREAGG, SIFT_DDEFER_BUDGET, SIFT_DDEFER_LOCK_WAITER, SIFT_DERIVED_GRANULE_LINKS, SIFT_PREAGG_GRANULE,
+    SIFT_PREAGG_PART,
 };
 use crate::f2::preagg::common::{SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_READY, SIFT_DERIVED_SRC_PATCHED};
 use crate::guard::opt_slice;
@@ -44,8 +42,7 @@ use crate::preagg::derived::abi::{
     SiftDerivedLedger, SiftDerivedPartPlan, SiftDerivedRecord, SiftDerivedResumeCursor, SiftDerivedSourcePart,
 };
 use crate::preagg::derived::epochs::SiftDerivedEpoch;
-use crate::preagg::derived::io_read::sift_rs_derived_unsettled_carry_ok;
-use crate::preagg::derived::ledger::to_wire_epoch;
+use crate::preagg::derived::io_read::unsettled_carry_ok;
 use crate::preagg::lookup::route::SiftPlanBudget;
 use crate::shared::{CDerivedListBuildView, CLookupPlanCtx};
 use core::ffi::{c_int, c_void};
@@ -54,13 +51,7 @@ use core::ptr;
 pub(crate) use par_refresh::*;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_f2_derived::ledger_ops::cmp_epoch;
-pub(super) const SIFT_DSCAN_KEEP: c_int = 0;
-pub(super) const SIFT_DSCAN_SPLIT_DIRTY: c_int = 1;
-pub(super) const SIFT_DSCAN_SPLIT_ADD: c_int = 2;
-pub(super) const SIFT_DSCAN_WHOLE: c_int = 3;
-pub(super) const SIFT_DSCAN_ABORT: c_int = 4;
-use crate::f2::consts::SIFT_PREAGG_DEAD_PCT;
+use sift_f2_derived::ledger_ops::{cmp_epoch, cursor_is_before};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDerivedDirtyPlan {
@@ -134,7 +125,10 @@ pub(crate) unsafe fn derived_records_unsettled_carry_ok(
     let mut ok = false;
     unsafe {
         let pos = sift_derived_lower(previous, src_gen);
-        pg_global::result(|| sift_rs_derived_unsettled_carry_ok(previous, pos, src_gen, by_granule, &mut ok));
+        pg_global::result(|| {
+            ok = unsettled_carry_ok(previous, pos, src_gen, by_granule)?;
+            Ok(())
+        });
     }
     ok
 }
@@ -178,15 +172,10 @@ pub(crate) unsafe fn sift_derived_source_current(
             && (lr.resume.src_gen != 0 || lr.validated.count <= (lr.n as u32))
             && !lr.epochs.is_null()
         {
-            let key = to_wire_epoch(&SiftDerivedEpoch {
-                src_gen: sr.part.part_gen,
-                dv_gen: 0,
-                ndead: 0,
-                part_id: sr.part_id,
-                settled: 0,
-            });
+            let key =
+                SiftDerivedEpoch { src_gen: sr.part.part_gen, dv_gen: 0, ndead: 0, part_id: sr.part_id, settled: 0 };
             let eps = opt_slice(lr.epochs, lr.validated.count as usize);
-            if let Ok(idx) = eps.binary_search_by(|e| cmp_epoch(&to_wire_epoch(e), &key)) {
+            if let Ok(idx) = eps.binary_search_by(|e| cmp_epoch(e, &key)) {
                 let e = &eps[idx];
                 let want_dv_gen = if sr.part.dv_blk != INVALID_BLOCK_NUMBER { sr.part.dv_gen } else { 0 };
                 validated = e.dv_gen == want_dv_gen
@@ -407,7 +396,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
             let out_ref = &*out;
             let pp = out_ref.parts.add(i as usize);
             let src = sources.add(i as usize);
-            let before = !for_health && derived_cursor_before(&cursor, (*src).part.part_gen);
+            let before = !for_health && cursor_is_before(&cursor, (*src).part.part_gen);
             let after = !for_health && out_ref.target_gen != 0 && (*src).part.part_gen > out_ref.target_gen;
             dv_diff::plan_step_part(
                 heap,

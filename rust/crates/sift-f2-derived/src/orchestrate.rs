@@ -50,12 +50,14 @@ pub struct SiftDerivedRun {
 
 impl SiftDerivedRun {
     /// Accounts a part that was carried instead of rebuilt.
-    pub fn carried(&mut self, disp: u8, outside_window: bool) {
-        if disp == PartDisp::UnsettledCarry as u8 {
-            self.did_work = true;
-        } else if disp == PartDisp::DeferredCarry as u8 || disp == PartDisp::DeferredPending as u8 {
-            self.more = true;
-            self.remaining_after |= !outside_window;
+    pub fn carried(&mut self, disp: PartDisp, outside_window: bool) {
+        match disp {
+            PartDisp::UnsettledCarry => self.did_work = true,
+            PartDisp::DeferredCarry | PartDisp::DeferredPending => {
+                self.more = true;
+                self.remaining_after |= !outside_window;
+            }
+            _ => {}
         }
     }
 }

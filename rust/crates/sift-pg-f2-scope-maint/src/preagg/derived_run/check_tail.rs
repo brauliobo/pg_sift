@@ -1,13 +1,15 @@
 use crate::f2::preagg::common::host_alloc_array;
+use crate::preagg::derived_maint_api::tail::take_tail_room;
 use crate::preagg::derived_run::*;
 use core::ffi::c_void;
+use sift_f2_derived::dir_codec::TailRoom;
 use sift_pg_base::guard::opt_slice;
 /* ---- 3. Tail & check helpers ---- */
 pub(crate) unsafe fn sift_host_derived_part_blocks(
     index: *mut sift_abi::HostRel,
     desc: &SiftPartDesc,
     n_out: &mut c_int,
-) -> *mut SiftExtentC {
+) -> *mut CSiftExtent {
     unsafe {
         let p = sift_part_open_desc(index, desc, sift_derived_part_id(index));
         crate::host::sift_part_blocks(p, n_out).cast()
@@ -40,7 +42,7 @@ pub(crate) unsafe fn sift_host_derived_part_tail_info(part: *const CPart, out: &
     }
 }
 #[inline]
-pub(crate) fn sift_host_derived_tail_blocks_from(extents: &[SiftExtentC], cut: u32) -> u64 {
+pub(crate) fn sift_host_derived_tail_blocks_from(extents: &[CSiftExtent], cut: u32) -> u64 {
     sift_tail_blocks_from(extents, cut)
 }
 #[inline]
@@ -97,29 +99,20 @@ pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
     parts: *const *const sift_pg_col::host::types::CSiftPart,
     nparts: c_int,
     cut: u32,
-    to: *const SiftExtentC,
+    to: *const CSiftExtent,
     nto: c_int,
     guard: *mut sift_abi::HostBuildGuard,
 ) {
     unsafe {
         let np = nparts.max(0) as usize;
         let moves = if np > 0 { host_alloc_array::<CPartMove>(np, true) } else { ptr::null_mut() };
-        let mut to_at = 0;
-        let mut to_used = 0u32;
+        let mut room = TailRoom::new(opt_slice(to, nto.max(0) as usize));
         let parts_s = sift_pg_base::guard::opt_slice(parts, np);
         let moves_s = sift_pg_base::guard::opt_slice_mut(moves, np);
         for i in 0..np {
             let p = parts_s[i].cast::<CPart>();
             let pwant = sift_tail_blocks_from(opt_slice((*p).extents.cast(), (*p).hdr.total_extents as usize), cut);
-            let mut pnto = 0;
-            let pto = crate::preagg::derived_maint_api::tail::sift_derived_tail_take_extents(
-                to,
-                nto,
-                &mut to_at,
-                &mut to_used,
-                pwant,
-                &mut pnto,
-            );
+            let (pto, pnto) = take_tail_room(&mut room, pwant);
             let mv: CPartMove =
                 pod_cast(crate::host::sift_part_move_tail_guarded(index, p.cast(), cut, pto.cast(), pnto, guard));
             moves_s[i] = mv;

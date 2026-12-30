@@ -6,7 +6,7 @@ use crate::preagg::derived::abi::{
     SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart,
 };
 use crate::preagg::derived::dirty::SiftPreaggDirtyRange;
-use crate::preagg::derived::par::sift_derived_order_ledger;
+use crate::preagg::derived::ledger::order_ledger;
 use crate::preagg::lookup::orch::sift_derived_list_view_end;
 use crate::preagg::lookup::rdep::sift_derived_list_view_pack_size;
 use crate::preagg::pdl::derived_am::{call_ops_prepare, derived_ops_rs};
@@ -258,7 +258,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
         };
         let built = run.execute(env)?;
         if built {
-            sift_derived_order_ledger(&mut (*env.build).ledger);
+            order_ledger(&mut (*env.build).ledger);
         }
         Ok(built)
     })

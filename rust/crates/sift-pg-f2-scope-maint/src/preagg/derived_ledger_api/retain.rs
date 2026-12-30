@@ -11,22 +11,23 @@ use crate::guard::opt_slice;
 use crate::host::host_alloc_bytes;
 use crate::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
 use crate::preagg::derived::epochs::{SiftDerivedEpoch, SiftDerivedWatermark};
-use crate::preagg::derived::ledger::{from_wire_epoch, to_wire_epoch};
-use crate::preagg::derived::ops::{SiftExtentC, sift_rs_derived_filter_retained};
 use crate::shared::SiftPartDesc;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::ffi::CSiftExtent;
+use sift_f2_derived::dir_codec::filter_retained_previous_gens;
 use sift_f2_derived::ledger_ops::{cmp_epoch, epoch_of_part, merge_settled_epochs};
 use sift_f2_derived::record::{SIFT_DERIVED_CONTRIB_GEN_BASE, is_synthetic_gen};
 use sift_pg_base::guard::opt_slice_mut;
-use sift_pg_base::pg::frame::global as pg_global;
-pub(crate) unsafe extern "C" fn derived_epoch_cmp_qsort(a: *const c_void, b: *const c_void) -> c_int {
-    let (ea, eb) = unsafe { (&*a.cast::<SiftDerivedEpoch>(), &*b.cast::<SiftDerivedEpoch>()) };
-    cmp_epoch(&to_wire_epoch(ea), &to_wire_epoch(eb)) as i32
+/// # Safety
+/// The ledger owns `validated.count` initialized epochs that nothing else refers to.
+pub(crate) unsafe fn sort_epochs(l: &mut SiftDerivedLedger) {
+    let epochs = unsafe { opt_slice_mut(l.epochs, l.validated.count as usize) };
+    sift_host::sort::sort_unstable_by(epochs, &mut |a, b| cmp_epoch(a, b));
 }
-pub(crate) fn derived_epoch_of(part_id: u32, p: &SiftPartDesc) -> SiftDerivedEpoch {
-    from_wire_epoch(epoch_of_part(part_id, p.part_gen, p.dv_blk, p.dv_gen, p.ndead, p.flags))
+pub(crate) const fn derived_epoch_of(part_id: u32, p: &SiftPartDesc) -> SiftDerivedEpoch {
+    epoch_of_part(part_id, p.part_gen, p.dv_blk, p.dv_gen, p.ndead, p.flags)
 }
 pub(crate) unsafe fn derived_epoch_add(l: &mut SiftDerivedLedger, part_id: u32, part: *const SiftPartDesc) {
     unsafe {
@@ -51,7 +52,7 @@ pub(crate) unsafe fn derived_preserve_validated(
         if same
             && nr.header.derived_state == SIFT_DERIVED_READY
             && pr.v3
-            && pr.validated.part_gen != 0
+            && pr.validated.version != 0
             && nr.resume.src_gen != 0
         {
             nr.validated = pr.validated;
@@ -59,23 +60,12 @@ pub(crate) unsafe fn derived_preserve_validated(
             nr.epochs = pr.epochs;
             if nsettled > 0 {
                 let (nprev, nset) = (pr.validated.count as usize, nsettled as usize);
-                let (out_ptr, merged_n, has_dv) = {
-                    let prev_sl = opt_slice(pr.epochs, nprev);
-                    let set_sl = opt_slice(settled, nset);
-                    let pw: Vec<_> = prev_sl.iter().map(to_wire_epoch).collect();
-                    let sw: Vec<_> = set_sl.iter().map(to_wire_epoch).collect();
-                    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_MERGE_SETTLED_EPOCHS);
-                    let (merged, hdv) = merge_settled_epochs(&pw, &sw);
-                    let p = host_alloc_bytes(merged.len().max(1) * size_of::<SiftDerivedEpoch>(), false)
-                        .cast::<SiftDerivedEpoch>();
-                    for (i, e) in merged.iter().enumerate() {
-                        p.add(i).write(from_wire_epoch(*e));
-                    }
-                    (p, merged.len() as u32, hdv)
-                };
+                crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_MERGE_SETTLED_EPOCHS);
+                nr.epochs = host_alloc_array::<SiftDerivedEpoch>(nprev + nset, false);
+                let (merged, has_dv) = merge_settled_epochs(opt_slice(pr.epochs, nprev), opt_slice(settled, nset));
+                sift_pg_base::guard::copy_opt(merged.as_ptr(), nr.epochs, merged.len());
                 nr.has_dv |= has_dv;
-                nr.epochs = out_ptr;
-                nr.validated.count = merged_n;
+                nr.validated.count = merged.len() as u32;
             }
         } else {
             nr.validated = SiftDerivedWatermark::default();
@@ -86,9 +76,9 @@ pub(crate) unsafe fn derived_preserve_validated(
 }
 pub(crate) unsafe fn derived_retire_push(
     index: *mut sift_abi::HostRel,
-    batch: *mut SiftExtentC,
+    batch: *mut CSiftExtent,
     nbatch: &mut c_int,
-    ext: *const SiftExtentC,
+    ext: *const CSiftExtent,
     n: c_int,
     horizon: u64,
 ) {
@@ -149,18 +139,18 @@ pub(crate) unsafe fn derived_retain_superseded(
                     nret += 1;
                 }
             }
-            let mut nkept: c_int = 0;
-            pg_global::result(|| {
-                sift_rs_derived_filter_retained(
-                    opt_slice(cur_gens, cur_ref.n.max(0) as usize),
-                    opt_slice(prev_gens, previous_ref.n.max(0) as usize),
-                    previous_ref.n,
+            let nkept = {
+                let kept = filter_retained_previous_gens(
+                    opt_slice(cur_gens, cur_n),
+                    opt_slice(prev_gens, prev_n),
                     opt_slice(ret_gens, nret.max(0) as usize),
                     SIFT_DERIVED_CONTRIB_GEN_BASE,
-                    opt_slice_mut(indices, previous_ref.n.max(0) as usize),
-                    &mut nkept,
-                )
-            });
+                );
+                for (k, &at) in kept.iter().enumerate() {
+                    indices.add(k).write(at as c_int);
+                }
+                kept.len() as c_int
+            };
             let indices_s = sift_pg_base::guard::opt_slice(indices, (nkept) as usize);
             for k in 0..nkept {
                 let idx = indices_s[k as usize];

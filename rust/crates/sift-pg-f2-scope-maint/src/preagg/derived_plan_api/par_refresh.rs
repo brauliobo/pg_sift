@@ -1,13 +1,11 @@
 #[cfg(feature = "testing")]
 use super::super::derived_ledger_api::record_granule_span;
 use super::super::derived_ledger_api::{
-    derived_finish_source, derived_retain_superseded, sift_derived_append_carried, sift_derived_record,
+    carry_source, derived_finish_source, derived_retain_superseded, sift_derived_append_carried, sift_derived_record,
 };
 use super::{
     BuildEnv, CDerivedDirtyPlan, CPlanSpecMeta, CRefreshTelemetry, MemoryContextDelete, SIFT_AM_PREAGG,
-    SIFT_DDEFER_BUDGET, SIFT_DDEFER_LOCK_WAITER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DPART_DEFERRED_PENDING,
-    SIFT_DPART_LINEAGE, SIFT_DPART_REBUILD, SIFT_DPART_UNSETTLED_CARRY, SIFT_DSCAN_ABORT, SIFT_DSCAN_KEEP,
-    SIFT_DSCAN_SPLIT_ADD, SIFT_DSCAN_SPLIT_DIRTY, SIFT_DSCAN_WHOLE, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART,
+    SIFT_DDEFER_BUDGET, SIFT_DDEFER_LOCK_WAITER, SIFT_DERIVED_GRANULE_LINKS, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART,
     derived_part_needs_repack, sift_bsort_next_raw, sift_derived_dirty_plan_build, sift_derived_guard_in_parallel,
     sift_derived_ops, sift_derived_parallel_build, sift_derived_refresh_dirty_ranges, sift_derived_refresh_max_workers,
     sift_host_derived_base_rel, sift_host_derived_ops_kind, sift_host_derived_ops_merge_or_build,
@@ -19,24 +17,23 @@ use crate::f2::preagg::common::host_alloc_array;
 #[cfg(feature = "testing")]
 use crate::f2::preagg::sift_preagg_refresh_stats;
 use crate::host::{
-    SiftRsDerivedApplyCarriedDispArgs, host_alloc_bytes, sift_bsort_end, sift_progress_build_refresh,
-    sift_rs_derived_apply_carried_disp, sift_rs_derived_split_add_part, sift_rs_derived_split_dirty_part,
+    sift_bsort_end, sift_progress_build_refresh, sift_rs_derived_split_add_part, sift_rs_derived_split_dirty_part,
 };
 use crate::preagg::derived::abi::{
     SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedResumeCursor, SiftDerivedSourcePart,
 };
 use crate::preagg::derived::budget::sift_derived_progress_carried;
 use crate::preagg::derived::dirty::{sift_derived_range_has_dirty, sift_derived_split_bisect};
-use crate::preagg::derived::par::{sift_derived_order_ledger, sift_derived_par_outcome, sift_derived_par_scan_part};
-use crate::preagg::derived::sched_tail::sift_derived_clamp_telemetry;
+use crate::preagg::derived::ledger::order_ledger;
 use crate::shared::{CDerivedListBuildView, CPreaggSplitOut};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
 use sift_f2_derived::parallel::{
-    PartDisp, SiftDerivedRefreshScan, parallel_resume_allowed, single_part_preagg_by_range_ok,
+    PartDisp, ScanAction, SiftDerivedRefreshScan, parallel_resume_allowed, single_part_preagg_by_range_ok,
 };
+use sift_f2_derived::schedule_exec::clamp_refresh_telemetry;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
@@ -101,7 +98,16 @@ pub(crate) unsafe fn derived_report_telemetry(
     unsafe {
         let dplan = dplan.as_ref();
         let build = build.as_ref();
-        let mut t = CRefreshTelemetry {
+        let clamped = clamp_refresh_telemetry(
+            dplan.map_or(0, |v| v.candidate_granules),
+            build.map_or(0, |v| v.granules_read),
+            dplan.map_or(0, |v| v.defer_reasons),
+            defer_reasons,
+        );
+        let t = CRefreshTelemetry {
+            candidate_granules: clamped.candidate_granules,
+            decoded_granules: clamped.decoded_granules,
+            defer_reasons: clamped.defer_reasons,
             candidate_rows: dplan.map_or(0, |v| v.candidate_rows),
             candidate_bytes: dplan.map_or(0, |v| v.candidate_bytes),
             decoded_bytes: build.map_or(0, |v| v.scanned_bytes),
@@ -109,15 +115,6 @@ pub(crate) unsafe fn derived_report_telemetry(
             rebuild_reasons: dplan.map_or(0, |v| v.rebuild_reasons),
             ..CRefreshTelemetry::default()
         };
-        sift_derived_clamp_telemetry(
-            dplan.map_or(0, |v| v.candidate_granules),
-            build.map_or(0, |v| v.granules_read),
-            dplan.map_or(0, |v| v.defer_reasons),
-            defer_reasons,
-            &mut t.candidate_granules,
-            &mut t.decoded_granules,
-            &mut t.defer_reasons,
-        );
         sift_progress_build_refresh(&raw const t);
     }
 }
@@ -173,7 +170,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
         }
         let nu = n as usize;
         let parts = host_alloc_array::<SiftDerivedSourcePart>(nu, false);
-        let state = host_alloc_bytes(nu, true);
+        let state = host_alloc_array::<PartDisp>(nu, true);
         let mut split = CPreaggSplitOut::default();
         let part_preagg = !preagg.is_null() && sm.granularity == SIFT_PREAGG_PART as i32;
         let mut scan = SiftDerivedRefreshScan {
@@ -196,9 +193,9 @@ pub(crate) unsafe fn derived_parallel_refresh(
             }
             let pp = &sift_pg_base::guard::opt_slice(dplan.parts, nu)[i as usize];
             parts.add(i as usize).write(pp.source);
-            let act = sift_derived_par_scan_part(&mut scan, pp, state.add(i as usize), defer_reasons);
-            if act == SIFT_DSCAN_KEEP {
-            } else if act == SIFT_DSCAN_SPLIT_DIRTY {
+            let (disp, action) = scan.step(pp.scan_part(), defer_reasons);
+            state.add(i as usize).write(disp);
+            if action == ScanAction::SplitDirty {
                 let start_gran = if dplan.cursor.granule > 0
                     && pp.source.part.part_gen == dplan.cursor.src_gen
                     && dplan.cursor.granule < pp.source.part.ngranules
@@ -214,7 +211,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                         // Route only repacking parts to the serial post-parallel
                         // leader pass instead of aborting parallelism for all clean
                         // dirty parts.
-                        *state.add(i as usize) = SIFT_DPART_LINEAGE as u8;
+                        state.add(i as usize).write(PartDisp::Lineage);
                     }
                 } else {
                     let mut split_ok = false;
@@ -241,13 +238,13 @@ pub(crate) unsafe fn derived_parallel_refresh(
                         scan.deferred_before |= prefix_stale;
                     }
                 }
-            } else if act == SIFT_DSCAN_SPLIT_ADD {
+            } else if action == ScanAction::SplitAdd {
                 pg_global::result(|| {
                     sift_rs_derived_split_add_part(ptr::from_ref(pp).cast(), i, previous.cast(), &mut split)
                 });
-            } else if act == SIFT_DSCAN_WHOLE {
+            } else if action == ScanAction::Whole {
                 dirty_parts.add((scan.ndirty_parts - 1) as usize).write(pp.source);
-            } else if act == SIFT_DSCAN_ABORT {
+            } else if action == ScanAction::Abort {
                 ok = false;
             }
         }
@@ -304,27 +301,25 @@ pub(crate) unsafe fn derived_parallel_refresh(
             let parts_s = sift_pg_base::guard::opt_slice(dplan.parts, (n) as usize);
             let state_s = sift_pg_base::guard::opt_slice(state, (n) as usize);
             for i in 0..n {
-                let disp = c_int::from(state_s[i as usize]);
-                if disp != SIFT_DPART_LINEAGE && disp != SIFT_DPART_REBUILD {
-                    let old = if disp == SIFT_DPART_UNSETTLED_CARRY && parts_s[i as usize].has_old {
+                let disp = state_s[i as usize];
+                if !matches!(disp, PartDisp::Lineage | PartDisp::Rebuild) {
+                    let old = if disp == PartDisp::UnsettledCarry && parts_s[i as usize].has_old {
                         sift_derived_record(previous, (*parts.add(i as usize)).part.part_gen)
                     } else {
                         ptr::null()
                     };
-                    pg_global::result(|| {
-                        sift_rs_derived_apply_carried_disp(SiftRsDerivedApplyCarriedDispArgs {
-                            disp,
-                            ops,
-                            previous: previous.cast(),
-                            s: parts.add(i as usize).cast(),
-                            old: old.cast(),
-                            by_granule: gran_links,
-                            pos: ptr::null_mut(),
-                            build: build.cast(),
-                            pending: &mut pending,
-                        })
-                    });
-                } else if disp == SIFT_DPART_LINEAGE {
+                    carry_source(
+                        disp,
+                        ops,
+                        previous,
+                        parts.add(i as usize),
+                        old,
+                        gran_links,
+                        None,
+                        build,
+                        &mut pending,
+                    );
+                } else if disp == PartDisp::Lineage {
                     let pp = &parts_s[i as usize];
                     let old = if pp.has_old {
                         sift_derived_record(previous, (*parts.add(i as usize)).part.part_gen)
@@ -334,24 +329,19 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     if lineage_yielded {
                         lineage_deferred = true;
                         *defer_reasons |= SIFT_DDEFER_BUDGET;
-                        let defer_disp = if pp.has_old && pp.covered {
-                            PartDisp::DeferredCarry as c_int
-                        } else {
-                            SIFT_DPART_DEFERRED_PENDING
-                        };
-                        pg_global::result(|| {
-                            sift_rs_derived_apply_carried_disp(SiftRsDerivedApplyCarriedDispArgs {
-                                disp: defer_disp,
-                                ops,
-                                previous: previous.cast(),
-                                s: parts.add(i as usize).cast(),
-                                old: old.cast(),
-                                by_granule: gran_links,
-                                pos: ptr::null_mut(),
-                                build: build.cast(),
-                                pending: &mut pending,
-                            })
-                        });
+                        let defer_disp =
+                            if pp.has_old && pp.covered { PartDisp::DeferredCarry } else { PartDisp::DeferredPending };
+                        carry_source(
+                            defer_disp,
+                            ops,
+                            previous,
+                            parts.add(i as usize),
+                            old,
+                            gran_links,
+                            None,
+                            build,
+                            &mut pending,
+                        );
                         continue;
                     }
                     if !old.is_null()
@@ -407,20 +397,17 @@ pub(crate) unsafe fn derived_parallel_refresh(
                 }
                 sift_spool_close(pending.cast());
             }
-            sift_derived_order_ledger(&mut (*build).ledger);
+            order_ledger(&mut (*build).ledger);
             if sift_maint_step_lock_waiter() {
                 *defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
             } else {
                 sift_maint_stage(phase, scan.ndirty_parts as u64, scan.total_dirty as u64);
             }
             did_work.write(true);
-            let m = sift_derived_par_outcome(
-                &scan,
-                &lineage_cursor,
-                lineage_more || lineage_deferred,
-                dplan.target_gen,
-                next_cursor,
-            );
+            let (m, cursor) = scan.outcome(lineage_cursor, lineage_more || lineage_deferred, dplan.target_gen);
+            if let Some(cursor) = cursor {
+                *next_cursor = cursor;
+            }
             more.write(m);
             if m {
                 (*build).global_member_invalidated = true;

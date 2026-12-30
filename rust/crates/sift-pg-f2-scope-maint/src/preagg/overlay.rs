@@ -1,7 +1,7 @@
 use super::cond::SiftPreaggCondTerm;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::ops::decode_c_record;
+use crate::preagg::derived::ledger::decode_record;
 use crate::shared::SiftPreaggCubeDesc;
 use core::ffi::{CStr, c_char, c_int};
 use sift_f2_preagg::cond_parse::{Literal, comparison, term_value};
@@ -105,7 +105,7 @@ pub(crate) unsafe fn sift_preagg_quantile_granules(
     first: &mut u32,
     end: &mut u32,
 ) -> bool {
-    let Ok(record) = decode_c_record(unsafe { &*record }) else {
+    let Ok(record) = decode_record(unsafe { &*record }) else {
         return false;
     };
     let (g0, g1) = if record.is_slice() {
@@ -131,7 +131,7 @@ pub(crate) unsafe fn sift_preagg_quantile_record(
     if !record_exact(l.derived_gen, l.src_dv_gen, l.src_ndead, l.flags) {
         return false;
     }
-    let step = if granule_links { decode_c_record(r).map_or(0, |r| r.granule_span()) } else { 1 };
+    let step = if granule_links { decode_record(r).map_or(0, |r| r.granule_span()) } else { 1 };
     *granule += step;
     *members += c_int::from(is_global_member(l.flags));
     step > 0

@@ -1,5 +1,7 @@
 //! Pure-Rust C-ABI value structs for Format 2 pre-aggregate host metadata (`#![forbid(unsafe_code)]`).
 
+pub use sift_f2_wire::epoch_wire::{SiftConnStamp, SiftDerivedEpoch, SiftDerivedResumeCursor, SiftDerivedWatermark};
+
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CStoreScopeDecl {
@@ -15,15 +17,6 @@ pub struct DerivedPayloadRange {
     pub logical_start: u32,
     pub physical_start: u32,
     pub len: u32,
-}
-
-/// C-ABI mirror of `SiftConnStamp` in `src/col/api/meta.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftConnStamp {
-    pub lineage: u64,
-    pub xmin: u32,
-    pub reserved: u32,
 }
 
 /// C-ABI mirror of `SiftDerivedLinkEntry` in `src/core/f2/meta.h`.
@@ -53,41 +46,12 @@ pub struct SiftDerivedLinkHeader {
     pub total_derived_bytes: u64,
 }
 
-/// C-ABI mirror of `SiftDerivedResumeCursor` in `src/col/f2/derived/derived.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftDerivedResumeCursor {
-    pub src_gen: u64,
-    pub granule: u32,
-    pub flags: u32,
-}
-
 /// C-ABI mirror of `SiftVmClearRange` in `src/table/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftVmClearRange {
     pub lo: u32,
     pub hi: u32,
-}
-
-/// C-ABI mirror of `SiftDerivedEpoch` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftDerivedEpoch {
-    pub src_gen: u64,
-    pub dv_gen: u64,
-    pub ndead: u64,
-    pub part_id: u32,
-    pub settled: u32,
-}
-
-/// C-ABI mirror of `SiftDerivedWatermark` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftDerivedWatermark {
-    pub part_gen: u64,
-    pub head: u32,
-    pub count: u32,
 }
 
 /// C-ABI mirror of `SiftDerivedGranDeps` (40 bytes).

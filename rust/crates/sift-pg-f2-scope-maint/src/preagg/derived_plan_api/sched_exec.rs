@@ -1,4 +1,3 @@
-use crate::c::sift_host_free;
 use crate::f2::preagg::api::abi::{CDerivedBase, CPart, CPreaggIndexSpec};
 use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::api::build_idx::{sift_preagg_build_range, sift_preagg_index_part};
@@ -8,11 +7,7 @@ use crate::f2::preagg::common::{
 };
 use crate::f2::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedRecord, SiftDerivedSourcePart};
 use crate::f2::preagg::derived::epochs::SiftDerivedEpoch;
-use crate::f2::preagg::derived::ops::{
-    SiftSplitClaimC, sift_rs_derived_claim_worker_cap, sift_rs_derived_least_loaded, sift_rs_derived_plan_split_claims,
-};
-use crate::f2::preagg::derived::sched_tail::{SiftScheduleVisitStateC, sift_derived_schedule_visit_part};
-use crate::f2::preagg::derived_ledger_api::retain::{derived_epoch_add, derived_epoch_cmp_qsort};
+use crate::f2::preagg::derived_ledger_api::retain::{derived_epoch_add, sort_epochs};
 use crate::f2::preagg::derived_ledger_api::{CDerivedOutput, record_granule_span, sift_derived_append};
 use crate::f2::preagg::derived_run::sift_host_derived_progress_part_done;
 use crate::f2::preagg::pdl::derived_par::{
@@ -30,8 +25,11 @@ use crate::shared::SiftPartDesc;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::frame::global as pg_global;
+use sift_f2_derived::dir_codec::{claim_worker_cap, least_loaded_worker, plan_split_claims};
+use sift_f2_derived::schedule_exec::{
+    ScheduleVisitAction, ScheduleVisitState, schedule_skip_level0, schedule_visit_part,
+};
+use sift_pg_base::guard::opt_slice_mut;
 const CLAIM_CAP: usize = 16;
 const LEDGER_BYTES: usize = 104 * 1024;
 const SIFT_MEM_MIN_SORT_BYTES: usize = 64 * 1024;
@@ -105,7 +103,7 @@ pub struct CSchedule {
     pub reads: u64,
     pub window: u32,
     pub _pad0: u32,
-    pub vst: SiftScheduleVisitStateC,
+    pub vst: ScheduleVisitState,
     pub claimed: u64,
     pub completed: u64,
     pub loads: *mut u64,
@@ -134,7 +132,6 @@ const _: () = assert!(size_of::<CSourceCursor>() == 2824);
 use crate::f2::scope::store::types::CSourcePage;
 const _: () = assert!(size_of::<CSourcePage>() == 5000);
 use crate::f2::preagg::common::{MemoryContextAllocZero, MemoryContextDelete, MemoryContextReset};
-use crate::pg::externs::qsort;
 #[inline]
 unsafe fn sift_mem_allocset_exact_create(
     parent: *mut sift_abi::HostMemCtx,
@@ -275,7 +272,7 @@ unsafe fn flush_claims(s: &mut CSchedule) {
         opt_slice_mut(head, s.participants as usize).fill(-1);
     }
 }
-unsafe fn assign_claim(s: &mut CSchedule, src: &SiftDerivedSourcePart, owner: c_int, first: u32, end: u32) {
+unsafe fn assign_claim(s: &mut CSchedule, src: &SiftDerivedSourcePart, owner: usize, first: u32, end: u32) {
     unsafe {
         if s.participants == 1 {
             let p = &mut s.leader;
@@ -297,14 +294,13 @@ unsafe fn assign_claim(s: &mut CSchedule, src: &SiftDerivedSourcePart, owner: c_
         w.n += 1;
         w.claims[i as usize] =
             CClaim { source: *src, first, end, rows: 0, reads: 0, next: -1, _pad0: 0, records: CSpoolRef::default() };
-        let ou = owner as usize;
-        if head[ou] < 0 {
-            head[ou] = i;
+        if head[owner] < 0 {
+            head[owner] = i;
         } else {
-            let tail_i = tail[ou] as usize;
+            let tail_i = tail[owner] as usize;
             w.claims[tail_i].next = i;
         }
-        tail[ou] = i;
+        tail[owner] = i;
         s.claimed += u64::from(end - first);
         if w.n == CLAIM_CAP as c_int {
             flush_claims(s);
@@ -327,36 +323,18 @@ unsafe extern "C" fn record_order_cb(
         sift_f2_derived::schedule_exec::record_order_cmp(ak, x, bk, y)
     }
 }
-fn least_loaded(s: &CSchedule) -> c_int {
-    let mut at: c_int = 0;
-    unsafe {
-        sift_host_sched_phase_visit(2);
-        pg_global::result(|| sift_rs_derived_least_loaded(opt_slice(s.loads, s.participants.max(0) as usize), &mut at));
-    }
-    at
+fn least_loaded(s: &CSchedule) -> usize {
+    sift_host_sched_phase_visit(2);
+    least_loaded_worker(unsafe { opt_slice_mut(s.loads, s.participants.max(0) as usize) })
 }
 unsafe fn assign_split(s: &mut CSchedule, src: &SiftDerivedSourcePart) {
     unsafe {
         sift_host_sched_phase_visit(3);
         let ng = src.part.ngranules;
-        let cap_n = s.participants.max(1) as usize;
-        let claims = host_alloc_array::<SiftSplitClaimC>(cap_n, false);
-        let mut nclaims: c_int = 0;
-        pg_global::result(|| {
-            sift_rs_derived_plan_split_claims(
-                ng,
-                opt_slice_mut(s.loads, s.participants.max(0) as usize),
-                s.participants,
-                s.cap,
-                s.vst.split,
-                opt_slice_mut(claims, s.participants.max(0) as usize),
-                &mut nclaims,
-            )
-        });
-        for cl in opt_slice(claims, nclaims.max(0) as usize) {
-            assign_claim(s, src, cl.owner, cl.first, cl.end);
+        let loads = opt_slice_mut(s.loads, s.participants.max(0) as usize);
+        for claim in plan_split_claims(ng, loads, s.cap, s.vst.split) {
+            assign_claim(s, src, claim.owner, claim.first, claim.end);
         }
-        sift_host_free(claims);
         s.vst.split -= u64::from(ng);
     }
 }
@@ -385,7 +363,7 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
             }
             for i in 0..(page.n as usize) {
                 let d = &page.parts[i];
-                if sift_f2_derived::schedule_exec::schedule_skip_level0(d.level, d.nrows, u32::from(d.flags)) {
+                if schedule_skip_level0(d.level, d.nrows, u32::from(d.flags)) {
                     continue;
                 }
                 if s.vst.consumed >= s.vst.limit {
@@ -413,17 +391,9 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
                     drop(_mcxt);
                     MemoryContextDelete(header.cast());
                 }
-                let mut sort_key = 0u64;
-                let act = sift_derived_schedule_visit_part(
-                    &mut s.vst,
-                    d.part_gen,
-                    d.nrows,
-                    d.nbytes,
-                    src.part.ngranules,
-                    d.dv_blk,
-                    &mut sort_key,
-                );
-                if act == 3 {
+                let ng = src.part.ngranules;
+                let visit = schedule_visit_part(&mut s.vst, d.part_gen, d.nrows, d.nbytes, ng, d.dv_blk);
+                if visit.action == ScheduleVisitAction::CountWhole {
                     if s.whole.is_null() {
                         s.whole = sift_bsort_begin_raw(
                             sift_f2c_current_mem_ctx().cast(),
@@ -437,11 +407,11 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
                     }
                     sift_bsort_put_raw(
                         s.whole.cast(),
-                        sort_key,
+                        visit.sort_key,
                         (&raw const src).cast(),
                         size_of::<SiftDerivedSourcePart>() as u32,
                     );
-                } else if act == 4 {
+                } else if visit.action == ScheduleVisitAction::DispatchSplit {
                     derived_epoch_add(&mut (*s.build).ledger, src.part_id, &src.part);
                     assign_split(s, &src);
                 }
@@ -462,14 +432,12 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(s: *mut CSchedule, walk: *co
         let mw = &*walk;
         ledger.epochs = host_alloc_bytes((schedule.vst.nparts.max(1) as usize) * size_of::<SiftDerivedEpoch>(), false)
             .cast::<SiftDerivedEpoch>();
-        ledger.validated.part_gen = mw.version;
+        ledger.validated.version = mw.version;
         let output = &mut *out;
         output.pending = sift_spool_budget(8192).cast();
         ledger.output = out.cast();
         schedule.loads = MemoryContextAllocZero(schedule.scratch, n * size_of::<u64>()).cast();
-        pg_global::result(|| {
-            sift_rs_derived_claim_worker_cap(schedule.vst.total, schedule.participants, &mut schedule.cap)
-        });
+        schedule.cap = claim_worker_cap(schedule.vst.total, n);
         schedule.tail = MemoryContextAllocZero(schedule.scratch, n * size_of::<c_int>()).cast();
         let head = window_head(w);
         opt_slice_mut(head, n).fill(-1);
@@ -504,7 +472,7 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(s: *mut CSchedule, walk: *co
                 let at = least_loaded(schedule);
                 let _ = crate::host::sift_dv_refresh_desc(mw.rel, (&raw mut src.part).cast());
                 derived_epoch_add(&mut (*schedule.build).ledger, src.part_id, &src.part);
-                opt_slice_mut(schedule.loads, n)[at as usize] += u64::from(src.part.ngranules.max(1));
+                opt_slice_mut(schedule.loads, n)[at] += u64::from(src.part.ngranules.max(1));
                 assign_claim(schedule, &src, at, 0, src.part.ngranules);
             }
             #[cfg(feature = "testing")]
@@ -540,13 +508,7 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(s: *mut CSchedule, walk: *co
             sift_spool_rewind(output.records.cast());
         }
         sift_progress_build_count(s.completed, s.vst.nparts as u64);
-        let ledger = &(*s.build).ledger;
-        qsort(
-            ledger.epochs.cast(),
-            ledger.validated.count as usize,
-            size_of::<SiftDerivedEpoch>(),
-            derived_epoch_cmp_qsort,
-        );
+        sort_epochs(&mut (*s.build).ledger);
     }
 }
 

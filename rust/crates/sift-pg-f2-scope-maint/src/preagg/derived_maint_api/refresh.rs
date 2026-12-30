@@ -5,7 +5,6 @@ pub(crate) use crate::f2::preagg::pdl::derived_par::{
 };
 pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_check_interrupts;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) unsafe fn sift_derived_ops(index: *mut sift_abi::HostRel) -> *const c_void {
     unsafe { (crate::f2::preagg::pdl::derived_am::sift_derived_ops(index)).cast() }
@@ -23,20 +22,19 @@ pub(crate) fn sift_maint_set_phase(phase: c_int) {
 }
 use super::super::derived_ledger_api::dir::derived_epochs_current;
 use super::super::derived_ledger_api::{
-    CDerivedOutput, derived_copy_granule_prefix, derived_epoch_of, derived_finish_source, derived_note_prev_tail,
-    derived_retain_superseded, sift_derived_get,
+    CDerivedOutput, carry_source, derived_copy_granule_prefix, derived_epoch_of, derived_finish_source,
+    derived_note_prev_tail, derived_retain_superseded, sift_derived_get,
 };
 use super::super::derived_plan_api::{
     CDerivedDirtyPlan, derived_epochs_sufficient, derived_parallel_refresh, derived_plan_from_sorted,
     derived_report_telemetry, sift_derived_dirty_plan_free,
 };
 use super::inspect::derived_ledger_gens;
-pub(super) use crate::f2::consts::{SIFT_MSTEP_BUSY, SIFT_PREAGG_GLOBAL};
+pub(super) use crate::f2::consts::SIFT_MSTEP_BUSY;
 pub(super) use crate::f2::preagg::common::{
-    SIFT_AM_PREAGG, SIFT_AM_PROJ, SIFT_AM_SCOPE, SIFT_DDEFER_BUDGET, SIFT_DDEFER_LOCK_WAITER, SIFT_DERIVED_BUILDING,
-    SIFT_DERIVED_DETACHED, SIFT_DERIVED_DIAG_HAS_DIRTY, SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS,
-    SIFT_DERIVED_READY, SIFT_DPART_LINEAGE, SIFT_DPART_REBUILD, SIFT_DREBUILD_LINEAGE, SIFT_MSTEP_DEFERRED,
-    SIFT_MSTEP_DONE, SIFT_MSTEP_MORE,
+    SIFT_AM_PREAGG, SIFT_AM_PROJ, SIFT_AM_SCOPE, SIFT_DDEFER_BUDGET, SIFT_DERIVED_BUILDING, SIFT_DERIVED_DETACHED,
+    SIFT_DERIVED_DIAG_HAS_DIRTY, SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_READY,
+    SIFT_DREBUILD_LINEAGE, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_MORE,
 };
 pub(super) use crate::f2::preagg::derived_host_plan::{
     plan_col_delta_parts, sift_host_derived_capture_epochs_pg, sift_host_derived_collect_sorted_sources,
@@ -56,27 +54,24 @@ pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_u64set_from_array, sift_host_derived_vac_pace_pay,
 };
 pub(super) use crate::f2::preagg::lookup::orch::sift_derived_list_view_end;
-use crate::host::{SiftRsDerivedApplyCarriedDispArgs, host_alloc_bytes, sift_rs_derived_apply_carried_disp};
+use crate::host::host_alloc_bytes;
 use crate::preagg::derived::abi::{
-    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord, SiftDerivedResumeCursor,
-    SiftDerivedSourcePart,
+    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedResumeCursor, SiftDerivedSourcePart,
 };
 use crate::preagg::derived::budget::{sift_derived_budget_hit, sift_derived_progress_decoded};
 use crate::preagg::derived::dirty::sift_derived_range_has_dirty;
 use crate::preagg::derived::epochs::SiftDerivedEpoch;
-use crate::preagg::derived::ops::sift_rs_derived_unchanged_sources;
-use crate::preagg::derived::par::sift_derived_part_disp;
-use crate::preagg::derived::refresh::{
-    sift_derived_can_skip_unchanged, sift_derived_epochs_at, sift_derived_epochs_checkable,
-    sift_derived_parallel_admission, sift_derived_refresh_trigger, sift_derived_run_carried, sift_derived_run_resume,
-};
+use crate::preagg::derived::ledger::{ledger_facts, validated_epochs};
 use crate::shared::CDerivedListBuildView;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::AtomicBool;
-use sift_f2_derived::orchestrate::SiftDerivedRun;
+use sift_f2_derived::dir_codec::{ComputeRefreshResumeArgs, compute_refresh_resume, compute_unchanged_source_gens};
+use sift_f2_derived::orchestrate::{parallel_admission, refresh_trigger};
+use sift_f2_derived::parallel::PartDisp;
 use sift_f2_derived::record::is_synthetic_gen;
+use sift_f2_derived::refresh::serial::SerialRefresh;
 pub(super) const SIFT_PHASE_PLAN: c_int = 13;
 pub(super) use crate::f2::consts::SIFT_PHASE_PREAGG;
 pub(super) const SIFT_PHASE_PROJ_REFRESH: c_int = 9;
@@ -185,7 +180,7 @@ pub(super) unsafe fn build_parts_cb(
         );
         let n = dplan.nparts;
         cursor = dplan.cursor;
-        build_ref.trigger = sift_derived_refresh_trigger(build_ref.trigger as c_int, dplan.rebuild_reasons) as u32;
+        build_ref.trigger = refresh_trigger(build_ref.trigger, dplan.rebuild_reasons);
         build_ref.scan_cap = cap;
         build_ref.scanned_bytes = 0;
         build_ref.report_progress = info.is_null();
@@ -204,25 +199,21 @@ pub(super) unsafe fn build_parts_cb(
             for i in 0..n {
                 parts.add(i as usize).write(parts_s[i as usize].source);
             }
-            parallel_n = sift_derived_parallel_admission(parts, n, !info.is_null(), cap, par_w);
+            let sizes = parts_s.iter().map(|p| p.source.part.nbytes);
+            parallel_n = parallel_admission(sizes, !info.is_null(), cap, par_w);
         }
         let kind = sift_host_derived_ops_kind(ops.cast());
         let phase = if kind == SIFT_AM_PROJ { SIFT_PHASE_PROJ_REFRESH } else { SIFT_PHASE_PREAGG };
-        let mut defer_reasons = 0u16;
-        let mut busy = sift_maint_step_lock_waiter();
-        if busy {
-            defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
-        } else if sift_maint_step_cap_yield() {
-            busy = true;
-        }
-        let par_ok = !busy && par_allowed;
+        let mut step = SerialRefresh::default();
+        let ready = !step.stop_for_waiter(sift_maint_step_lock_waiter())
+            && step.enter_part(false, || sift_maint_step_cap_yield());
+        let par_ok = ready && par_allowed;
         if !previous.is_null()
             && (*previous).n > 0
             && !(dplan.dirty_parts > 0 && dplan.rebuild_reasons == SIFT_DREBUILD_LINEAGE && n == (*previous).n)
         {
             sift_fsm_reclaim_maintenance(index);
         }
-        let mut run = SiftDerivedRun::default();
         let mut next_cursor = SiftDerivedResumeCursor::default();
         let mut pos: c_int = 0;
         let mut last_prev_gen = 0u64;
@@ -233,22 +224,19 @@ pub(super) unsafe fn build_parts_cb(
             let env = BuildEnv { heap, index, base: base.cast(), spec, build: build.cast() };
             sift_derived_parallel_build(env, info.cast(), opt_slice(parts, parallel_n as usize))
         } {
-            busy = sift_maint_step_lock_waiter();
-            if busy {
-                defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
-            }
+            step.stop_for_waiter(sift_maint_step_lock_waiter());
             let build_ref = &mut *build;
             build_ref.rebuilt_batches += parallel_n as u64;
             build_ref.written_bytes += build_ref.source_written_bytes;
             build_ref.source_written_bytes = 0;
-            if info.is_null() && !busy {
+            if info.is_null() && !step.busy {
                 sift_maint_stage(phase, parallel_n as u64, n as u64);
             }
-            run.more = parallel_n < n;
-            run.remaining_after = parallel_n < n;
-            run.did_work = true;
-            if run.more {
-                defer_reasons |= SIFT_DDEFER_BUDGET;
+            step.run.more = parallel_n < n;
+            step.run.remaining_after = parallel_n < n;
+            step.run.did_work = true;
+            if step.run.more {
+                step.defer_reasons |= SIFT_DDEFER_BUDGET;
                 if info.is_null() {
                     next_cursor.src_gen = (*parts.add((parallel_n - 1) as usize)).part.part_gen;
                 }
@@ -270,18 +258,15 @@ pub(super) unsafe fn build_parts_cb(
                 building,
                 phase,
                 build,
-                &mut run.more,
+                &mut step.run.more,
                 &mut next_cursor,
-                &mut run.did_work,
-                &mut defer_reasons,
+                &mut step.run.did_work,
+                &mut step.defer_reasons,
             )
         {
-            busy = sift_maint_step_lock_waiter();
-            if busy {
-                defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
-            }
-            run.remaining_after |= run.more;
-        } else if !busy {
+            step.stop_for_waiter(sift_maint_step_lock_waiter());
+            step.run.remaining_after |= step.run.more;
+        } else if !step.busy {
             let build_ref = &mut *build;
             let by_granule = build_ref.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
             if info.is_null() && dplan.dirty_parts > 0 {
@@ -295,8 +280,6 @@ pub(super) unsafe fn build_parts_cb(
                 host_alloc_bytes((n.max(1) as usize) * size_of::<SiftDerivedEpoch>(), false).cast::<SiftDerivedEpoch>();
             let part_cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), c"sift derived base part".as_ptr());
             let mut pending = core::ptr::null_mut();
-            let mut yielded = false;
-            let mut dirty_done = 0u64;
             let prev_records = if previous.is_null() { 0u64 } else { (*previous).n.max(0) as u64 };
             for i in 0..n {
                 let pp = &*(dplan.parts.add(i as usize));
@@ -312,48 +295,19 @@ pub(super) unsafe fn build_parts_cb(
                     &raw mut build_ref.has_missing_prev,
                 );
                 sift_host_derived_check_interrupts();
-                busy = sift_maint_step_lock_waiter();
-                if busy {
-                    defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
+                if step.stop_for_waiter(sift_maint_step_lock_waiter()) {
                     break;
                 }
-                if !yielded
-                    && (!run.did_work
-                        || derived_step_amortized(
-                            prev_records,
-                            dirty_done,
-                            build_ref.scanned_bytes,
-                            build_ref.written_bytes,
-                            cap,
-                        ))
-                    && sift_maint_step_cap_yield()
-                {
-                    if !run.did_work {
-                        busy = true;
-                        break;
-                    }
-                    yielded = true;
+                let worked_enough = |parts_done, build: &SiftDerivedBuildPrefix| {
+                    derived_step_amortized(prev_records, parts_done, build.scanned_bytes, build.written_bytes, cap)
+                };
+                let enough = worked_enough(step.parts_done, build_ref);
+                if !step.enter_part(enough, || sift_maint_step_cap_yield()) {
+                    break;
                 }
-                let disp = sift_derived_part_disp(
-                    &*pp,
-                    yielded || (run.did_work && sift_derived_budget_hit(build)),
-                    &mut defer_reasons,
-                );
-                if disp != SIFT_DPART_LINEAGE && disp != SIFT_DPART_REBUILD {
-                    pg_global::result(|| {
-                        sift_rs_derived_apply_carried_disp(SiftRsDerivedApplyCarriedDispArgs {
-                            disp,
-                            ops,
-                            previous: previous.cast(),
-                            s: s.cast(),
-                            old: old.cast(),
-                            by_granule,
-                            pos: &mut pos,
-                            build: build.cast(),
-                            pending: &mut pending,
-                        })
-                    });
-                    sift_derived_run_carried(&mut run, disp as u8, pp.before_cursor || pp.after_target);
+                let disp = step.place(pp.flags(), || sift_derived_budget_hit(build));
+                if !matches!(disp, PartDisp::Lineage | PartDisp::Rebuild) {
+                    carry_source(disp, ops, previous, s, old, by_granule, Some(&mut pos), build, &mut pending);
                 } else {
                     if !old.is_null() && ((*old).link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0 {
                         (*build).global_member_invalidated = true;
@@ -378,7 +332,6 @@ pub(super) unsafe fn build_parts_cb(
                         if !pp.dirty_bits.is_null() {
                             prefix_stale = sift_derived_range_has_dirty(pp.dirty_bits, 0, cursor.granule);
                         }
-                        run.more |= prefix_stale;
                     }
                     let build_ref = &*build;
                     let before_bytes = build_ref.ledger.header.total_derived_bytes;
@@ -400,13 +353,12 @@ pub(super) unsafe fn build_parts_cb(
                     drop(_mcxt);
                     MemoryContextReset(part_cx.cast());
                     sift_host_derived_trim_part_scratch();
-                    busy = sift_maint_step_lock_waiter();
-                    if busy {
+                    if step.stop_for_waiter(sift_maint_step_lock_waiter()) {
                         (*build).yielded = false;
-                        defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
                         break;
                     }
                     let whole = !(*build).yielded && !prefix_stale;
+                    let (mut cut_short, mut more) = (false, prefix_stale);
                     derived_finish_source(
                         ops,
                         s,
@@ -417,22 +369,18 @@ pub(super) unsafe fn build_parts_cb(
                         before_scanned,
                         merged,
                         &mut next_cursor,
-                        &mut yielded,
-                        &mut run.more,
+                        &mut cut_short,
+                        &mut more,
                     );
+                    step.built(cut_short, more);
                     if whole {
                         let idx = (*build).nsettled as usize;
                         (*build).nsettled += 1;
                         let s_ref = &*s;
                         (*build).settled.add(idx).write(derived_epoch_of(s_ref.part_id, &s_ref.part));
                     }
-                    if yielded {
-                        defer_reasons |= SIFT_DDEFER_BUDGET;
-                    }
-                    run.did_work = true;
                     if info.is_null() && dplan.dirty_parts > 0 {
-                        dirty_done += 1;
-                        sift_maint_stage(phase, dirty_done, dplan.dirty_parts);
+                        sift_maint_stage(phase, step.parts_done, dplan.dirty_parts);
                     }
                     if info.is_null() {
                         sift_derived_progress_decoded(build, before_rescanned, before_rows);
@@ -440,22 +388,11 @@ pub(super) unsafe fn build_parts_cb(
                     if !building {
                         sift_host_derived_vac_pace_pay();
                     }
-                    busy = sift_maint_step_lock_waiter();
-                    if busy {
-                        defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
+                    if step.stop_for_waiter(sift_maint_step_lock_waiter()) {
                         break;
                     }
-                    let build_ref = &*build;
-                    if derived_step_amortized(
-                        prev_records,
-                        dirty_done,
-                        build_ref.scanned_bytes,
-                        build_ref.written_bytes,
-                        cap,
-                    ) && sift_maint_step_cap_yield()
-                    {
-                        yielded = true;
-                    }
+                    let enough = worked_enough(step.parts_done, &*build);
+                    step.leave_part(enough, || sift_maint_step_cap_yield());
                 }
                 if !info.is_null() {
                     sift_host_derived_progress_part_done(index, (*s).part.nrows);
@@ -463,25 +400,33 @@ pub(super) unsafe fn build_parts_cb(
             }
             MemoryContextDelete(part_cx.cast());
             if !pending.is_null() {
-                if !busy {
+                if !step.busy {
                     derived_retain_superseded(sift_host_derived_base_rel(base.cast()).cast(), previous, build, pending);
                 }
                 sift_spool_close(pending.cast());
             }
         }
-        sift_derived_run_resume(
-            &run,
-            dplan.plan_budget_deferred,
-            dplan.last_planned_gen,
-            dplan.target_gen,
-            &cursor,
-            &next_cursor,
-            dplan.candidate_granules,
-            (*build).granules_read,
-            &raw mut (*build).ledger,
-        );
-        if info.is_null() && !busy {
-            derived_report_telemetry(&dplan, build, defer_reasons);
+        let found = compute_refresh_resume(ComputeRefreshResumeArgs {
+            more: step.run.more,
+            did_work: step.run.did_work,
+            plan_budget_deferred: dplan.plan_budget_deferred,
+            last_planned_gen: dplan.last_planned_gen,
+            target_gen: dplan.target_gen,
+            prev_cursor: cursor,
+            next_cursor,
+            remaining_after: step.run.remaining_after,
+            candidate_granules: dplan.candidate_granules,
+            granules_read: (*build).granules_read,
+        });
+        let ledger = &mut (*build).ledger;
+        ledger.resume = found.resume;
+        ledger.diag_dirty_granules = found.diag_dirty_granules;
+        ledger.diag_flags &= !SIFT_DERIVED_DIAG_HAS_DIRTY;
+        if found.diag_has_dirty {
+            ledger.diag_flags |= SIFT_DERIVED_DIAG_HAS_DIRTY;
+        }
+        if info.is_null() && !step.busy {
+            derived_report_telemetry(&dplan, build, step.defer_reasons);
         }
         sift_derived_dirty_plan_free(&mut dplan);
         sift_pg_base::guard::free_opt(parts);
@@ -490,7 +435,7 @@ pub(super) unsafe fn build_parts_cb(
         if !out_p.is_null() {
             sift_spool_rewind((*out_p).records.cast());
         }
-        if busy {
+        if step.busy {
             sift_derived_list_view_end(build_ref.lookup_view.cast());
             build_ref.lookup_view = ptr::null_mut();
             return SIFT_MSTEP_BUSY;
@@ -502,10 +447,10 @@ pub(super) unsafe fn build_parts_cb(
         if (*build).checked_missing_prev {
             derived_note_prev_tail(previous, pos, last_prev_gen, build);
         }
-        (*build).partial_step = run.more;
+        (*build).partial_step = step.run.more;
         if sift_f2_derived::orchestrate::should_run_ops_finish(
             sift_host_derived_ops_has_finish(ops.cast()),
-            run.more,
+            step.run.more,
             building,
             sift_host_derived_spec_is_global(ops.cast(), &*spec),
         ) {
@@ -515,10 +460,10 @@ pub(super) unsafe fn build_parts_cb(
         let lv = build_ref.lookup_view.cast::<CDerivedListBuildView>();
         if sift_f2_derived::orchestrate::should_certify_lookup(
             !lv.is_null(),
-            run.more,
+            step.run.more,
             !previous.is_null() && (*previous).lookup_certified,
         ) {
-            if run.more {
+            if step.run.more {
                 build_ref.ledger.certified_lookup = (*previous).certified_lookup;
             } else {
                 sift_pg_base::guard::copy_opt(
@@ -535,14 +480,7 @@ pub(super) unsafe fn build_parts_cb(
         if !info.is_null() {
             sift_host_derived_set_build_parts_test(n, build.cast());
         }
-        let _ = (
-            SIFT_PREAGG_GLOBAL,
-            SIFT_DERIVED_DIAG_HAS_DIRTY,
-            SCOPE_REFRESH_PHASE,
-            SIFT_PHASE_PUBLISH,
-            SiftDerivedLinkHeader::default,
-        );
-        if run.more { SIFT_MSTEP_MORE } else { SIFT_MSTEP_DONE }
+        if step.run.more { SIFT_MSTEP_MORE } else { SIFT_MSTEP_DONE }
     }
 }
 pub(super) unsafe fn checked_epochs_cb(
@@ -555,7 +493,7 @@ pub(super) unsafe fn checked_epochs_cb(
     check: *mut SiftDerivedLedger,
 ) -> bool {
     unsafe {
-        if !sift_derived_epochs_checkable(&*previous, nlinks) {
+        if !ledger_facts(&*previous).epochs_checkable(nlinks) {
             return false;
         }
         let cd = plan_col_delta_parts(ops, plan.cast());
@@ -563,14 +501,8 @@ pub(super) unsafe fn checked_epochs_cb(
         if cd.ncd > 0 {
             return false;
         }
-        sift_host_derived_capture_epochs_pg(
-            base_rel,
-            plan.cast(),
-            check,
-            super::super::derived_ledger_api::derived_epoch_cmp_qsort,
-        );
-        let bver = (*check).validated.part_gen;
-        if sift_derived_epochs_at(&*previous, bver) {
+        sift_host_derived_capture_epochs_pg(base_rel, plan.cast(), check);
+        if ledger_facts(&*previous).epochs_at((*check).validated.version) {
             return true;
         }
         derived_epochs_current(index, previous, check)
@@ -587,7 +519,7 @@ pub(super) unsafe fn unchanged_sources_cb(
     unsafe {
         let previous_ref = &*previous;
         let fresh = &*fresh;
-        if !sift_derived_can_skip_unchanged(&*previous)
+        if !ledger_facts(previous_ref).can_skip_unchanged()
             || previous_ref.epochs.is_null()
             || fresh.epochs.is_null()
             || !derived_epochs_sufficient(index, ops, ptr::null(), previous)
@@ -605,15 +537,13 @@ pub(super) unsafe fn unchanged_sources_cb(
         let mut nkept = 0u32;
         if fcount > 0 {
             kept = host_alloc_array::<u64>(fcount as usize, false);
-            pg_global::result(|| {
-                sift_rs_derived_unchanged_sources(
-                    opt_slice(previous_ref.epochs, previous_ref.validated.count as usize),
-                    opt_slice(fresh.epochs, fcount as usize),
-                    opt_slice(cd_parts, ncd.max(0) as usize),
-                    opt_slice_mut(kept, fcount as usize),
-                    &mut nkept,
-                )
-            });
+            let gens = compute_unchanged_source_gens(
+                validated_epochs(previous_ref),
+                validated_epochs(fresh),
+                opt_slice(cd_parts, ncd.max(0) as usize),
+            );
+            nkept = gens.len() as u32;
+            opt_slice_mut(kept, gens.len()).copy_from_slice(&gens);
         }
         let set = sift_host_derived_u64set_from_array(kept, nkept);
         sift_pg_base::guard::free_opt(kept);

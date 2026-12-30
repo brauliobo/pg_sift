@@ -31,7 +31,7 @@ pub(crate) unsafe fn sift_bsort_finish(sort: *mut sift_abi::handles::SiftBlockSo
     unsafe { crate::host::sift_bsort_finish(sort.cast()) }
 }
 #[inline]
-pub(crate) unsafe fn sift_fsm_release(rel: *mut sift_abi::HostRel, ext: *const SiftExtentC, n: c_int, horizon: u64) {
+pub(crate) unsafe fn sift_fsm_release(rel: *mut sift_abi::HostRel, ext: *const CSiftExtent, n: c_int, horizon: u64) {
     unsafe { crate::host::sift_fsm_release(rel, ext.cast(), n, horizon) }
 }
 pub(crate) use super::epochs::{
@@ -53,14 +53,13 @@ use crate::preagg::derived::io::SiftDerivedIoHostC;
 use crate::preagg::derived::io_read::{
     SiftCursorNodeOutC, sift_rs_derived_cursor_read_node_io, sift_rs_derived_dir_read_io,
 };
-use crate::preagg::derived::ops::{
-    SiftExtentC, sift_rs_derived_fence_compare, sift_rs_derived_tree_shape_levels, sift_rs_derived_v3_branch_bsearch,
-};
 use core::ffi::c_int;
 use core::mem::{MaybeUninit, offset_of, size_of};
 use core::ptr;
+use sift_abi::ffi::CSiftExtent;
 use sift_abi::handles::SiftColMetaPageData;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
+use sift_f2_derived::dir_codec::{compute_tree_shape_levels, fence_compare, v3_branch_bsearch};
 pub(super) const LEAF_CAP: usize = 21;
 pub(super) const V4_LEAF_LZ4_CAP: usize = 576;
 pub use sift_f2_preagg::derived_ledger_api_dir_records::CDerivedMetaInfo;
@@ -153,20 +152,22 @@ fn record_end(ledger: &SiftDerivedLedger, r: &SiftDerivedRecord) -> u64 {
         1
     }
 }
-pub(crate) unsafe fn derived_tree_shape_levels(
+/// Pages per level, the first page of each level, the level count and the page count of a directory.
+pub(crate) fn dir_levels(
     fan: c_int,
-    max_levels: c_int,
     leaves: c_int,
-    count: *mut c_int,
-    offset: *mut c_int,
-    levels_out: &mut c_int,
-    npages_out: &mut c_int,
-) {
+) -> ([c_int; GRANULE_DIR_LEVELS], [c_int; GRANULE_DIR_LEVELS], c_int, c_int) {
+    let mut found = Default::default();
     unsafe {
         pg_global::result(|| {
-            sift_rs_derived_tree_shape_levels(fan, max_levels, leaves, count, offset, levels_out, npages_out)
+            let (count, offset, levels, npages) = compute_tree_shape_levels(fan, GRANULE_DIR_LEVELS, leaves)?;
+            found = ([0; GRANULE_DIR_LEVELS], [0; GRANULE_DIR_LEVELS], levels, npages);
+            found.0.copy_from_slice(&count);
+            found.1.copy_from_slice(&offset);
+            Ok(())
         });
     }
+    found
 }
 pub(super) fn shape_of(
     n: c_int,
@@ -188,7 +189,8 @@ pub(super) fn shape_of(
     } else {
         BRANCH_CAP
     } as i32;
-    let mut shape = DirShape {
+    let (count, offset, levels, npages) = dir_levels(fan, leaves);
+    DirShape {
         nrecords: n,
         fan,
         keyed: keyed || v3 || v4,
@@ -196,23 +198,11 @@ pub(super) fn shape_of(
         v4,
         end,
         prior: ptr::null_mut(),
-        levels: 0,
-        npages: 0,
-        count: [0; GRANULE_DIR_LEVELS],
-        offset: [0; GRANULE_DIR_LEVELS],
-    };
-    unsafe {
-        derived_tree_shape_levels(
-            fan,
-            GRANULE_DIR_LEVELS as i32,
-            leaves,
-            shape.count.as_mut_ptr(),
-            shape.offset.as_mut_ptr(),
-            &mut shape.levels,
-            &mut shape.npages,
-        );
+        levels,
+        npages,
+        count,
+        offset,
     }
-    shape
 }
 pub(super) fn entry_count(shape: &DirShape, level: c_int, at: c_int) -> c_int {
     unsafe {
@@ -438,16 +428,13 @@ pub unsafe extern "C" fn sift_derived_cursor_find(
                 let cursor_ref = &*cursor;
                 let entries = cursor_ref.branch.v3[(level - 1) as usize].as_ptr();
                 let n = cursor_ref.branch_n[(level - 1) as usize];
-                let mut lo: c_int = -1;
-                pg_global::result(|| {
-                    sift_rs_derived_v3_branch_bsearch(opt_slice(entries, n.max(0) as usize), n, pgen, granule, &mut lo)
-                });
-                if lo < 0 {
+                let entries = opt_slice(entries, n.max(0) as usize);
+                let Some(lo) = v3_branch_bsearch(entries, pgen, granule) else {
                     return ptr::null();
-                }
-                at = at * cursor_ref.shape.fan + lo;
+                };
+                at = at * cursor_ref.shape.fan + lo as c_int;
                 if (*cursor).ordinal[(level - 1) as usize] != at {
-                    let child_blk = (*entries.add(lo as usize)).child_blk;
+                    let child_blk = entries[lo].child_blk;
                     let mut page = <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed();
                     page.header = lr.header;
                     read_cursor_node(
@@ -470,11 +457,7 @@ pub unsafe extern "C" fn sift_derived_cursor_find(
             if f.ordinal != at + 1 {
                 seek_node(cursor, lr, 0, at);
             }
-            let mut cmp: c_int = 0;
-            pg_global::result(|| {
-                sift_rs_derived_fence_compare(f.first, f.start, f.pgen, f.end, pgen, granule, &mut cmp)
-            });
-            0.cmp(&cmp)
+            0.cmp(&fence_compare(f.first, f.start, f.pgen, f.end, pgen, granule))
         }) else {
             return ptr::null();
         };

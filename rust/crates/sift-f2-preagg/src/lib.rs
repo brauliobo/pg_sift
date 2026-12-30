@@ -25,7 +25,6 @@ pub mod delta_exec;
 pub mod delta_rows;
 pub mod derived_ledger_api_dir_records;
 pub mod derived_maint_api_wire_types;
-pub mod derived_sched_wire_types;
 pub mod distinct;
 pub mod family_meta;
 pub mod fold;

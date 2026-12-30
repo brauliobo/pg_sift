@@ -2,6 +2,7 @@
 //! cursor search, dirty-range bisection, and refresh budget/claim scheduling
 //! (`src/col/f2/derived/{ledger_dir,ledger_dir_v3,ledger_dir_v4_write,dirty_plan,schedule,idle_tail}.c`).
 
+use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_f2_wire::caps::{
     SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_PAYLOAD_SLICE, SiftDerivedLinkMode, SiftDerivedState,
 };
@@ -554,63 +555,82 @@ pub struct SplitClaim {
     pub end: u32,
 }
 
-/// Splits a single source part of `ng` granules across `loads` (`assign_split` in `schedule.c`).
-/// Updates `loads` in place and returns the assigned `(owner, first, end)` claims.
-pub fn plan_split_claims(ng: u32, loads: &mut [u64], cap: u64, split_remaining: u64) -> Vec<SplitClaim> {
-    if loads.is_empty() || ng == 0 {
-        return Vec::new();
-    }
+/// Splits a source part of `ng` granules across `loads`, and adds each claim to the load of its owner.
+pub fn plan_split_claims(
+    ng: u32,
+    loads: &mut [u64],
+    cap: u64,
+    split_remaining: u64,
+) -> impl Iterator<Item = SplitClaim> {
     let owner = least_loaded_worker(loads);
-    if loads[owner].saturating_add(u64::from(ng)) <= cap {
-        loads[owner] = loads[owner].saturating_add(u64::from(ng));
-        return vec![SplitClaim { owner, first: 0, end: ng }];
-    }
-    let mut claims = Vec::new();
-    let mut first = 0u32;
-    let mut remaining = split_remaining;
-    let np = loads.len();
-    for i in 0..np {
-        if first >= ng {
-            break;
+    let whole = loads.get(owner).is_some_and(|l| l.saturating_add(u64::from(ng)) <= cap);
+    let (mut at, mut first, mut remaining) = (if whole { owner } else { 0 }, 0u32, split_remaining);
+    core::iter::from_fn(move || {
+        loop {
+            if first >= ng || at >= loads.len() {
+                return None;
+            }
+            let span =
+                if whole { u64::from(ng) } else { crate::refresh::build_span_level(remaining, &loads[at..], 0).end };
+            let take = u64::from(ng - first).min(span) as u32;
+            let claim = SplitClaim { owner: at, first, end: first + take };
+            loads[at] = loads[at].saturating_add(u64::from(take));
+            remaining = remaining.saturating_sub(span);
+            first = claim.end;
+            at += 1;
+            if take > 0 {
+                return Some(claim);
+            }
         }
-        let span = crate::refresh::build_span_level(remaining, &loads[i..], 0);
-        let take = u64::from(ng - first).min(span.end) as u32;
-        if take > 0 {
-            claims.push(SplitClaim { owner: i, first, end: first + take });
-            loads[i] = loads[i].saturating_add(u64::from(take));
-            first += take;
-        }
-        remaining = remaining.saturating_sub(span.end);
-    }
-    claims
+    })
 }
 
 /// Extent descriptor `(start, nblocks)` for tail relocation helpers (`idle_tail.c`).
 pub use sift_abi::ffi::CSiftExtent as TailExtent;
 
-/// Slices `want` blocks sequentially from `to` starting at `(*to_at, *to_used)`
-/// (`sift_derived_tail_take_extents` in `idle_tail.c`).
-pub fn take_tail_extents(to: &[TailExtent], to_at: &mut usize, to_used: &mut u32, want: u64) -> Vec<TailExtent> {
-    let mut out = Vec::new();
-    let mut rem = want;
-    while rem > 0 && *to_at < to.len() {
-        let cur = to[*to_at];
-        let avail = cur.nblocks.saturating_sub(*to_used);
-        if avail == 0 {
-            *to_at += 1;
-            *to_used = 0;
-            continue;
-        }
-        let take = rem.min(u64::from(avail)) as u32;
-        out.push(TailExtent { start: cur.start + *to_used, nblocks: take });
-        rem -= u64::from(take);
-        *to_used += take;
-        if *to_used == cur.nblocks {
-            *to_at += 1;
-            *to_used = 0;
-        }
+/// The extents a batch of relocated tail parts is written to, handed out in order.
+#[derive(Debug)]
+pub struct TailRoom<'a> {
+    extents: &'a [TailExtent],
+    at: usize,
+    used: u32,
+}
+
+impl<'a> TailRoom<'a> {
+    #[must_use]
+    pub const fn new(extents: &'a [TailExtent]) -> Self {
+        Self { extents, at: 0, used: 0 }
     }
-    out
+
+    /// How many extents still have free blocks.
+    #[must_use]
+    pub const fn remaining(&self) -> usize {
+        self.extents.len() - self.at
+    }
+
+    /// Takes the next `want` blocks, or what is left of them.
+    pub fn take(&mut self, want: u64) -> impl Iterator<Item = TailExtent> {
+        let mut rem = want;
+        core::iter::from_fn(move || {
+            while rem > 0 && self.at < self.extents.len() {
+                let cur = self.extents[self.at];
+                let taken = TailExtent {
+                    start: cur.start + self.used,
+                    nblocks: rem.min(u64::from(cur.nblocks.saturating_sub(self.used))) as u32,
+                };
+                rem -= u64::from(taken.nblocks);
+                self.used += taken.nblocks;
+                if self.used >= cur.nblocks {
+                    self.at += 1;
+                    self.used = 0;
+                }
+                if taken.nblocks > 0 {
+                    return Some(taken);
+                }
+            }
+            None
+        })
+    }
 }
 
 /// Computes the highest exclusive block touched by a part (`sift_derived_part_hi_block`).
@@ -623,40 +643,28 @@ pub fn part_hi_block(header_blk: u32, stream_hi: u32, extlist_pages: &[u32]) -> 
     hi.min(u64::from(INVALID_BLOCK_NUMBER - 1)) as u32
 }
 
-#[derive(Debug)]
-pub struct BatchTailMetaNeedArgs<'a0, 'a1, 'a2> {
-    pub total_extents: &'a0 [u32],
-    pub extents_off: &'a1 [u32],
-    pub inline_meta_len: &'a2 [u32],
-    pub dir_meta: u32,
-    pub nto: u32,
-    pub page_payload: u32,
-    pub extent_size: u32,
-    pub extlist_cap: u32,
+/// How one relocated part describes its extents.
+#[derive(Copy, Clone, Debug)]
+pub struct TailPartMeta {
+    pub total_extents: u32,
+    pub extents_off: u32,
+    pub inline_meta_len: u32,
 }
-/// Computes metadata page need for relocating a batch of tail parts (`batch_meta_need` in `idle_tail.c`).
+
+/// Metadata pages a batch of relocated parts needs when each may gain `nto` extents.
 pub fn batch_tail_meta_need(
-    BatchTailMetaNeedArgs {
-        total_extents,
-        extents_off,
-        inline_meta_len,
-        dir_meta,
-        nto,
-        page_payload,
-        extent_size,
-        extlist_cap,
-    }: BatchTailMetaNeedArgs<'_, '_, '_>,
+    parts: impl Iterator<Item = TailPartMeta>,
+    dir_meta: u32,
+    nto: u32,
+    extlist_cap: u32,
 ) -> u32 {
-    let mut want_meta = dir_meta;
-    let n = total_extents.len().min(extents_off.len()).min(inline_meta_len.len());
-    for i in 0..n {
-        let extents = 2u32.saturating_mul(total_extents[i]).saturating_add(nto);
-        let used_hdr = extents_off[i].saturating_add(inline_meta_len[i]);
-        let inline_extents = page_payload.saturating_sub(used_hdr) / extent_size.max(1);
-        let extra = extents.saturating_sub(inline_extents);
-        want_meta = want_meta.saturating_add(1 + extra.div_ceil(extlist_cap.max(1)));
-    }
-    want_meta
+    let need = |p: TailPartMeta| {
+        let extents = 2u32.saturating_mul(p.total_extents).saturating_add(nto);
+        let used_hdr = p.extents_off.saturating_add(p.inline_meta_len);
+        let inline_extents = (SIFT_PAGE_PAYLOAD as u32).saturating_sub(used_hdr) / size_of::<TailExtent>() as u32;
+        1 + extents.saturating_sub(inline_extents).div_ceil(extlist_cap)
+    };
+    parts.fold(dir_meta, |sum, p| sum.saturating_add(need(p)))
 }
 
 /// Computes the next shrunk cut block during idle-tail relocation window search (`idle_tail.c`).

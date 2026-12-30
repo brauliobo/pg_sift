@@ -47,7 +47,6 @@ use crate::preagg::derived::abi::{
     SiftConnStamp, SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
     SiftDerivedSourcePart,
 };
-use crate::preagg::derived::ops::SiftExtentC;
 use crate::preagg::derived_maint_api::check::CCheckMetaTotals;
 use crate::preagg::derived_maint_api::tail::{CPartTailInfo, CTailCoarse};
 use crate::preagg::distinct::SiftDictEnc;
@@ -56,12 +55,13 @@ use crate::shared::{CPreaggGran, SiftPartDesc};
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
+use sift_abi::ffi::CSiftExtent;
 use sift_abi::ffi::CSiftGranuleDesc;
 const SKIP_HELD_SNAPSHOT: c_int = 12;
 const SKIP_OLTP_PRESSURE: c_int = sift_pg_base::abi::consts::SIFT_SKIP_PACER_OLTP as c_int;
 #[derive(Copy, Clone)]
 struct CDerivedTailPart {
-    stream: *const SiftExtentC,
+    stream: *const CSiftExtent,
     nstream: u32,
     _pad: [u8; 4],
 }

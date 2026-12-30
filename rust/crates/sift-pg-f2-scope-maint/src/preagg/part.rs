@@ -12,7 +12,6 @@ pub(crate) use crate::host::{sift_f2d_f24_ext_write_allowed, sift_r3_rb_granule_
 use crate::preagg::api::abi::{CColDeltaPatch, CF2Store, CPart};
 use crate::preagg::delta::SiftStrCellC;
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
-use crate::preagg::derived::ops::SiftExtentC;
 use crate::preagg::derived_ledger_api::record_granule_span;
 use crate::shared::{
     CDerivedListHdr, CPreaggPart, CSiftU64Set, SIFT_PAG_WIRE_COMPACT, SIFT_PAG_WIRE_LEGACY_V2, SiftPartBuf,
@@ -22,6 +21,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::SIFT_CELL_INT;
+use sift_abi::ffi::CSiftExtent;
 use sift_f2_preagg::wire::{PreaggCubeDesc, WireLayout, detect_wire_layout};
 use sift_pg_base::abi::consts::SIFT_CDCOL_IS_NULL;
 pub use sift_pg_base::pg::mcxt_switch as pg_memctx_switch;
@@ -263,7 +263,7 @@ pub(crate) unsafe fn excl_union_u16(
         n as u16
     }
 }
-pub(crate) fn tail_blocks_from(ext: &[SiftExtentC], cut: u32) -> u64 {
+pub(crate) fn tail_blocks_from(ext: &[CSiftExtent], cut: u32) -> u64 {
     let mut blocks = 0u64;
 
     for e in ext {
@@ -275,7 +275,7 @@ pub(crate) fn tail_blocks_from(ext: &[SiftExtentC], cut: u32) -> u64 {
 
     blocks
 }
-pub(crate) fn tail_stream_hi(stream: &[SiftExtentC]) -> u32 {
+pub(crate) fn tail_stream_hi(stream: &[CSiftExtent]) -> u32 {
     let mut hi = 0u32;
 
     for e in stream {

@@ -84,7 +84,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                 u64::from(l.v3),
                 lv as u32 as u64,
                 nl as u32 as u64,
-                l.validated.part_gen,
+                l.validated.version,
                 u64::from(l.validated.count),
                 l.resume.src_gen,
                 u64::from(l.resume.granule),
@@ -102,7 +102,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                 link.src_gen == epoch.src_gen
                     && u64::from(link.src_ndead) < epoch.ndead
                     && link.src_dv_gen <= epoch.dv_gen
-                    && ledger.validated.part_gen > 0,
+                    && ledger.validated.version > 0,
             ))
         }
         7 => {

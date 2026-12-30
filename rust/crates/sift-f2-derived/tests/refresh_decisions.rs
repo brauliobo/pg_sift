@@ -51,7 +51,7 @@ fn parallel_admission_fills_the_cap_or_one_part_per_participant() {
 fn carried_parts_mark_work_left_inside_the_window() {
     let run = |disp: PartDisp, outside| {
         let mut r = SiftDerivedRun::default();
-        r.carried(disp as u8, outside);
+        r.carried(disp, outside);
         (r.did_work, r.more, r.remaining_after)
     };
     assert_eq!(run(PartDisp::UnsettledCarry, false), (true, false, false));

@@ -14,6 +14,7 @@ const RECORD_BYTES: u64 = DerivedRecord::WIRE_SIZE as u64;
 const MAX_RECORDS: u64 = PG_MAX_ALLOC_SIZE as u64 / RECORD_BYTES;
 
 pub const DEFER_BUDGET: u16 = 1 << 0;
+pub(crate) const DEFER_LOCK_WAITER: u16 = 1 << 1;
 pub const DEFER_CURSOR: u16 = 1 << 2;
 pub(crate) const DEFER_UNSETTLED_CARRY: u16 = 1 << 3;
 

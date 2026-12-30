@@ -4,8 +4,7 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::host_alloc_bytes;
 use crate::preagg::derived::abi::{DerivedBranchEntry, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord};
 use crate::preagg::derived::epochs::{SiftDerivedEpoch, SiftDerivedWatermark, sift_derived_epoch_digest};
-use crate::preagg::derived::ledger::{from_wire_epoch, to_wire_epoch};
-use crate::preagg::derived::ops::to_wire_branch;
+use crate::preagg::derived::ledger::validated_epochs;
 use crate::preagg::format_24_ext_write_allowed;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -17,10 +16,6 @@ use sift_f2_derived::host_io::dir::{
 use sift_f2_derived::host_io::epochs::{OldEpochTree, read_epoch_chain_io, read_epoch_tree_io};
 use sift_f2_derived::host_io::v4_write::{OldV4Dir, V4RootMeta, write_v4_dir_io, write_v4_dir_stream_io};
 use sift_f2_derived::host_io::{DerivedPageHost, DerivedRecReader, DerivedRecStream};
-use sift_f2_wire::epoch_wire::{
-    SiftConnStamp as WireConnStamp, SiftDerivedEpoch as WireEpoch, SiftDerivedResumeCursor as WireResume,
-    SiftDerivedWatermark as WireWatermark,
-};
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
 pub type SiftPageReadTryFn = unsafe extern "C" fn(*mut c_void, u32, *mut u8, *mut SiftErrBuf) -> SiftStatus;
@@ -120,16 +115,9 @@ impl DerivedRecStream for CRecStream {
         }
     }
 }
-fn to_wire_wm(w: &SiftDerivedWatermark) -> WireWatermark {
-    WireWatermark { version: w.part_gen, head: w.head, count: w.count }
-}
-unsafe fn extract_epochs(ptr: *const SiftDerivedEpoch, n: usize) -> Vec<WireEpoch> {
-    if ptr.is_null() || n == 0 {
-        return Vec::new();
-    }
-    unsafe { opt_slice(ptr, n) }.iter().map(to_wire_epoch).collect()
-}
-fn build_root_meta<'a>(led: &SiftDerivedLedger, epochs_wire: &'a [WireEpoch], ext_allowed: bool) -> V4RootMeta<'a> {
+/// # Safety
+/// As [`validated_epochs`].
+unsafe fn root_meta<'a>(led: &'a SiftDerivedLedger) -> V4RootMeta<'a> {
     unsafe {
         let mut lh = [0u8; 48];
         sift_pg_base::guard::copy_opt(
@@ -137,60 +125,26 @@ fn build_root_meta<'a>(led: &SiftDerivedLedger, epochs_wire: &'a [WireEpoch], ex
             lh.as_mut_ptr(),
             48,
         );
-        let cert = [
-            WireConnStamp {
-                lineage: led.certified_lookup[0].lineage,
-                xmin: led.certified_lookup[0].xmin,
-                reserved: led.certified_lookup[0].reserved,
-            },
-            WireConnStamp {
-                lineage: led.certified_lookup[1].lineage,
-                xmin: led.certified_lookup[1].xmin,
-                reserved: led.certified_lookup[1].reserved,
-            },
-        ];
-        let digest = sift_derived_epoch_digest(led.epochs.cast_const(), led.validated.count);
-        let resume = WireResume { src_gen: led.resume.src_gen, granule: led.resume.granule, flags: led.resume.flags };
         V4RootMeta {
             link_header_bytes: lh,
             link_mode: led.header.link_mode,
             nrecords: led.n.max(0) as usize,
             has_dv: led.has_dv,
             lookup_certified: led.lookup_certified,
-            certified_lookup: cert,
+            certified_lookup: led.certified_lookup,
             has_diag: led.has_diag,
             diag_flags: led.diag_flags,
             diag_dirty_granules: led.diag_dirty_granules,
             total_slack_bytes: led.total_slack_bytes,
             corr_ack_seq: led.corr_ack_seq,
             next_slice_id: led.next_slice_id,
-            resume,
-            validated: to_wire_wm(&led.validated),
-            epochs: epochs_wire,
-            epoch_digest: digest,
-            ext_write_allowed: ext_allowed,
+            resume: led.resume,
+            validated: led.validated,
+            epochs: validated_epochs(led),
+            epoch_digest: sift_derived_epoch_digest(led.epochs, led.validated.count),
+            ext_write_allowed: format_24_ext_write_allowed(),
         }
     }
-}
-unsafe fn prepare_epoch_read(
-    host: &SiftDerivedIoHostC,
-    mark: &SiftDerivedWatermark,
-    check: *const SiftDerivedEpoch,
-) -> (CPageHost, WireWatermark, Option<Vec<WireEpoch>>) {
-    unsafe {
-        let wm = to_wire_wm(mark);
-        let chk = (!check.is_null()).then(|| extract_epochs(check, wm.count as usize));
-        (CPageHost(*host), wm, chk)
-    }
-}
-unsafe fn extract_wire_branches(
-    root_branches: *const DerivedBranchEntry,
-    nroot_branches: c_int,
-) -> Vec<sift_f2_wire::epoch_wire::DerivedBranchEntry> {
-    if root_branches.is_null() || nroot_branches <= 0 {
-        return Vec::new();
-    }
-    unsafe { opt_slice(root_branches, nroot_branches.max(0) as usize) }.iter().copied().map(to_wire_branch).collect()
 }
 unsafe fn write_dir_out_result(
     blocks: &[u32],
@@ -216,9 +170,9 @@ pub(crate) unsafe fn sift_rs_derived_read_epochs_io(
     pages_read_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut h, wm, chk) = prepare_epoch_read(host, mark, check);
+        let check = (!check.is_null()).then(|| opt_slice(check, mark.count as usize));
         let collect = !ledger.is_null();
-        let res = read_epoch_chain_io(&mut h, &wm, chk.as_deref(), collect)?;
+        let res = read_epoch_chain_io(&mut CPageHost(*host), mark, check, collect)?;
 
         if let Some(led) = ledger.as_mut() {
             led.epochs_rev = res.is_rev;
@@ -229,10 +183,7 @@ pub(crate) unsafe fn sift_rs_derived_read_epochs_io(
                 dst.copy_from_slice(&res.blocks);
             }
             if !led.epochs.is_null() && !res.epochs.is_empty() {
-                let dst = opt_slice_mut(led.epochs, res.epochs.len());
-                for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
-                    *d = from_wire_epoch(*e);
-                }
+                opt_slice_mut(led.epochs, res.epochs.len()).copy_from_slice(&res.epochs);
             }
         }
         *same_out = res.same;
@@ -252,9 +203,9 @@ pub(crate) unsafe fn sift_rs_derived_read_epoch_tree_io(
     pages_read_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut h, wm, chk) = prepare_epoch_read(host, mark, check);
+        let check = (!check.is_null()).then(|| opt_slice(check, mark.count as usize));
         let collect = !ledger.is_null();
-        let res = read_epoch_tree_io(&mut h, &CAbiHost, &wm, levels, expected_pages, chk.as_deref(), collect)?;
+        let res = read_epoch_tree_io(&mut CPageHost(*host), &CAbiHost, mark, levels, expected_pages, check, collect)?;
 
         if let Some(led) = ledger.as_mut() {
             let base_blk = led.nblocks.max(0) as usize;
@@ -264,10 +215,7 @@ pub(crate) unsafe fn sift_rs_derived_read_epoch_tree_io(
             }
             led.nblocks = (base_blk + res.blocks.len()) as i32;
             if !led.epochs.is_null() && !res.epochs.is_empty() {
-                let dst = opt_slice_mut(led.epochs, res.epochs.len());
-                for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
-                    *d = from_wire_epoch(*e);
-                }
+                opt_slice_mut(led.epochs, res.epochs.len()).copy_from_slice(&res.epochs);
             }
             led.epoch_nleaves = res.leaf_ends.len() as i32;
             if !res.leaf_ends.is_empty() {
@@ -303,30 +251,24 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_stream(
     root_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut h, led, epochs, ext_ok) = {
-            let led = &*ledger;
-            let ep = extract_epochs(led.epochs.cast_const(), led.validated.count as usize);
-            (CPageHost(*host), led, ep, format_24_ext_write_allowed())
-        };
-        let meta = build_root_meta(led, &epochs, ext_ok);
+        let meta = root_meta(&*ledger);
         let mut st = CRecStream(stream_ctx);
-        let res = write_v4_dir_stream_io(&mut h, &mut st, &CAbiHost, &meta, generation, allow_lz4)?;
+        let res = write_v4_dir_stream_io(&mut CPageHost(*host), &mut st, &CAbiHost, &meta, generation, allow_lz4)?;
         copy_blocks_out(&res.blocks, blocks_out, nblocks_out);
         *root_out = res.root_blk;
         Ok(())
     }
 }
-unsafe fn prepare_dir_write_base(
-    host: *const SiftDerivedIoHostC,
-    led: &SiftDerivedLedger,
-    root_branches: *const DerivedBranchEntry,
-    nroot_branches: c_int,
-) -> (CPageHost, &SiftDerivedLedger, Vec<WireEpoch>, bool, Vec<sift_f2_wire::epoch_wire::DerivedBranchEntry>) {
-    unsafe {
-        let ep = extract_epochs(led.epochs.cast_const(), led.validated.count as usize);
-        let rb = extract_wire_branches(root_branches, nroot_branches);
-        (CPageHost(*host), led, ep, format_24_ext_write_allowed(), rb)
+/// The leaf ends and pages of a published directory whose leaves may be kept.
+///
+/// # Safety
+/// `p` owns the arrays its counters describe, unless they are null.
+unsafe fn old_leaves(p: &SiftDerivedLedger) -> Option<(&[c_int], &[u32])> {
+    if p.nleaves <= 0 || p.leaf_end.is_null() || p.blocks.is_null() {
+        return None;
     }
+    let ends = unsafe { opt_slice(p.leaf_end, p.nleaves as usize) };
+    Some((ends, unsafe { opt_slice(p.blocks, p.nblocks.max(0) as usize) }))
 }
 pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
     host: &SiftDerivedIoHostC,
@@ -344,55 +286,34 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
     root_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut h, led, epochs, ext_ok, rb_vec) = prepare_dir_write_base(host, ledger, root_branches, nroot_branches);
-        let mut old_ep_vec = Vec::new();
-        let old_parts = {
-            if let Some(p) = previous.as_ref()
-                && p.v4
-                && p.nleaves > 0
-                && !p.leaf_end.is_null()
-                && !p.blocks.is_null()
-            {
-                let ends = opt_slice(p.leaf_end.cast_const(), p.nleaves.max(0) as usize);
-                let blks = opt_slice(p.blocks.cast_const(), p.nblocks.max(0) as usize);
-                let ep_meta = if p.epoch_levels > 0
-                    && p.epoch_nleaves > 0
-                    && p.epoch_pages > 0
-                    && !p.epochs.is_null()
-                    && !p.epoch_leaf_end.is_null()
-                {
-                    old_ep_vec = extract_epochs(p.epochs.cast_const(), p.validated.count as usize);
-                    let e_ends = opt_slice(p.epoch_leaf_end.cast_const(), p.epoch_nleaves.max(0) as usize);
-                    let ep_off = (p.nblocks as usize).saturating_sub(p.epoch_pages as usize);
-                    let e_blks = opt_slice(p.blocks.add(ep_off).cast_const(), p.epoch_pages as usize);
-                    Some((e_ends, e_blks, usize::from(p.epoch_levels)))
-                } else {
-                    None
-                };
-                Some((p.n.max(0) as usize, ends, blks, p.root_blk, ep_meta))
-            } else {
-                None
-            }
-        };
-        let meta = build_root_meta(led, &epochs, ext_ok);
-        let old_dir = old_parts.map(|(nrec, ends, blks, rblk, ep_m)| OldV4Dir {
-            nrecords: nrec,
-            leaf_ends: ends,
-            blocks: blks,
-            root_blk: rblk,
-            validate_only,
-            root_branches: &rb_vec,
-            old_epoch_tree: ep_m.map(|(e_ends, e_blks, lv)| OldEpochTree {
-                epochs: &old_ep_vec,
-                leaf_ends: e_ends,
-                blocks: e_blks,
-                levels: lv,
-            }),
+        let meta = root_meta(ledger);
+        let old_dir = previous.as_ref().filter(|p| p.v4).and_then(|p| {
+            let (leaf_ends, blocks) = old_leaves(p)?;
+            let has_epoch_tree = p.epoch_levels > 0
+                && p.epoch_nleaves > 0
+                && p.epoch_pages > 0
+                && !p.epochs.is_null()
+                && !p.epoch_leaf_end.is_null();
+            let epoch_blocks = (p.nblocks as usize).saturating_sub(p.epoch_pages as usize);
+            Some(OldV4Dir {
+                nrecords: p.n.max(0) as usize,
+                leaf_ends,
+                blocks,
+                root_blk: p.root_blk,
+                validate_only,
+                root_branches: opt_slice(root_branches, nroot_branches.max(0) as usize),
+                old_epoch_tree: has_epoch_tree.then(|| OldEpochTree {
+                    epochs: validated_epochs(p),
+                    leaf_ends: opt_slice(p.epoch_leaf_end, p.epoch_nleaves as usize),
+                    blocks: opt_slice(p.blocks.add(epoch_blocks), p.epoch_pages as usize),
+                    levels: usize::from(p.epoch_levels),
+                }),
+            })
         });
         let mut cur_r = CRecReader(ptr::from_ref(ledger).cast_mut());
         let mut prev_r_opt = (!previous.is_null()).then(|| CRecReader(previous.cast_mut()));
         let res = write_v4_dir_io(
-            &mut h,
+            &mut CPageHost(*host),
             &mut cur_r,
             prev_r_opt.as_mut(),
             &CAbiHost,
@@ -476,52 +397,27 @@ pub(crate) unsafe fn sift_rs_derived_v2_v3_dir_write(
     root_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut h, led, epochs, ext_ok, rb_vec) = prepare_dir_write_base(host, ledger, root_branches, nroot_branches);
-        let mut old_ep_vec = Vec::new();
-        let old_parts = {
-            if let Some(p) = previous.as_ref()
-                && p.keyed
-                && !p.v4
-                && p.nleaves > 0
-                && !p.leaf_end.is_null()
-                && !p.blocks.is_null()
-            {
-                let ends = opt_slice(p.leaf_end.cast_const(), p.nleaves.max(0) as usize);
-                let blks = opt_slice(p.blocks.cast_const(), p.nblocks.max(0) as usize);
-                if p.validated.count > 0 && !p.epochs.is_null() {
-                    old_ep_vec = extract_epochs(p.epochs.cast_const(), p.validated.count as usize);
-                }
-                Some((
-                    p.n.max(0) as usize,
-                    p.v3,
-                    p.lookup_certified,
-                    ends,
-                    blks,
-                    p.epochs_rev,
-                    p.validated.head != u32::MAX,
-                ))
-            } else {
-                None
-            }
-        };
-        let meta = build_root_meta(led, &epochs, ext_ok);
-        let old_dir = old_parts.map(|(nrec, ov3, ocert, ends, blks, ep_rev, has_ep_head)| OldV2V3Dir {
-            nrecords: nrec,
-            v3: ov3,
-            lookup_certified: ocert,
-            leaf_ends: ends,
-            blocks: blks,
-            validate_only,
-            root_branches: &rb_vec,
-            epochs: &old_ep_vec,
-            epochs_rev: ep_rev,
-            has_epoch_head: has_ep_head,
+        let meta = root_meta(ledger);
+        let old_dir = previous.as_ref().filter(|p| p.keyed && !p.v4).and_then(|p| {
+            let (leaf_ends, blocks) = old_leaves(p)?;
+            Some(OldV2V3Dir {
+                nrecords: p.n.max(0) as usize,
+                v3: p.v3,
+                lookup_certified: p.lookup_certified,
+                leaf_ends,
+                blocks,
+                validate_only,
+                root_branches: opt_slice(root_branches, nroot_branches.max(0) as usize),
+                epochs: validated_epochs(p),
+                epochs_rev: p.epochs_rev,
+                has_epoch_head: p.validated.head != u32::MAX,
+            })
         });
         let mut cur_r = CRecReader(ptr::from_ref(ledger).cast_mut());
         let mut prev_r_opt = (!previous.is_null()).then(|| CRecReader(previous.cast_mut()));
         let mut st_opt = (!stream_ctx.is_null()).then(|| CRecStream(stream_ctx));
         let res = write_v2_v3_dir_io(
-            &mut h,
+            &mut CPageHost(*host),
             &mut cur_r,
             st_opt.as_mut(),
             prev_r_opt.as_mut(),

@@ -1,44 +1,15 @@
-use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
-use crate::f2::preagg::pdl::derived_am::sift_derived_part_id;
-use sift_abi::handles::{SiftColMetaPageData, SiftDerivedBase};
-#[inline]
-unsafe fn sift_host_derived_status_run_pg(
-    row: *mut c_void,
-    heap: *mut sift_abi::HostRel,
-    base: *mut c_void,
-    index: *mut sift_abi::HostRel,
-    read_cb: unsafe extern "C" fn(
-        *mut sift_abi::HostRel,
-        *mut c_void,
-        *mut sift_abi::HostRel,
-        *const c_void,
-        bool,
-        *mut CDerivedStatusReadOut,
-    ),
-    due_cb: unsafe extern "C" fn(u8, bool, bool, i64, i64, i64, i64, *const SiftDerivedDirty) -> *const c_char,
-) {
-    unsafe {
-        crate::f2::preagg::pdl::derived_run::sift_host_derived_status_run_pg(row, heap, base, index, read_cb, due_cb)
-    }
-}
 use super::step::sift_derived_needs_refresh;
 use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_DERIVED_STALE;
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::common::{
-    SIFT_AM_PREAGG, SIFT_AM_SCOPE, SIFT_DERIVED_BUILDING, SIFT_DERIVED_DETACHED, SIFT_DERIVED_DIAG_HAS_DIRTY,
-    SIFT_DERIVED_READY,
+    SIFT_DERIVED_BUILDING, SIFT_DERIVED_DETACHED, SIFT_DERIVED_DIAG_HAS_DIRTY, SIFT_DERIVED_READY, host_alloc_array,
 };
-use crate::f2::preagg::derived::abi::{
-    SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord, SiftDerivedResumeCursor,
-};
+use crate::f2::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord};
 use crate::f2::preagg::derived::demand::sift_derived_same_base;
 use crate::f2::preagg::derived::epochs::sift_derived_epoch_pages;
+use crate::f2::preagg::derived::ledger::{ledger_records, payload_reps, slack_bytes};
 use crate::f2::preagg::derived::maintenance::sift_host_derived_inspect_meta_info;
-use crate::f2::preagg::derived::status::{
-    sift_derived_cached_diag_applies, sift_derived_dirty_quiet, sift_derived_lag_asks_pairs,
-    sift_derived_lag_asks_refresh, sift_derived_lag_text, sift_derived_maint_due, sift_derived_payload_reps,
-    sift_derived_plan_is_incremental, sift_derived_slack_bytes, sift_derived_within_diag_budget,
-};
 use crate::f2::preagg::derived_host_plan::{
     sift_host_derived_inspect_check_dirty, sift_host_derived_inspect_close_lplanner,
     sift_host_derived_inspect_dirty_exact, sift_host_derived_scope_pairs_changed,
@@ -48,14 +19,18 @@ use crate::f2::preagg::derived_ledger_api::sift_derived_get;
 use crate::f2::preagg::derived_run::{
     sift_host_derived_base_has_rel, sift_host_derived_bound, sift_host_derived_identity, sift_host_derived_pstrdup,
 };
-use crate::f2::preagg::pdl::derived_run::{sift_host_derived_check_interrupts, sift_host_derived_note_unusable_pg};
-use crate::host::{host_alloc_bytes, sift_horizon_read_unguard, sift_lookup_impact_label};
+use crate::f2::preagg::pdl::derived_am::sift_derived_part_id;
+use crate::f2::preagg::pdl::derived_run::{
+    sift_host_derived_check_interrupts, sift_host_derived_note_unusable_pg, sift_host_derived_status_run_pg,
+};
+use crate::host::{sift_horizon_read_unguard, sift_lookup_impact_label};
 use crate::shared::SiftPartDesc;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::handles::{SiftColMetaPageData, SiftDerivedBase};
 use sift_f2_derived::record::is_synthetic_gen;
-use sift_f2_derived::status::SiftDerivedDirty;
+use sift_f2_derived::status::{DiagSizes, SiftDerivedDirty, cached_diag_applies, within_diag_budget};
+use sift_pg_base::guard::opt_slice_mut;
 type DerivedPartFn = unsafe extern "C" fn(*mut sift_abi::HostRel, u64, *const SiftPartDesc, *mut c_void);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -104,15 +79,16 @@ pub unsafe extern "C" fn sift_derived_inspect_parts(
             ptr::null_mut()
         };
         sift_derived_ledger_read(index, meta, &mut ledger, false);
-        let reps = host_alloc_bytes((ledger.n.max(1) as usize) * size_of::<c_int>(), false).cast::<c_int>();
-        let n = sift_derived_payload_reps(ledger.records, ledger.n, false, reps);
+        let records = ledger_records(&ledger);
+        let reps = host_alloc_array::<c_int>(records.len(), false);
+        let n = payload_reps(records, false, opt_slice_mut(reps, records.len()));
         if let Some(cb) = visit {
             let reps_s = sift_pg_base::guard::opt_slice(reps, (n) as usize);
             for i in 0..n {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
                 sift_host_derived_check_interrupts();
                 let idx = reps_s[i as usize];
-                cb(index, u64::from(part_id), &(*ledger.records.add(idx as usize)).part, arg);
+                cb(index, u64::from(part_id), &records[idx as usize].part, arg);
                 drop(_mcxt);
                 MemoryContextReset(scratch.cast());
             }
@@ -183,8 +159,12 @@ pub unsafe extern "C" fn sift_derived_note_unusable(
         sift_host_derived_note_unusable_pg(index, st, arm);
     }
 }
-unsafe fn plan_is_inc_cb(parts: *const c_void, nparts: c_int, dirty_parts: u64) -> bool {
-    unsafe { sift_derived_plan_is_incremental(parts.cast(), nparts, dirty_parts) }
+const LAG_TEXT_CAP: usize = 384;
+fn lag_buffer(text: &str) -> [u8; LAG_TEXT_CAP] {
+    let mut buffer = [0; LAG_TEXT_CAP];
+    let n = text.len().min(LAG_TEXT_CAP - 1);
+    buffer[..n].copy_from_slice(&text.as_bytes()[..n]);
+    buffer
 }
 unsafe fn derived_dirty_summary(
     heap: *mut sift_abi::HostRel,
@@ -210,13 +190,13 @@ unsafe fn derived_dirty_summary(
         } else {
             0
         };
-        let exact_budget = sift_derived_within_diag_budget(
-            u64::from(mi.derived_links),
-            mi.base_npartitions,
-            mi.base_total_rows,
-            mi.granule_rows.max(1),
-            ep_pages,
-        );
+        let exact_budget = within_diag_budget(DiagSizes {
+            links: u64::from(mi.derived_links),
+            base_partitions: mi.base_npartitions,
+            base_rows: mi.base_total_rows,
+            granule_rows: mi.granule_rows,
+            epoch_pages: ep_pages,
+        });
         let mut synced = lr.header.synced_base_manifest_version;
         if state == SIFT_DERIVED_READY
             && synced > 0
@@ -231,7 +211,7 @@ unsafe fn derived_dirty_summary(
         dirty.resume_pending = lr.resume.src_gen != 0;
         let mut lplanner_buf = [0u64; 40];
         let mut spec = ptr::null();
-        let kind = sift_host_derived_inspect_check_dirty(
+        sift_host_derived_inspect_check_dirty(
             heap,
             index,
             binding.cast(),
@@ -242,7 +222,7 @@ unsafe fn derived_dirty_summary(
             lplanner_buf.as_mut_ptr().cast(),
             &mut spec,
         );
-        if state == SIFT_DERIVED_READY && sift_derived_dirty_quiet(&dirty) {
+        if state == SIFT_DERIVED_READY && dirty.quiet() {
             dirty.col_delta_present = mi.has_base_col_delta;
             if !dirty.col_delta_present {
                 sift_host_derived_inspect_close_lplanner(lplanner_buf.as_mut_ptr().cast());
@@ -251,10 +231,9 @@ unsafe fn derived_dirty_summary(
                 return dirty;
             }
         }
-        let _ = (kind, SIFT_AM_PREAGG, SIFT_AM_SCOPE, SiftDerivedResumeCursor::default);
         if !exact_budget {
             sift_host_derived_inspect_close_lplanner(lplanner_buf.as_mut_ptr().cast());
-            if sift_derived_cached_diag_applies(state == SIFT_DERIVED_READY, &dirty, synced, mi.base_manifest_ver)
+            if cached_diag_applies(state == SIFT_DERIVED_READY, &dirty, synced, mi.base_manifest_ver)
                 && lr.has_diag
                 && (lr.diag_flags & SIFT_DERIVED_DIAG_HAS_DIRTY) != 0
             {
@@ -274,7 +253,6 @@ unsafe fn derived_dirty_summary(
             spec.cast(),
             lplanner_buf.as_mut_ptr().cast(),
             &mut dirty,
-            plan_is_inc_cb,
         );
         if !full.records.is_null() {
             sift_host_free(full.records);
@@ -285,16 +263,15 @@ unsafe fn derived_dirty_summary(
         dirty
     }
 }
-unsafe extern "C" fn status_read_cb(
+pub(crate) unsafe fn status_read(
     heap: *mut sift_abi::HostRel,
     base: *mut c_void,
     index: *mut sift_abi::HostRel,
     meta: *const c_void,
     check_lag: bool,
-    out: *mut CDerivedStatusReadOut,
+    out: &mut CDerivedStatusReadOut,
 ) {
     unsafe {
-        let out = &mut *out;
         let guarded = sift_horizon_read_guard(index);
         let mut ledger = SiftDerivedLedger::default();
         let mut scope_root = SiftDerivedRecord::default();
@@ -314,24 +291,17 @@ unsafe extern "C" fn status_read_cb(
         out.state = state;
         out.dirty = dirty;
         if state == SIFT_DERIVED_READY {
-            let needs = sift_derived_lag_asks_refresh(&dirty, mi.is_scope) && sift_derived_needs_refresh(heap, index);
-            let pairs = sift_derived_lag_asks_pairs(&dirty, mi.is_scope, needs)
+            let needs = dirty.lag_asks_refresh(mi.is_scope) && sift_derived_needs_refresh(heap, index);
+            let pairs = dirty.lag_asks_pairs(mi.is_scope, needs)
                 && has_scope_root
                 && scope_root.link.derived_gen != 0
                 && sift_host_derived_scope_pairs_changed(index, &scope_root);
-            let mut text = [0; 384];
-            let has_lag = sift_derived_lag_text(
-                &dirty,
-                mi.is_scope,
-                needs,
-                pairs,
-                sift_lookup_impact_label(dirty.lookup_kinds),
-                text.as_mut_ptr(),
-                text.len(),
-            );
-            out.lagging = has_lag;
-            if has_lag && check_lag {
-                out.derived_lag = sift_host_derived_pstrdup(text.as_ptr());
+            let label = CStr::from_ptr(sift_lookup_impact_label(dirty.lookup_kinds));
+            let label = label.to_str().unwrap_or_default();
+            let lag = dirty.lag_text(mi.is_scope, needs, pairs, label).map(|text| lag_buffer(&text));
+            out.lagging = lag.is_some();
+            if let Some(text) = lag.filter(|_| check_lag) {
+                out.derived_lag = sift_host_derived_pstrdup(text.as_ptr().cast());
             }
         }
         if ledger.has_diag {
@@ -342,13 +312,21 @@ unsafe extern "C" fn status_read_cb(
             out.slack_bytes = 0;
         } else if mi.is_scope && mi.derived_links == 1 && has_scope_root {
             out.has_slack = true;
-            out.slack_bytes = sift_derived_slack_bytes(&scope_root, 1) as i64;
-        } else if mi.is_scope && !ledger.v3 && sift_derived_within_diag_budget(u64::from(mi.derived_links), 0, 0, 1, 0)
+            out.slack_bytes = slack_bytes(core::slice::from_ref(&scope_root)) as i64;
+        } else if mi.is_scope
+            && !ledger.v3
+            && within_diag_budget(DiagSizes {
+                links: u64::from(mi.derived_links),
+                base_partitions: 0,
+                base_rows: 0,
+                granule_rows: 1,
+                epoch_pages: 0,
+            })
         {
             let mut full = <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed();
             sift_derived_ledger_read(index, meta.cast(), &mut full, false);
             out.has_slack = true;
-            out.slack_bytes = sift_derived_slack_bytes(full.records, full.n) as i64;
+            out.slack_bytes = slack_bytes(ledger_records(&full)) as i64;
             if !full.records.is_null() {
                 sift_host_free(full.records);
                 sift_host_free(full.blocks);
@@ -360,29 +338,6 @@ unsafe extern "C" fn status_read_cb(
         sift_horizon_read_unguard(index, guarded);
     }
 }
-unsafe extern "C" fn status_due_cb(
-    state: u8,
-    lagging: bool,
-    is_scope: bool,
-    reusable_blocks: i64,
-    high_water: i64,
-    rel_blocks: i64,
-    tail_blocks: i64,
-    dirty: *const SiftDerivedDirty,
-) -> *const c_char {
-    unsafe {
-        sift_derived_maint_due(
-            state,
-            lagging,
-            is_scope,
-            reusable_blocks as u64,
-            high_water,
-            rel_blocks,
-            tail_blocks,
-            &*dirty,
-        )
-    }
-}
 pub unsafe extern "C" fn sift_derived_status(
     row: *mut sift_abi::handles::StatusRow,
     heap: *mut sift_abi::HostRel,
@@ -391,7 +346,7 @@ pub unsafe extern "C" fn sift_derived_status(
 ) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_STATUS);
     unsafe {
-        sift_host_derived_status_run_pg(row.cast(), heap, base.cast(), index, status_read_cb, status_due_cb);
+        sift_host_derived_status_run_pg(row.cast(), heap, base.cast(), index);
     }
 }
 

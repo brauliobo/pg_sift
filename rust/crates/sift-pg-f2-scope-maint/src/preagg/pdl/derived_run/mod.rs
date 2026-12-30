@@ -2,8 +2,7 @@ use crate::f2::preagg::api::abi::{CColMetaPageData, CDerivedBase, CDerivedPredic
 use crate::f2::preagg::common::f2c_phase_visit;
 use crate::f2::preagg::derived::abi::DerivedBranchEntry;
 use crate::f2::preagg::derived::check::sift_derived_cell_value;
-use crate::f2::preagg::derived::status::sift_derived_state_label;
-use crate::f2::preagg::derived_maint_api::inspect::CDerivedStatusReadOut;
+use crate::f2::preagg::derived_maint_api::inspect::{CDerivedStatusReadOut, status_read};
 use crate::preagg::pdl::derived_am::derived_allows_async_refresh_rs;
 use crate::preagg::pdl::derived_bind::{derived_bind_rs, derived_kind_rs, sift_am_oid_is_derived};
 use crate::preagg::pdl::*;
@@ -29,19 +28,13 @@ pub(crate) struct StatusSubCtx {
     base: *mut u8,
     index: *mut sift_abi::HostRel,
     meta: *const c_void,
-    read_cb: unsafe extern "C" fn(
-        *mut sift_abi::HostRel,
-        *mut c_void,
-        *mut sift_abi::HostRel,
-        *const c_void,
-        bool,
-        *mut CDerivedStatusReadOut,
-    ),
     out: CDerivedStatusReadOut,
 }
 pub(crate) fn subxact_status_read(arg: *mut StatusSubCtx) {
     let c = unsafe { &mut *arg };
-    unsafe { (c.read_cb)(c.heap, c.base.cast(), c.index, c.meta, c.check_lag, &mut c.out) };
+    unsafe {
+        status_read(c.heap, c.base.cast(), c.index, c.meta, c.check_lag, &mut c.out);
+    }
 }
 /* ---- 1. Derived page raw reads, guard, and predicate C-ABI helpers ---- */
 pub(crate) unsafe fn sift_derived_read_root_branches_raw(

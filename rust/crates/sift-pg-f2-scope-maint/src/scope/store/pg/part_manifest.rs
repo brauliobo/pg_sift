@@ -368,32 +368,6 @@ pub(crate) unsafe fn sift_pg_derived_get<L, R>(l: *const L, idx: i32, out: *mut 
         })
     }
 }
-#[inline]
-pub(crate) unsafe fn sift_pg_derived_tail_take_extents(
-    to: *const CSiftExtent,
-    nto: i32,
-    ta: &mut i32,
-    tu: &mut u32,
-    need: u64,
-    out: &mut *mut CSiftExtent,
-    n_out: *mut i32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *out = ptr::null_mut();
-        *n_out = 0;
-        crate::scope::store::pg::pg_try_copy(|| {
-            *out = crate::f2::preagg::derived_maint_api::tail::sift_derived_tail_take_extents(
-                to.cast(),
-                nto,
-                ta,
-                tu,
-                need,
-                n_out,
-            )
-            .cast()
-        })
-    }
-}
 pub(crate) unsafe fn sift_pg_derived_ledger_account_part<L, R>(
     l: *mut L,
     r: *const R,

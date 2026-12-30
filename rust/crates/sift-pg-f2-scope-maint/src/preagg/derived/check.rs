@@ -1,47 +1,29 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
-use crate::preagg::derived::ops::decode_c_record;
+use crate::preagg::derived::ledger::{decode_record, ledger_records};
 use crate::shared::{SiftDropResult, SiftPartDesc};
 use core::ffi::{c_char, c_int};
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
-use sift_f2_derived::check::{
-    Linked, PlanDvCheckExtentArgs, Recorded, collect_packed_dv_src_gens, granules_agree, ledger_totals,
-    plan_dv_check_extent, totals_agree,
-};
+use sift_f2_derived::check::{Linked, Recorded, collect_packed_dv_src_gens, ledger_totals, totals_agree};
 use sift_f2_derived::retention::{PartAge, newest_xid, positions, vblock_span};
 use sift_pg_core::sys::root::col::abi::{SiftColValUnion, SiftColValue};
-pub(crate) unsafe fn sift_derived_source_extent(
-    records: *const SiftDerivedRecord,
-    n: c_int,
-    from: c_int,
-    src_gen: u64,
-    granules: &mut u32,
-    rows: &mut u64,
-) {
-    let records = unsafe { opt_slice(records, n.max(0) as usize) };
-    let rest = records.get(from.max(0) as usize..).unwrap_or_default();
-    let (mut spans, mut held) = (0u32, 0u64);
-    for r in rest.iter().take_while(|r| r.link.src_gen == src_gen) {
-        spans += decode_c_record(r).map_or(0, |r| r.granule_span());
-        held += r.part.nrows;
-    }
-    *granules = spans;
-    *rows = held;
+/// Granules and rows the leading records of `records` hold for source `src_gen`.
+pub(crate) fn source_extent(records: &[SiftDerivedRecord], src_gen: u64) -> (u32, u64) {
+    let held = records.iter().take_while(|r| r.link.src_gen == src_gen);
+    held.fold((0, 0), |(granules, rows), r| {
+        let span = decode_record(r).map_or(0, |r| r.granule_span());
+        (granules + span, rows + r.part.nrows)
+    })
 }
-pub(crate) fn sift_derived_granules_agree(base: u32, packed: u32, gen_: u64, l: &SiftDerivedLedger) -> bool {
-    let resumed = (l.resume.src_gen == gen_).then_some(l.resume.granule);
-    granules_agree(base, packed, l.header.synced_base_manifest_version, resumed)
-}
-pub(crate) fn sift_derived_totals_agree(
-    ledger: &SiftDerivedLedger,
+/// # Safety
+/// As [`ledger_records`].
+pub(crate) unsafe fn ledger_totals_agree(
+    l: &SiftDerivedLedger,
     meta_rows: u64,
     meta_bytes: u64,
     scope_base_rows: bool,
 ) -> bool {
-    let (l, records) = unsafe {
-        let l = &*ledger;
-        (l, opt_slice(l.records, l.n.max(0) as usize))
-    };
+    let records = unsafe { ledger_records(l) };
     let mut seen = std::collections::HashSet::with_capacity(records.len());
     let found = ledger_totals(records.iter().map(|r| {
         let linked = Linked {
@@ -144,11 +126,11 @@ pub unsafe fn sift_drop_add_tally(total: *mut SiftDropResult, part: *const SiftD
     t.parts_partial += p.parts_partial;
     t.parts_unsettled += p.parts_unsettled;
 }
-pub(crate) fn sift_derived_refresh_label(refresh: c_int) -> *const c_char {
+pub(crate) fn sift_derived_refresh_label(refresh: c_int) -> &'static str {
     match refresh {
-        2 => c"vacuum".as_ptr(),
-        3 => c"manual".as_ptr(),
-        _ => c"async".as_ptr(),
+        2 => "vacuum",
+        3 => "manual",
+        _ => "async",
     }
 }
 /// C-ABI mirror of `SiftCell` in `src/col/f2/preagg/v2.h`.
@@ -177,49 +159,11 @@ pub unsafe extern "C" fn sift_derived_cell_value(cell: *const SiftCell, kind: c_
     };
     value
 }
-pub(crate) unsafe fn sift_derived_packed_dv_src_gens(
-    records: &[SiftDerivedRecord],
-    n: c_int,
-    out_gens: *mut u64,
-) -> c_int {
-    unsafe {
-        let _nu = n.max(0) as usize;
-        let recs = records;
-        let tuples: Vec<(u64, u64, u32, u32)> =
-            recs.iter().map(|r| (r.link.src_gen, r.link.derived_gen, r.granule, r.link.flags)).collect();
-        let gens = collect_packed_dv_src_gens(&tuples);
-        if !gens.is_empty() {
-            opt_slice_mut(out_gens, gens.len()).copy_from_slice(&gens);
-        }
-        gens.len() as i32
-    }
-}
-pub(crate) fn sift_derived_plan_dv_check_extent(
-    batch_dv: bool,
-    has_delvec_sec: bool,
-    dv_base_matches: bool,
-    part_ngranules: u32,
-    part_nrows: u64,
-    rec_span: u32,
-    rest_granules: u32,
-    rest_rows: u64,
-    full_source_granules: u32,
-    ngranules_out: &mut u32,
-    nrows_out: &mut u64,
-    base_ng_out: &mut u32,
-) {
-    let e = plan_dv_check_extent(PlanDvCheckExtentArgs {
-        batch_dv,
-        has_delvec_sec,
-        dv_base_matches,
-        part_ngranules,
-        part_nrows,
-        rec_span,
-        rest_granules,
-        rest_rows,
-        full_source_granules,
-    });
-    *ngranules_out = e.ngranules;
-    *nrows_out = e.nrows;
-    *base_ng_out = e.base_ng;
+/// Lists the base parts whose deletion vector is packed into a summary, and returns how many there are.
+pub(crate) fn packed_dv_src_gens(records: &[SiftDerivedRecord], out: &mut [u64]) -> c_int {
+    let packed: Vec<_> =
+        records.iter().map(|r| (r.link.src_gen, r.link.derived_gen, r.granule, r.link.flags)).collect();
+    let gens = collect_packed_dv_src_gens(&packed);
+    out[..gens.len()].copy_from_slice(&gens);
+    gens.len() as c_int
 }

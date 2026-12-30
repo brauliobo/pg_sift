@@ -4,9 +4,9 @@ use crate::f2::preagg::pdl::derived_run::{
 };
 use crate::f2::preagg::pdl::derived_run::{sift_derived_guard_run_direct, sift_derived_guard_run_subxact};
 use crate::host::{host_alloc_bytes, sift_index_quarantined, sift_quarantine_planned};
-use crate::preagg::derived::abi::{DerivedBranchEntry, GRANULE_DIR_LEVELS, SiftDerivedLedger};
+use crate::preagg::derived::abi::{DerivedBranchEntry, SiftDerivedLedger};
 use crate::preagg::derived::io::{sift_rs_derived_v4_dir_write_cow, sift_rs_derived_v4_dir_write_stream};
-use crate::preagg::derived_ledger_api::dir::derived_tree_shape_levels;
+use crate::preagg::derived_ledger_api::dir::dir_levels;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -95,20 +95,8 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
             }
         }
         if validate {
-            let mut count = [0i32; GRANULE_DIR_LEVELS];
-            let mut offset = [0i32; GRANULE_DIR_LEVELS];
-            let mut levels: c_int = 0;
-            let mut npages: c_int = 0;
             let previous_ref = &*previous;
-            derived_tree_shape_levels(
-                V4_BRANCH_CAP as i32,
-                GRANULE_DIR_LEVELS as c_int,
-                previous_ref.nleaves,
-                count.as_mut_ptr(),
-                offset.as_mut_ptr(),
-                &mut levels,
-                &mut npages,
-            );
+            let (count, _, levels, _) = dir_levels(V4_BRANCH_CAP as i32, previous_ref.nleaves);
             if levels > 1 {
                 nroot = count[(levels - 2) as usize];
                 root_branches = host_alloc_bytes((nroot.max(1) as usize) * size_of::<DerivedBranchEntry>(), false)

@@ -20,19 +20,17 @@ use super::step::{
     sift_host_derived_step_open, sift_host_derived_step_watch_rel, sift_host_derived_tail_shrink_standby,
     sift_host_derived_wal_bytes, sift_host_derived_wants_restart_close, sift_host_derived_wants_restart_open,
 };
-use super::tail::{
-    CDerivedPreReclaim, derived_fresh_tail, derived_reclaim_after, derived_reclaim_due, derived_reclaim_pre,
-};
+use super::tail::{derived_fresh_tail, derived_reclaim_after, derived_reclaim_due, derived_reclaim_pre};
 use crate::host::sift_horizon_read_unguard;
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedLinkHeader};
 use crate::preagg::derived::demand::sift_derived_same_base;
-use crate::preagg::derived::refresh::{
-    sift_derived_needs_by_state, sift_derived_reclaim_floor, sift_derived_reclaim_owed, sift_derived_step_post_refresh,
-};
 use core::ffi::c_int;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_derived::orchestrate::{
+    Reclaim, eval_step_post_refresh, needs_refresh_by_state, reclaim_floor, reclaim_owed,
+};
 
 #[inline]
 pub const fn restart_self_heal_needed(check_refresh_mode: bool, failures_consec: u32) -> bool {
@@ -75,9 +73,9 @@ unsafe fn derived_needs_refresh_impl(
         if restart_self_heal_needed(check_refresh_mode, meta_snap.failures_consec) {
             return true;
         }
-        let by_state = sift_derived_needs_by_state(ledger.header.derived_state, async_b, async_r, check_refresh_mode);
-        if by_state >= 0 {
-            return by_state != 0;
+        let state = ledger.header.derived_state;
+        if let Some(owed) = needs_refresh_by_state(state, async_b, async_r, check_refresh_mode) {
+            return owed;
         }
         let mut base_buf = [0u8; 64];
         let base_rel = sift_host_derived_bind_open(heap, index, base_buf.as_mut_ptr().cast());
@@ -203,7 +201,7 @@ unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) ->
             let pre = if !res.is_null() {
                 derived_reclaim_pre(open.index, blocks_before, is_preagg)
             } else {
-                CDerivedPreReclaim::default()
+                Reclaim::default()
             };
             let pass_gen_floor = if !res.is_null() && (pre.quarantined_bloat || !is_preagg) {
                 sift_host_derived_new_gen(open.index)
@@ -215,22 +213,20 @@ unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) ->
                 sift_derived_refresh(open.heap, open.index, base_buf.as_ptr().cast(), true, ptr::null(), &mut step);
             sift_host_derived_progress_end_more(began, step == SIFT_MSTEP_MORE);
             let spent = sift_host_derived_step_budget_spent();
-            let (mut carry_tail, mut check_fresh) = (false, false);
             let unch = LAST_REFRESH_PAYLOAD_UNCHANGED.load(Ordering::Relaxed);
-            sift_derived_step_post_refresh(
+            let post = eval_step_post_refresh(
                 !res.is_null(),
                 is_preagg,
                 changed,
                 unch,
                 step == SIFT_MSTEP_DONE,
-                (&raw const pre).cast(),
+                pre,
                 sift_host_derived_rel_nblocks(open.index) <= blocks_before,
-                &mut carry_tail,
-                &mut check_fresh,
             );
-            fresh_tail = carry_tail
-                || (check_fresh && derived_fresh_tail(open.index, blocks_before, meta_after.as_mut_ptr().cast()));
-            have_meta_after = fresh_tail && !carry_tail;
+            fresh_tail = post.carry_tail
+                || (post.check_fresh_tail
+                    && derived_fresh_tail(open.index, blocks_before, meta_after.as_mut_ptr().cast()));
+            have_meta_after = fresh_tail && !post.carry_tail;
             if have_meta_after {
                 sift_fsm_meta_pool_drain(open.index);
             }
@@ -247,9 +243,9 @@ unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) ->
                 && step == SIFT_MSTEP_DONE
                 && !spent
                 && !fresh_tail
-                && sift_derived_reclaim_owed((&raw const pre).cast(), changed, is_preagg)
+                && reclaim_owed(pre, changed, is_preagg)
             {
-                let mut skip = sift_derived_reclaim_floor((&raw const pre).cast(), changed, pass_gen_floor);
+                let mut skip = reclaim_floor(pre, changed, pass_gen_floor);
                 loop {
                     step = derived_reclaim_after(open.index, ptr::null(), skip);
                     if step == SIFT_MSTEP_MORE && !sift_maint_step_active() {

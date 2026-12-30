@@ -2,9 +2,9 @@ pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::common::host_alloc_array;
 pub(crate) use crate::f2::preagg::derived_ledger_api::dir::sift_fsm_release;
 pub(super) use crate::f2::preagg::derived_run::{
-    sift_host_derived_build_guard_cx, sift_host_derived_mem_used, sift_host_derived_ops_kind,
-    sift_host_derived_ops_reuse_check, sift_host_derived_repalloc_records, sift_host_derived_u64set_add_seen,
-    sift_host_derived_u64set_free, sift_host_derived_u64set_new_retain,
+    sift_host_derived_build_guard_cx, sift_host_derived_mem_used, sift_host_derived_ops_has_merge,
+    sift_host_derived_ops_kind, sift_host_derived_ops_reuse_check, sift_host_derived_repalloc_records,
+    sift_host_derived_u64set_add_seen, sift_host_derived_u64set_free, sift_host_derived_u64set_new_retain,
 };
 pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_too_many_parts;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -19,23 +19,25 @@ use crate::preagg::derived::abi::{
 };
 use crate::preagg::derived::budget::{sift_derived_budget_hit, sift_derived_progress_carried};
 use crate::preagg::derived::io_read::{
-    SiftFinishSourceOutC, sift_rs_derived_finish_source, sift_rs_derived_granule_pos_io,
-    sift_rs_derived_ledgers_equal_io, sift_rs_derived_lower_io,
+    sift_rs_derived_granule_pos_io, sift_rs_derived_ledgers_equal_io, sift_rs_derived_lower_io,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 pub(crate) use retain::*;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
-use sift_f2_derived::ledger_ops::{compare_ledger_records, cursor_is_before, payload_slack_bytes};
+use sift_f2_derived::host_io::ledger_queries::{ComputeFinishSourceArgs, compute_finish_source};
+use sift_f2_derived::ledger_ops::{compare_ledger_records, payload_slack_bytes};
+use sift_f2_derived::parallel::PartDisp;
 use sift_f2_derived::record::{SIFT_DERIVED_GLOBAL_GEN, is_synthetic_gen};
-use sift_f2_wire::epoch_wire::SiftDerivedResumeCursor as WireResume;
 const SIFT_DERIVED_MULTI_GEN: u8 = 2;
 use crate::f2::consts::{SIFT_DERIVED_CONTRIB_NODE, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_PAYLOAD_SLICE};
+use crate::f2::preagg::common::SIFT_DERIVED_GLOBAL_MEMBER;
 use crate::f2::preagg::common::{SIFT_AM_PREAGG, SIFT_DERIVED_GRANULE_LINKS};
 pub(super) use crate::f2::preagg::common::{
     SIFT_DERIVED_LOOKUP_REFS, SIFT_DERIVED_READY, SIFT_DERIVED_RETAINED, SIFT_FSM_QUEUE_CAP,
 };
+use sift_f2_preagg::merge_plan::SIFT_DERIVED_UNSETTLED_DV;
 /// C-ABI mirror of `SiftDerivedOutput` (`src/col/f2/preagg/ffi.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -343,9 +345,6 @@ pub(crate) fn derived_cert_changed(next: &SiftDerivedLedger, prev: &SiftDerivedL
     let (nr, pr) = (&*next, prev);
     nr.lookup_certified != pr.lookup_certified || (nr.lookup_certified && nr.certified_lookup != pr.certified_lookup)
 }
-pub(crate) fn derived_cursor_before(c: &SiftDerivedResumeCursor, src_gen: u64) -> bool {
-    cursor_is_before(&WireResume { src_gen: c.src_gen, granule: c.granule, flags: c.flags }, src_gen)
-}
 pub(crate) unsafe fn derived_copy_granule_prefix(
     index: *mut sift_abi::HostRel,
     ops: *const c_void,
@@ -444,6 +443,77 @@ pub unsafe fn sift_derived_carry_records(
         }
     }
 }
+/// Keeps the summaries of a source part this refresh does not rebuild, or queues the part in `pending`.
+pub(crate) unsafe fn carry_source(
+    disp: PartDisp,
+    ops: *const c_void,
+    previous: *const SiftDerivedLedger,
+    s: *const SiftDerivedSourcePart,
+    old: *const SiftDerivedRecord,
+    by_granule: bool,
+    pos: Option<&mut c_int>,
+    build: *mut SiftDerivedBuildPrefix,
+    pending: &mut *mut c_void,
+) {
+    unsafe {
+        let part = (*s).part;
+        match disp {
+            PartDisp::UnsettledCarry => {
+                if !old.is_null() && ((*old).link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0 {
+                    (*build).global_member_invalidated = true;
+                }
+                let mut at = sift_derived_lower(previous, part.part_gen);
+                let mut kept = SiftDerivedRecord::default();
+                while sift_derived_next_record(previous, part.part_gen, &mut at, &raw mut kept) {
+                    kept.link.src_dv_gen = part.dv_gen;
+                    kept.link.src_ndead = 0;
+                    kept.link.flags = SIFT_DERIVED_UNSETTLED_DV | (kept.link.flags & !SIFT_DERIVED_GLOBAL_MEMBER);
+                    append_record(build, &kept, true);
+                    if !by_granule {
+                        break;
+                    }
+                }
+                sift_derived_progress_carried(build, part.nrows);
+                note_reused_source(build, part.ngranules, true);
+            }
+            PartDisp::CleanCarry | PartDisp::DeferredCarry => {
+                let mut first;
+                let pos = match pos {
+                    Some(pos) => pos,
+                    None => {
+                        first = sift_derived_lower(previous, part.part_gen);
+                        &mut first
+                    }
+                };
+                if disp == PartDisp::CleanCarry {
+                    let preagg = sift_host_derived_ops_kind(ops.cast()) == SIFT_AM_PREAGG;
+                    note_reused_source(build, part.ngranules, preagg);
+                }
+                sift_derived_carry_records(previous, s, pos, build.cast());
+            }
+            PartDisp::DeferredPending => {
+                if previous.is_null() || (*previous).n <= 0 || !sift_host_derived_ops_has_merge(ops.cast()) {
+                    return;
+                }
+                if pending.is_null() {
+                    *pending = sift_spool_budget(((*build).budget / 16) as usize).cast();
+                }
+                sift_spool_write((*pending).cast(), s.cast(), size_of::<SiftDerivedSourcePart>());
+            }
+            PartDisp::Lineage | PartDisp::Rebuild => {}
+        }
+    }
+}
+#[cfg_attr(not(feature = "testing"), expect(unused_variables))]
+unsafe fn note_reused_source(build: *mut SiftDerivedBuildPrefix, ngranules: u32, preagg: bool) {
+    unsafe {
+        (*build).reused_batches += 1;
+        #[cfg(feature = "testing")]
+        if preagg {
+            sift_preagg_refresh_stats.summary_granules_reused += i64::from(ngranules);
+        }
+    }
+}
 pub(crate) unsafe fn derived_finish_source(
     ops: *const c_void,
     s: *const SiftDerivedSourcePart,
@@ -463,26 +533,22 @@ pub(crate) unsafe fn derived_finish_source(
         (*build).source_written_bytes = 0;
         let is_preagg = sift_host_derived_ops_kind(ops.cast()) == SIFT_AM_PREAGG;
         let budget_hit = !(*build).yielded && sift_derived_budget_hit(build);
-        let mut out = SiftFinishSourceOutC::default();
-        pg_global::result(|| {
-            let build_ref = &*build;
-            sift_rs_derived_finish_source(
-                is_preagg,
-                build_ref.ledger.header.link_mode,
-                s.part.part_gen,
-                s.part.nbytes,
-                s.part.ngranules,
-                !old.is_null(),
-                build_ref.ledger.header.total_derived_bytes - before_bytes,
-                delta_written,
-                before_scanned,
-                build_ref.scanned_bytes,
-                merged,
-                build_ref.yielded,
-                build_ref.yield_granule,
-                budget_hit,
-                &mut out,
-            )
+        let build_ref = &*build;
+        let out = compute_finish_source(ComputeFinishSourceArgs {
+            is_preagg,
+            link_mode: build_ref.ledger.header.link_mode,
+            src_gen: s.part.part_gen,
+            src_nbytes: s.part.nbytes,
+            src_ngranules: s.part.ngranules,
+            has_old: !old.is_null(),
+            delta_bytes: build_ref.ledger.header.total_derived_bytes - before_bytes,
+            delta_written,
+            before_scanned,
+            cur_scanned: build_ref.scanned_bytes,
+            merged,
+            build_yielded: build_ref.yielded,
+            yield_granule: build_ref.yield_granule,
+            budget_hit,
         });
         #[cfg(feature = "testing")]
         {

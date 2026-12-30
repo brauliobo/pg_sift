@@ -24,15 +24,16 @@ use crate::host::{
 };
 use crate::host::{sift_f2_track_metadata, sift_fsm_meta_pool_drain, sift_maint_step_active, sift_page_seal};
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord};
-use crate::preagg::derived::ledger::{sift_rs_derived_check_legacy_link_header, sift_rs_derived_ledger_publish_meta};
 use crate::preagg::derived::v4::sift_derived_dir_wants_v4;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
+use sift_f2_derived::ledger_ops::{
+    ComputeLedgerPublishMetaArgs, check_legacy_link_page_header, compute_ledger_publish_meta,
+};
 use sift_f2_derived::record::is_synthetic_gen;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 const SIFT_PT_DERIVED_LINK: u16 = 50;
 const SIFT_DERIVED_LINK_MAGIC: u32 = 0x444c_4e4b;
@@ -141,19 +142,16 @@ pub(super) unsafe fn sift_host_derived_meta_info(
 unsafe fn check_legacy_header(rel: *mut sift_abi::HostRel, page: *const u8, blk: u32) -> *const CDerivedLinkPageHdr {
     unsafe {
         let p = page.add(SIFT_PAGE_DATA_OFFSET).cast::<CDerivedLinkPageHdr>();
-        let (hdr, mut ok) = (&*p, false);
-        pg_global::result(|| {
-            sift_rs_derived_check_legacy_link_header(
-                page_used(page) as usize,
-                LINK_HEADER_SIZE,
-                LEGACY_RECORD_BYTES,
-                LINK_CAP,
-                hdr.n,
-                hdr.header.derived_state,
-                hdr.header.link_mode,
-                &mut ok,
-            )
-        });
+        let hdr = &*p;
+        let ok = check_legacy_link_page_header(
+            page_used(page) as usize,
+            LINK_HEADER_SIZE,
+            LEGACY_RECORD_BYTES,
+            LINK_CAP,
+            hdr.n,
+            hdr.header.derived_state,
+            hdr.header.link_mode,
+        );
         if !ok {
             sift_host_derived_corrupt_blk(rel, blk, c"Block %u has an invalid derived link page header.".as_ptr());
         }
@@ -482,27 +480,28 @@ unsafe fn ledger_write_body(
             && (sift_format_version as u32) >= u32::from(SIFT_F2_FMT_2_4);
         let has_contrib = ledger_has_flag(&*ledger, SIFT_DERIVED_CONTRIB_NODE);
         let f25_ok = sift_f25_write_allowed();
-        pg_global::result(|| {
-            sift_rs_derived_ledger_publish_meta(
-                &mut meta.compat_flags,
-                &mut meta.ro_compat_flags,
-                &mut meta.format_minor,
-                directory,
-                v3,
-                v4,
-                has_diag,
-                has_lookup_refs,
-                has_slices,
-                has_contrib,
-                l.header.link_mode,
-                l.corr_ack_seq,
-                l.next_slice_id,
-                l.links_base_rows,
-                l.scope_absorbed,
-                f25_ok,
-                f24_ok,
-            )
+        let published = compute_ledger_publish_meta(ComputeLedgerPublishMetaArgs {
+            compat_flags: meta.compat_flags,
+            ro_compat_flags: meta.ro_compat_flags,
+            format_minor: meta.format_minor,
+            directory,
+            v3,
+            v4,
+            has_diag,
+            has_lookup_refs,
+            has_slices,
+            has_contrib_node: has_contrib,
+            link_mode: l.header.link_mode,
+            corr_ack_seq: l.corr_ack_seq,
+            next_slice_id: l.next_slice_id,
+            links_base_rows: l.links_base_rows,
+            scope_absorbed: l.scope_absorbed,
+            f25_write_allowed: f25_ok,
+            f24_write_allowed: f24_ok,
         });
+        meta.compat_flags = published.compat_flags;
+        meta.ro_compat_flags = published.ro_compat_flags;
+        meta.format_minor = published.format_minor;
         meta.derived_link_blk = blk;
         meta.nderived_links = l.n as u32;
         meta.derived_link_gen = pgen;

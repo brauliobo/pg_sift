@@ -4,7 +4,6 @@ use super::{CLAIM_BYTES, SIFT_BUDGET_MAINT_MEM};
 use crate::preagg::api::abi::{CDerivedBase, CPreaggIndexSpec, derived_build_guard_cx};
 use crate::preagg::common::f2c_phase_visit;
 use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
-use crate::preagg::derived::sched_tail::{SiftScheduleRunPlanC, sift_derived_schedule_plan_run};
 use crate::preagg::derived_plan_api::sched_exec::{
     CClaimWindow, CSchedule, sift_rs_derived_sched_dispatch, sift_rs_derived_sched_visit_parts,
     sift_rs_derived_sched_window_bytes,
@@ -12,6 +11,7 @@ use crate::preagg::derived_plan_api::sched_exec::{
 use crate::preagg::pdl::derived_am::{call_ops_prepare, derived_ops_rs};
 use crate::preagg::pdl::*;
 use core::mem::size_of;
+use sift_f2_derived::schedule_exec::{PlanScheduleRunArgs, ScheduleRunPlan, plan_schedule_run};
 #[cfg(feature = "testing")]
 unsafe extern "C" {
     #[link_name = "sift_spool_temp_bytes"]
@@ -25,7 +25,7 @@ unsafe fn run_schedule(
     walk: *const c_void,
     base: u32,
     info: *const sift_abi::PgIndexInfo,
-    plan: &SiftScheduleRunPlanC,
+    plan: &ScheduleRunPlan,
 ) -> Result<(), SiftError> {
     // SAFETY: the caller owns the schedule and everything it points to.
     unsafe {
@@ -60,7 +60,7 @@ unsafe fn dispatch(
     walk: *const c_void,
     base: u32,
     info: *const sift_abi::PgIndexInfo,
-    plan: &SiftScheduleRunPlanC,
+    plan: &ScheduleRunPlan,
     leader: &mut BuildLeader,
 ) -> Result<(), SiftError> {
     // SAFETY: as for `run_schedule`; the window is not shared before the workers start.
@@ -221,19 +221,17 @@ pub(crate) unsafe fn sift_derived_schedule(
                 let walk_rel = *(walk_buf.as_ptr().cast::<*mut c_void>());
                 let walk_ver = ptr::read_unaligned(walk_buf.as_ptr().cast::<u8>().add(32).cast::<u64>());
                 let meta_ok = sift_pdl_pg_buffer_is_valid(walk_rel)?;
-                let mut rp = SiftScheduleRunPlanC::default();
                 let schedule = &mut *s;
-                sift_derived_schedule_plan_run(
-                    schedule.vst.nparts,
-                    schedule.vst.split,
+                let rp = plan_schedule_run(PlanScheduleRunArgs {
+                    nparts: schedule.vst.nparts,
+                    split: schedule.vst.split,
                     planned,
                     more,
-                    meta_ok != 0,
-                    sift_pdl_parallel_mode() != 0,
-                    schedule.vst.unordered,
-                    !schedule.whole.is_null(),
-                    &mut rp,
-                );
+                    locked: meta_ok != 0,
+                    in_parallel: sift_pdl_parallel_mode() != 0,
+                    unordered: schedule.vst.unordered,
+                    has_whole: !schedule.whole.is_null(),
+                });
                 scheduled = rp.scheduled;
                 if scheduled {
                     let header = &mut (*build).ledger.header;

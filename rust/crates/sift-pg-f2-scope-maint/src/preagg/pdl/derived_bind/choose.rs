@@ -267,8 +267,7 @@ pub(super) fn sync_partition(
         base = pinned_base(heap.cast(), index.cast())?;
     }
     if derived_refresh_mode_rs(index.cast()) != refresh {
-        let lbl = unsafe { cstr_to_str(sift_derived_refresh_label(refresh)) };
-        options = set_option_list(options, "refresh", lbl)?;
+        options = set_option_list(options, "refresh", sift_derived_refresh_label(refresh))?;
     }
     if !options.is_null() {
         derived_set_options_rs(index.cast(), options)?;

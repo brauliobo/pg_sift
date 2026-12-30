@@ -54,14 +54,12 @@ use crate::preagg::api::abi::derived_build_guard_ptr;
 use crate::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedResumeCursor};
 use crate::preagg::derived::budget::sift_derived_step_cap;
 use crate::preagg::derived::demand::sift_derived_same_base;
-use crate::preagg::derived::refresh::{
-    sift_derived_defers_to_backpressure, sift_derived_effective_trigger, sift_derived_publish_needed,
-    sift_derived_schedule_due, sift_derived_watermark_stale,
-};
+use crate::preagg::derived::ledger::{ledger_facts, publish_diff, validated_epochs};
 use crate::shared::{CDerivedListBuildView, SiftPartDesc};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
+use sift_f2_derived::orchestrate::{effective_refresh_trigger, publish_needed, schedule_due};
 const SIFT_F21_LOOKUP_REFS: u64 = 4_194_304;
 use crate::f2::preagg::common::SIFT_F24_DERIVED_PAYLOAD_SLICES;
 const SIFT_F24_CONTRIB_TREE: u64 = 35_184_372_088_832;
@@ -124,12 +122,12 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx) {
         let mut has_superseded = false;
         if c.base_rel.is_null() {
             build.ledger.header.derived_state = SIFT_DERIVED_DETACHED;
-        } else if sift_derived_schedule_due(
+        } else if schedule_due(
             c.populate,
             c.current,
             !c.info.is_null(),
-            build.ledger.header.link_mode,
-            c.previous,
+            build.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS,
+            &ledger_facts(prev),
         ) && sift_derived_schedule(c.heap, c.index, c.base.cast(), c.info, c.build.cast())
         {
             if !c.step.is_null() {
@@ -161,12 +159,7 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx) {
                 let _ = sift_host_derived_plan_get(c.base_rel.cast(), false, false, &mut mver, &mut trows);
             }
             if !has_build_op && !c.current && build.ledger.epochs.is_null() {
-                sift_host_derived_capture_epochs_pg(
-                    c.base_rel.cast(),
-                    c.plan.cast(),
-                    &mut build.ledger,
-                    super::super::derived_ledger_api::derived_epoch_cmp_qsort,
-                );
+                sift_host_derived_capture_epochs_pg(c.base_rel.cast(), c.plan.cast(), &mut build.ledger);
             }
             if !has_build_op && !c.current && c.same && c.same_mode {
                 build.unchanged = unchanged_sources_cb(c.index, c.ops, c.plan.cast(), c.previous, &build.ledger);
@@ -202,7 +195,9 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx) {
                 sift_host_derived_progress_phase(c"scan".as_ptr(), 0);
                 derived_report_telemetry(ptr::null(), ptr::null(), 0);
             }
-            if !c.current && sift_derived_watermark_stale(c.previous, &build.ledger) {
+            let fresh_count = build.ledger.validated.count;
+            let same_epochs = validated_epochs(prev) == validated_epochs(&build.ledger);
+            if !c.current && ledger_facts(prev).watermark_stale(fresh_count, same_epochs) {
                 let mut validated = *prev;
                 let mut output = CDerivedOutput {
                     records: prev.input,
@@ -278,7 +273,7 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx) {
             !c.step.is_null(),
             !c.base_rel.is_null(),
             building,
-            sift_derived_defers_to_backpressure(&*c.previous),
+            ledger_facts(prev).defers_to_backpressure(),
         ) && sift_host_derived_backpressure(c.index)
         {
             parts = SIFT_MSTEP_DEFERRED;
@@ -362,13 +357,9 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx) {
             && build.ledger.header.derived_state == prev.header.derived_state
             && build.ledger.header.link_mode == prev.header.link_mode
             && derived_same_records(&build.ledger, c.previous);
-        c.changed = sift_derived_publish_needed(
-            &build.ledger,
-            c.previous,
-            records_same,
-            cert_changed,
-            has_build_op || !c.populate,
-        );
+        let full_rebuild = has_build_op || !c.populate;
+        let diff = publish_diff(&build.ledger, prev, records_same, cert_changed, full_rebuild);
+        c.changed = publish_needed(diff, &ledger_facts(prev));
         derived_preserve_validated(&mut build.ledger, &*c.previous, c.same, build.settled, build.nsettled);
         if c.changed
             && build.publication_cost > 0
@@ -555,7 +546,7 @@ pub(crate) unsafe fn sift_derived_refresh(
         let step_active_run =
             info.is_null() && !step.is_null() && *step != SIFT_MSTEP_BUSY && *step != SIFT_MSTEP_DEFERRED;
         let build_ref = &*build;
-        let eff_trigger = sift_derived_effective_trigger(sift_maint_step_active(), build_ref.trigger as c_int);
+        let eff_trigger = effective_refresh_trigger(sift_maint_step_active(), build_ref.trigger) as c_int;
         sift_host_derived_refresh_finish_obs(
             index,
             base_rel.cast(),

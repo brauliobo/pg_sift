@@ -9,22 +9,23 @@ use crate::f2::consts::{
     SIFT_TAIL_SHRINK_MIN_BLOCKS,
 };
 use crate::f2::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
+use crate::f2::preagg::derived_maint_api::tail::take_tail_room;
 use crate::scope::store::cfg::hooks::{sift_rs_f2b_cow_dir_any_moved, sift_rs_f2b_cow_dir_patch_headers};
 use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeCowSpan, sift_rs_f2b_cow_encode, sift_rs_f2b_cow_open};
 use crate::scope::store::types::{
     CSecInput, CSiftExtent, CSiftPartMove, sift_pg_col_meta_high_water, sift_pg_derived_get,
     sift_pg_derived_ledger_account_part, sift_pg_derived_ledger_write_below, sift_pg_derived_move_idle_tail,
     sift_pg_derived_part_hi_block, sift_pg_derived_part_touches_tail, sift_pg_derived_tail_cut,
-    sift_pg_derived_tail_take_extents, sift_pg_fsm_alloc_below, sift_pg_fsm_meta_move_set, sift_pg_fsm_move_meta_below,
-    sift_pg_fsm_release, sift_pg_part_move_tail_guarded, sift_pg_read_next_fxid, sift_pg_tail_blocks_from,
-    sift_pg_tail_write_below_cut, sift_pg_uncommitted_abort_quiet, sift_pg_uncommitted_track_extents,
-    sift_pg_uncommitted_track_part_guard,
+    sift_pg_fsm_alloc_below, sift_pg_fsm_meta_move_set, sift_pg_fsm_move_meta_below, sift_pg_fsm_release,
+    sift_pg_part_move_tail_guarded, sift_pg_read_next_fxid, sift_pg_tail_blocks_from, sift_pg_tail_write_below_cut,
+    sift_pg_uncommitted_abort_quiet, sift_pg_uncommitted_track_extents, sift_pg_uncommitted_track_part_guard,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
 use sift_abi::pg::BLCKSZ;
+use sift_f2_derived::dir_codec::TailRoom;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
@@ -352,15 +353,13 @@ unsafe fn relocate_tail_exec(
             }
             return Ok(());
         }
-        let (mut ta, mut tu) = (0i32, 0u32);
+        let mut room = TailRoom::new(&to[..nto.max(0) as usize]);
         let mut mvg = Vec::with_capacity(ch.len());
         let mut mvb = Vec::with_capacity(ch.len());
         for c in ch.iter_mut() {
             let part = &*c.p;
             let pw = sift_pg_tail_blocks_from(part.extents, part.hdr.total_extents, cut);
-            let mut pt = ptr::null_mut();
-            let mut pn = 0i32;
-            sift_pg_derived_tail_take_extents(to.as_ptr(), nto, &mut ta, &mut tu, pw, &mut pt, &mut pn)?;
+            let (pt, pn) = sift_pg_base::pg::pg_try_call(|| take_tail_room(&mut room, pw))?;
             sift_pg_part_move_tail_guarded(ix.cast(), c.p, cut, pt, pn, guard, &mut c.mv)?;
             c.nh = c.mv.header_blk;
             mvg.push(c.gen_id);

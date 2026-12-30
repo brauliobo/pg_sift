@@ -100,9 +100,6 @@ pub use sift_pg_f2_storage::storage::cube::list::{
 pub use sift_pg_f2_storage::storage::cube::meas::sift_scope_base_bins_of;
 pub use sift_pg_f2_storage::storage::cube::opt_v2::read_u16_le;
 pub use sift_pg_f2_storage::storage::cube::scope::{sift_scope_router_wants_part, sift_scope_spans_valid};
-pub use sift_pg_f2_storage::storage::derived::apply::{
-    SiftRsDerivedApplyCarriedDispArgs, sift_rs_derived_apply_carried_disp,
-};
 pub use sift_pg_f2_storage::storage::derived::core::{
     sift_deps_pool_parse, sift_deps_pooled_refs_validate, sift_deps_ref_iter_init, sift_deps_ref_iter_next,
 };

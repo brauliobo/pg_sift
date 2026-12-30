@@ -278,8 +278,6 @@ pub(crate) use sift_pg_f2_storage::host::{sift_format_version, sift_format_write
 #[cfg(feature = "testing")]
 pub(crate) use sift_pg_f2_storage::host::{sift_preagg_read_stats, sift_preagg_refresh_stats};
 pub const SIFT_AM_PROJ: core::ffi::c_int = 5;
-pub const SIFT_DPART_LINEAGE: core::ffi::c_int = 4;
-pub const SIFT_DPART_REBUILD: core::ffi::c_int = 5;
 pub const SIFT_DTRIG_MANUAL: core::ffi::c_int = 5;
 pub const SIFT_LOOKUP_BUSY: core::ffi::c_int = 1;
 pub const SIFT_LOOKUP_OK: core::ffi::c_int = 0;

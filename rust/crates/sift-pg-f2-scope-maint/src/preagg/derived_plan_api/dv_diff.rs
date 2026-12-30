@@ -17,7 +17,6 @@ use crate::preagg::api::am::sift_preagg_validate_lookup;
 use crate::preagg::derived::abi::{
     SiftDerivedLedger, SiftDerivedPartPlan, SiftDerivedRecord, SiftDerivedResumeCursor, SiftDerivedSourcePart,
 };
-use crate::preagg::derived::io_read::sift_rs_derived_full_part_dirty_rows;
 use crate::preagg::lookup::route::{SiftPlanBudget, sift_plan_budget_charge};
 use crate::shared::{CDerivedListBuildView, CLookupPartImpact, CLookupPlanCtx};
 use core::ffi::{c_int, c_void};
@@ -25,8 +24,8 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
+use sift_f2_derived::host_io::ledger_queries::compute_full_part_dirty_rows;
 use sift_f2_wire::abi_consts::derived_cube::{SIFT_DREBUILD_FULL_PART, SIFT_DREBUILD_LOOKUP, SIFT_DREBUILD_NEW_PART};
-use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_DDEFER_CURSOR: u16 = 4;
 const SIFT_DDEFER_UNSETTLED_CARRY: u16 = 1u16 << 3;
 #[inline]
@@ -91,22 +90,15 @@ unsafe fn plan_set_full_part(
         sift_pg_base::guard::free_opt(dirty_bits);
         pp.dirty_granules = ng;
         let old_ndead = if !old.is_null() { (*old).link.src_ndead } else { 0 };
-        let (mut dr, mut rr) = (0u64, pp.rebuild_reasons);
-        pg_global::result(|| {
-            sift_rs_derived_full_part_dirty_rows(
-                !old.is_null(),
-                source.part.nrows,
-                source.part.ndead,
-                u64::from(old_ndead),
-                pp.lookup_dirty_granules,
-                rr,
-                source.patched,
-                &mut dr,
-                &mut rr,
-            )
-        });
-        pp.dirty_rows = dr;
-        pp.rebuild_reasons = rr;
+        (pp.dirty_rows, pp.rebuild_reasons) = compute_full_part_dirty_rows(
+            !old.is_null(),
+            source.part.nrows,
+            source.part.ndead,
+            u64::from(old_ndead),
+            pp.lookup_dirty_granules,
+            pp.rebuild_reasons,
+            source.patched,
+        );
         pp.candidate_rows = source.part.nrows;
         pp.candidate_bytes = source.part.nbytes;
         pp.est_rewrite_bytes = source.part.nbytes;

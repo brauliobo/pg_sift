@@ -23,12 +23,12 @@ use crate::preagg::derived::io::{
     sift_rs_derived_v2_v3_dir_write,
 };
 use crate::preagg::derived::io_read::{sift_rs_derived_ledgers_equal_io, sift_rs_derived_retirement_diff_io};
-use crate::preagg::derived::ops::SiftExtentC;
 use crate::preagg::derived::v4::sift_derived_dir_wants_v4;
 use crate::preagg::derived::v4_api::sift_derived_v4_dir_write;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
+use sift_abi::ffi::CSiftExtent;
 use sift_abi::format::{
     SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_INLINE_STREAM, SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_FLAG_SCOPE,
 };
@@ -428,7 +428,7 @@ pub unsafe fn sift_rs_derived_retire_records(
     unsafe {
         let previous = &*previous;
         let part_cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), c"sift derived retirement".as_ptr());
-        let mut batch = [SiftExtentC { start: 0, nblocks: 0 }; SIFT_FSM_QUEUE_CAP];
+        let mut batch = [CSiftExtent { start: 0, nblocks: 0 }; SIFT_FSM_QUEUE_CAP];
         let mut nbatch: c_int = 0;
         let mut seen = 0u64;
         #[cfg(feature = "testing")]
@@ -450,7 +450,7 @@ pub unsafe fn sift_rs_derived_retire_records(
                 && (desc.flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) == 0
                 && (desc.ext_flags & SIFT_PART_EXT_REMOTE) == 0
             {
-                let one = SiftExtentC { start: desc.header_blk, nblocks: 1 };
+                let one = CSiftExtent { start: desc.header_blk, nblocks: 1 };
                 derived_retire_push(index, batch.as_mut_ptr(), &mut nbatch, &one, 1, horizon);
                 continue;
             }
@@ -480,7 +480,7 @@ pub unsafe fn sift_rs_derived_retire_records(
         for i in 0..(previous.nblocks as usize) {
             let blk = blocks_s[i];
             if sorted_blks.binary_search(&blk).is_err() {
-                let one = SiftExtentC { start: blk, nblocks: 1 };
+                let one = CSiftExtent { start: blk, nblocks: 1 };
                 derived_retire_push(index, batch.as_mut_ptr(), &mut nbatch, &one, 1, horizon);
             }
         }

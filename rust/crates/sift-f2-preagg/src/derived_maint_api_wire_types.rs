@@ -2,17 +2,6 @@
 
 use core::mem::size_of;
 
-/// C-ABI mirror of `SiftDerivedPreReclaim` (`src/col/f2/derived/derived.h`, 3 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CDerivedPreReclaim {
-    pub clean: bool,
-    pub bloated: bool,
-    pub quarantined_bloat: bool,
-}
-
-const _: () = assert!(size_of::<CDerivedPreReclaim>() == 3);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CTailCoarse {

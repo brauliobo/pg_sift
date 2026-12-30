@@ -1,27 +1,11 @@
 use crate::preagg::pdl::derived_run::*;
+use core::ffi::CStr;
+use sift_f2_derived::status::{DueInput, maint_due, state_label};
 pub(crate) unsafe fn sift_host_derived_status_run_pg(
     row: *mut c_void,
     heap: *mut sift_abi::HostRel,
     base: *mut c_void,
     index: *mut sift_abi::HostRel,
-    read_cb: unsafe extern "C" fn(
-        *mut sift_abi::HostRel,
-        *mut c_void,
-        *mut sift_abi::HostRel,
-        *const c_void,
-        bool,
-        *mut CDerivedStatusReadOut,
-    ),
-    due_cb: unsafe extern "C" fn(
-        u8,
-        bool,
-        bool,
-        i64,
-        i64,
-        i64,
-        i64,
-        *const crate::f2::preagg::derived::status::SiftDerivedDirty,
-    ) -> *const c_char,
 ) {
     unsafe {
         pg_call(|| {
@@ -35,7 +19,6 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
                 base: base.cast(),
                 index,
                 meta: (&raw const meta).cast(),
-                read_cb,
                 out: <CDerivedStatusReadOut as sift_pg_base::zero::FromZeros>::new_zeroed(),
             };
             let is_scope = rel_am(index.cast()) == sift_pdl_scope_am();
@@ -76,18 +59,18 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
             } else {
                 let hw =
                     i64::from(crate::host::sift_fsm_effective_high_water(index, meta.high_water, rel_blocks as u32));
-                due_str = due_cb(
-                    ctx.out.state,
-                    ctx.out.lagging,
-                    is_scope,
-                    st.reusable_blocks as i64,
-                    hw,
+                let due = DueInput {
+                    state: ctx.out.state,
+                    lagging: ctx.out.lagging,
+                    scope: is_scope,
+                    reusable_blocks: st.reusable_blocks,
+                    high_water: hw,
                     rel_blocks,
-                    tb,
-                    &raw const ctx.out.dirty,
-                );
+                    tail_blocks: tb,
+                };
+                due_str = maint_due(due, &ctx.out.dirty).map_or(ptr::null(), CStr::as_ptr);
                 derived_lag = ctx.out.derived_lag;
-                state_str = sift_derived_state_label(ctx.out.state, meta.failures_consec, busy);
+                state_str = state_label(ctx.out.state, meta.failures_consec, busy).as_ptr();
             }
             let scopes = if e.is_null() && (ctx.out.state == PDL_DERIVED_READY || ctx.out.state == PDL_DERIVED_STALE) {
                 1i64

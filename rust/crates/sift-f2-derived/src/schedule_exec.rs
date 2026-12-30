@@ -337,7 +337,7 @@ pub fn classify_live_tail_page(
     skip_gen_from: u64,
     hw: u32,
     dir_blocks: &[u32],
-    record_derived_gens: &[u64],
+    mut record_derived_gens: impl Iterator<Item = u64>,
 ) -> (LiveTailPageAction, usize) {
     if skip_gen_from != 0 && (ptype == SIFT_PT_DERIVED_LINK || page_gen >= skip_gen_from) {
         return (LiveTailPageAction::None, 0);
@@ -348,7 +348,7 @@ pub fn classify_live_tail_page(
     }
     if (ptype == SIFT_PT_DATA || ptype == SIFT_PT_PARTHDR || ptype == SIFT_PT_EXTLIST)
         && page_gen != 0
-        && let Some(idx) = record_derived_gens.iter().position(|&g| g == page_gen)
+        && let Some(idx) = record_derived_gens.position(|g| g == page_gen)
     {
         return (LiveTailPageAction::CheckRecord, idx);
     }
