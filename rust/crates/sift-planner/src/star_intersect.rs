@@ -2,13 +2,11 @@
 //! mapping, and overlap hash-table sizing analysis (`#![forbid(unsafe_code)]`).
 
 use core::ffi::c_int;
+use sift_host::pg_consts::SAGG_SRC_ATTR;
+use sift_host::pg_consts_shared::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SSC_STR};
 
 pub const STAR_MAX_DIMS: usize = 16;
 pub const STAR_MAX_KEYS: usize = 8;
-pub const STAR_SRC_ATTR: u32 = 0;
-pub const STAR_SRC_ELEM: u32 = 1;
-pub const STAR_SRC_DIM: u32 = 2;
-pub const STAR_KEY_CLASS_STR: u32 = 2;
 
 pub const INTERSECT_MAX_HT_CAP: u32 = 262_144;
 pub const INTERSECT_MAX_BYTES: u64 = 4 * 1024 * 1024;
@@ -67,17 +65,17 @@ impl<'a> StarIntersectPlan<'a> {
             return false;
         }
         match xa.fsrc[ka] {
-            STAR_SRC_ATTR => {
+            SAGG_SRC_ATTR => {
                 if xa.fatt[ka] != xb.fatt[kb] {
                     return false;
                 }
             }
-            STAR_SRC_ELEM => {
+            SAGG_SRC_ELEM => {
                 if xa.fslot[ka] != xb.fslot[kb] {
                     return false;
                 }
             }
-            STAR_SRC_DIM => {
+            SAGG_SRC_DIM => {
                 if xa.fdim[ka] != xb.fdim[kb] || xa.fslot[ka] != xb.fslot[kb] {
                     return false;
                 }
@@ -93,9 +91,7 @@ impl<'a> StarIntersectPlan<'a> {
         if ((ma >> ka) & 1) != ((mb >> kb) & 1) {
             return false;
         }
-        if a.kcls[ka] == STAR_KEY_CLASS_STR
-            && (xa.ftype[ka] != xb.ftype[kb] || xa.ktype[ka] != xb.ktype[kb])
-        {
+        if a.kcls[ka] == SSC_STR && (xa.ftype[ka] != xb.ftype[kb] || xa.ktype[ka] != xb.ktype[kb]) {
             return false;
         }
         true

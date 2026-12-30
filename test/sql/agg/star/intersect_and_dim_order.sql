@@ -59,6 +59,20 @@ FROM generate_series(0, 249) AS g;
 
 CREATE INDEX facts_col_idx ON facts USING sift_col (id, k1, k2, k3, val);
 VACUUM (ANALYZE) facts, dim_a, dim_b, dim_c;
+CREATE TABLE hop_a (k1 integer NOT NULL, g integer NOT NULL, h integer NOT NULL);
+CREATE TABLE hop_b (k2 integer NOT NULL, g integer NOT NULL, h integer NOT NULL);
+CREATE TABLE low (g integer NOT NULL, h integer NOT NULL, tag text NOT NULL);
+CREATE TABLE high (g integer NOT NULL, h integer NOT NULL, tag text NOT NULL);
+CREATE TABLE elem_facts (id bigint NOT NULL, doc jsonb NOT NULL);
+INSERT INTO hop_a SELECT g, g % 10, g % 2 FROM generate_series(0, 39) AS g;
+INSERT INTO hop_b SELECT g, g % 10, g % 2 FROM generate_series(0, 29) AS g;
+INSERT INTO low SELECT g, g % 2, 'l_' || g FROM generate_series(0, 4) AS g;
+INSERT INTO high SELECT g, g % 2, 'h_' || g FROM generate_series(5, 9) AS g;
+INSERT INTO elem_facts
+SELECT g, jsonb_build_object('items', jsonb_build_array(jsonb_build_object('a', g % 10, 'b', g % 2, 'c', g / 3 % 10, 'd', g / 3 % 10 % 2)))
+FROM generate_series(1, 2000) AS g;
+CREATE INDEX elem_facts_col_idx ON elem_facts USING sift_col (id, doc) WITH (paths = 'doc.items[]{a int4, b int4, c int4, d int4}');
+VACUUM (ANALYZE) hop_a, hop_b, low, high, elem_facts;
 
 DO $$
 DECLARE
@@ -104,6 +118,27 @@ DECLARE
             JOIN dim_b b ON b.k2 = f.k2 AND b.k3 = f.k3
             GROUP BY b.tag_b
             ORDER BY 1
+        $Q$],
+        -- 5. Two dims with no key in common, keyed by the same columns of two different joined tables
+        ARRAY['keys_through_different_dims', $Q$
+            SELECT l.tag AS l_tag, h.tag AS h_tag, count(*) AS cnt, sum(f.val) AS s_val
+            FROM facts f
+            JOIN hop_a a ON a.k1 = f.k1
+            JOIN hop_b b ON b.k2 = f.k2
+            JOIN low l ON l.g = a.g AND l.h = a.h
+            JOIN high h ON h.g = b.g AND h.h = b.h
+            GROUP BY l.tag, h.tag
+            ORDER BY 1, 2
+        $Q$],
+        -- 6. The same dims keyed by two members of an unnested element
+        ARRAY['keys_from_different_elements', $Q$
+            SELECT l.tag AS l_tag, h.tag AS h_tag, count(*) AS cnt
+            FROM elem_facts f
+            CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') AS o(a int, b int, c int, d int)
+            JOIN low l ON l.g = o.a AND l.h = o.b
+            JOIN high h ON h.g = o.c AND h.h = o.d
+            GROUP BY l.tag, h.tag
+            ORDER BY 1, 2
         $Q$]
     ];
     i int;
@@ -156,5 +191,5 @@ BEGIN
     END LOOP;
 END $$;
 
-DROP TABLE facts, dim_a, dim_b, dim_c;
+DROP TABLE facts, dim_a, dim_b, dim_c, hop_a, hop_b, low, high, elem_facts;
 DROP EXTENSION pg_sift;
