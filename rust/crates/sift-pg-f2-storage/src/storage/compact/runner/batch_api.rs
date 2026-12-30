@@ -295,7 +295,7 @@ pub unsafe fn sift_compact_batch_publish_try(b: *mut CSiftCompactBatch) -> Resul
                     sift_manifest_batch_set_scope_ref(br2.list, &br2.xform_prep.sref);
                 }
             }
-            sift_manifest_batch_publish(br2.list.cast(), &mut br2.committed)
+            sift_manifest_batch_publish(br2.list.cast())
         })?;
         drop(_commit_lock);
         drop(_dep_hint);
@@ -322,9 +322,10 @@ pub unsafe fn sift_compact_batch_end(b: *mut CSiftCompactBatch) {
             sift_f2c_compact_visit(34);
             let br = &mut *b;
             let slots = br.bridge_slots;
-            let committed = br.committed;
+            let committed = crate::manifest::batch::sift_manifest_batch_committed(br.list.cast());
+            br.committed = committed;
             pg_try_void(move || sift_f2c_bridge_slots_finish(slots.cast(), committed))?;
-            if !br.committed {
+            if !committed {
                 let caller = sift_f2d_current_mcxt();
                 let cx = pg_try(move || sift_mem_allocset_create(caller, c"sift vacuum abandon".as_ptr()))?;
                 let _cx_owned = McxtOwnedGuard::new(cx, false);

@@ -6,9 +6,9 @@ use crate::f2::manifest::fsm::release_guard::{
 };
 use crate::manifest::CSiftExtent;
 use crate::manifest::batch::{
-    sift_manifest_batch_retire, sift_rs_mf_batch_entry_current, sift_rs_mf_batch_flush_final, sift_rs_mf_batch_free,
-    sift_rs_mf_batch_meta, sift_rs_mf_batch_new, sift_rs_mf_batch_put, sift_rs_mf_batch_set_owner,
-    sift_rs_mf_batch_state, sift_rs_mf_batch_vector_at,
+    sift_manifest_batch_committed, sift_manifest_batch_retire, sift_rs_mf_batch_entry_current,
+    sift_rs_mf_batch_flush_final, sift_rs_mf_batch_free, sift_rs_mf_batch_meta, sift_rs_mf_batch_new,
+    sift_rs_mf_batch_put, sift_rs_mf_batch_set_owner, sift_rs_mf_batch_state, sift_rs_mf_batch_vector_at,
 };
 use crate::manifest::fsm::rt_release::sift_fsm_release_unpublished_blocks_quiet;
 use crate::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
@@ -541,7 +541,7 @@ fn batch_rel(b: *mut c_void) -> *mut c_void {
 pub unsafe fn sift_manifest_batch_put(b: *mut sift_abi::handles::SiftManifestBatch, part: *const SiftPartDesc) {
     pg_call_res(batch_rel(b.cast()).cast(), || unsafe { sift_rs_mf_batch_put(b.cast(), part) });
 }
-pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Result<bool, SiftError> {
+pub(crate) fn batch_publish_inner(b: *mut c_void) -> Result<bool, SiftError> {
     unsafe {
         let rel = batch_rel(b);
         let mut before = SiftPartitionEntry::default();
@@ -558,7 +558,7 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
             &mut nvectors,
         );
         let mut flushed = false;
-        sift_rs_mf_batch_flush_final(b.cast(), committed, &mut flushed)?;
+        sift_rs_mf_batch_flush_final(b.cast(), &mut flushed)?;
         if !flushed && (before.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
             return Ok(false);
         }
@@ -651,7 +651,7 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
                 &mut ncreated,
             );
         }
-        let comm = ptr::read_volatile(committed);
+        let comm = sift_manifest_batch_committed(b.cast());
         if let Ok(cs) = std::ffi::CString::new(format!(
             "sift vacuum publication: retired={} written={} vectors={} committed={}",
             blks.len(),
@@ -664,9 +664,9 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
         Ok(comm)
     }
 }
-pub unsafe fn sift_manifest_batch_publish(b: *mut sift_abi::handles::SiftManifestBatch, committed: *mut bool) -> bool {
+pub unsafe fn sift_manifest_batch_publish(b: *mut sift_abi::handles::SiftManifestBatch) -> bool {
     let rel = batch_rel(b.cast());
-    pg_call_res(rel.cast(), || batch_publish_inner(b.cast(), committed))
+    pg_call_res(rel.cast(), || batch_publish_inner(b.cast()))
 }
 pub unsafe extern "C" fn sift_manifest_batch_end(b: *mut sift_abi::handles::SiftManifestBatch) {
     unsafe {
@@ -674,11 +674,10 @@ pub unsafe extern "C" fn sift_manifest_batch_end(b: *mut sift_abi::handles::Sift
         let mut rel = ptr::null_mut();
         let mut owned = ptr::null_mut();
         let mut pending = INVALID_BLOCK_NUMBER;
-        let mut committed = ptr::null_mut();
         let mut n = 0usize;
-        let created = sift_rs_mf_batch_state(b.cast(), &mut rel, &mut pending, &mut committed, &mut owned, &mut n);
+        let created = sift_rs_mf_batch_state(b.cast(), &mut rel, &mut pending, ptr::null_mut(), &mut owned, &mut n);
         {
-            if committed.is_null() || !ptr::read_volatile(committed) {
+            if !sift_manifest_batch_committed(b) {
                 if pending != INVALID_BLOCK_NUMBER {
                     let mut one = 1i32;
                     sift_fsm_release_unpublished_blocks_quiet(rel, &pending, &mut one);

@@ -13,7 +13,7 @@ pub struct ManifestBatchHandle {
     state: ManifestBatchState,
     rel: *mut sift_abi::HostRel,
     pending: u32,
-    committed: *mut bool,
+    committed: bool,
     owned: *mut c_void,
 }
 impl ManifestBatchHandle {
@@ -51,7 +51,7 @@ pub unsafe fn sift_rs_mf_batch_new(
             state: ManifestBatchState::begin(*b, version, key_sig, new_gen, *a),
             rel,
             pending: BlockNo::INVALID.as_u32(),
-            committed: ptr::null_mut(),
+            committed: false,
             owned: ptr::null_mut(),
         }))
         .cast()
@@ -81,14 +81,12 @@ pub unsafe fn sift_rs_mf_batch_put(
 }
 pub unsafe fn sift_rs_mf_batch_flush_final(
     ptr: *mut ManifestBatchHandle,
-    committed: *mut bool,
     out_flushed: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (Some(h), Some(fd)) = (ptr.cast::<ManifestBatchHandle>().as_mut(), out_flushed.as_mut()) else {
             return Err(SiftError::invalid("sift_rs_mf_batch_flush_final: null pointer"));
         };
-        h.committed = committed;
         if !h.state.page_buf.is_empty() {
             h.flush_page(true)?;
             *fd = true;
@@ -98,8 +96,11 @@ pub unsafe fn sift_rs_mf_batch_flush_final(
         Ok(())
     }
 }
+pub unsafe fn sift_manifest_batch_committed(b: *const SiftManifestBatch) -> bool {
+    unsafe { b.cast::<ManifestBatchHandle>().as_ref() }.is_some_and(|h| unsafe { ptr::read_volatile(&h.committed) })
+}
 pub unsafe fn sift_rs_mf_batch_state(
-    ptr: *const ManifestBatchHandle,
+    ptr: *mut ManifestBatchHandle,
     out_rel: *mut *mut sift_abi::HostRel,
     out_pending: *mut u32,
     out_committed: *mut *mut bool,
@@ -117,7 +118,7 @@ pub unsafe fn sift_rs_mf_batch_state(
             *d = h.pending;
         }
         if let Some(d) = out_committed.as_mut() {
-            *d = h.committed;
+            *d = &raw mut (*ptr).committed;
         }
         if let Some(d) = out_owned.as_mut() {
             *d = h.owned;

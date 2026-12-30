@@ -116,7 +116,7 @@ local_request!(BeginBatch, relation: *mut HostRel, entry: *mut u8, batch: *mut u
 local_request!(ExpectBatch, batch: *mut u8, part: *mut u8, flags: u64 => |c| batch::sift_manifest_batch_expect(c.batch.cast(), c.part.cast(), c.flags as u32));
 local_request!(RetireBatch, batch: *mut u8, extents: *mut u8, count: i64 => |c| batch::sift_manifest_batch_retire(c.batch.cast(), c.extents.cast(), c.count as i32));
 local_request!(PutBatch, batch: *mut u8, part: *mut u8 => |c| mf::rt_owners::sift_manifest_batch_put(c.batch.cast(), c.part.cast()));
-local_request!(PublishBatch, batch: *mut u8, changed: bool => |c| { let _ = mf::rt_owners::sift_manifest_batch_publish(c.batch.cast(), &mut c.changed); });
+local_request!(PublishBatch, batch: *mut u8, changed: bool => |c| c.changed = mf::rt_owners::sift_manifest_batch_publish(c.batch.cast()));
 local_request!(EndBatch, batch: *mut u8 => |c| mf::rt_owners::sift_manifest_batch_end(c.batch.cast()));
 local_request!(BeginRead, relation: *mut HostRel, reader: *mut u8, lock: bool => |c| {
     let p = sift_pg_base::pg::server::MemoryContextAllocZero(sift_pg_base::pg::mcxt_current(), core::mem::size_of::<mf::io::CSiftStructRead>());
