@@ -2,7 +2,7 @@
 sift-ffi	340	54
 sift-pg-agg-abi	10	19
 sift-pg-agg-exec	3657	3508
-sift-pg-agg-plan	5225	2326
+sift-pg-agg-plan	5221	2326
 sift-pg-agg-plan-cold	155	127
 sift-pg-base	268	265
 sift-pg-bm25	2793	1974
@@ -10,9 +10,9 @@ sift-pg-col	1394	947
 sift-pg-core	929	965
 sift-pg-f1	7113	4134
 sift-pg-f2-agg	3335	2545
-sift-pg-f2-scope	1280	770
-sift-pg-f2-scope-maint	6951	5145
-sift-pg-f2-storage	7823	5602
+sift-pg-f2-scope	1274	769
+sift-pg-f2-scope-maint	6931	5139
+sift-pg-f2-storage	7796	5594
 sift-pg-f2-storage-maint	697	297
 sift-pg-runtime	2777	1689
 sift-pg-sys	23	13
