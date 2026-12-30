@@ -5,10 +5,10 @@ pub(crate) use crate::crt::host::sql::{
     sift_sql_host_derived_base_oid, sift_sql_host_derived_status, sift_sql_host_free_c_buf,
     sift_sql_host_inspect_status, sift_sql_host_l0_backlog_due_rel, sift_sql_host_may_inspect,
     sift_sql_host_percent_datum, sift_sql_host_ratio_datum, sift_sql_host_rel_nblocks,
-    sift_sql_host_relation_close_share, sift_sql_host_scratch_create, sift_sql_host_scratch_reset,
-    sift_sql_host_status_active_indexes, sift_sql_host_status_collect_candidates, sift_sql_host_status_emit_row,
-    sift_sql_host_status_guarded, sift_sql_host_status_peek_and_ops, sift_sql_host_table_options_unapplied_rel,
-    sift_sql_host_text_datum, sift_sql_host_try_open_listed,
+    sift_sql_host_relation_close_share, sift_sql_host_scratch_create, sift_sql_host_status_active_indexes,
+    sift_sql_host_status_collect_candidates, sift_sql_host_status_emit_row, sift_sql_host_status_guarded,
+    sift_sql_host_status_peek_and_ops, sift_sql_host_table_options_unapplied_rel, sift_sql_host_text_datum,
+    sift_sql_host_try_open_listed,
 };
 use crate::csys::sql_api::{
     CApiRel, CApiSpace, SIFT_API_BM25, SIFT_API_COL, SIFT_API_TABLE, SIFT_FMT_BAD, SIFT_FMT_EMPTY, SIFT_FMT_OTHER,
@@ -27,7 +27,7 @@ use sift_maint::csys_sql_status_records::{
     ST_QUARANTINE_REASON, ST_QUARANTINED, ST_RELATION, ST_REUSABLE_BYTES, ST_SHRINK_BLOCKED_BY, ST_SIZE_BYTES,
     ST_STATE, ST_TABLE_NAME, ST_VBLOCKS_LEFT,
 };
-use sift_pg_base::pg::PgMemCtx;
+use sift_pg_base::pg::McxtRef;
 /// Exact C-ABI mirror of `StatusRow` in `src/core/scan_types.h`.
 #[repr(C)]
 #[derive(Debug)]
@@ -308,8 +308,7 @@ pub(crate) unsafe fn sift_rs_status_run(
         } else {
             Vec::new()
         };
-        let scratch_raw = sift_sql_host_scratch_create(c"sift status".as_ptr())?;
-        let _scratch = PgMemCtx::from_raw(scratch_raw);
+        let mut scratch = sift_sql_host_scratch_create(McxtRef::from_raw(ptr::null_mut()), c"sift status")?;
         let mut active_builds: Option<Vec<u32>> = None;
         for c in &mut cands {
             sift_pg_base::pg::check_interrupts()?;
@@ -335,10 +334,10 @@ pub(crate) unsafe fn sift_rs_status_run(
                 derived_lag: ptr::null(),
                 check_derived_lag: with_health,
             };
-            if sift_sql_host_status_guarded(c, &mut row, scratch_raw)? {
+            if sift_sql_host_status_guarded(c, &mut row, scratch.mcxt())? {
                 sift_sql_host_status_emit_row(rsi.cast(), &row, with_health)?;
             }
-            sift_sql_host_scratch_reset(scratch_raw);
+            scratch.reset()?;
         }
         Ok(())
     }
@@ -354,15 +353,14 @@ pub(crate) unsafe fn sift_rs_derived_lag(relid: u32) -> Result<Option<usize>, Si
         if !api_am_is_derived(cand.am) {
             return Ok(None);
         }
-        let scratch_raw = sift_sql_host_scratch_create(c"sift derived health".as_ptr())?;
-        let _scratch = PgMemCtx::from_raw(scratch_raw);
+        let scratch = sift_sql_host_scratch_create(McxtRef::from_raw(ptr::null_mut()), c"sift derived health")?;
         let mut row = CStatusResult {
             v: [0usize; ST_NCOLS],
             nulls: [true; ST_NCOLS],
             derived_lag: ptr::null(),
             check_derived_lag: true,
         };
-        if sift_sql_host_status_guarded(&cand, &mut row, scratch_raw)? && !row.derived_lag.is_null() {
+        if sift_sql_host_status_guarded(&cand, &mut row, scratch.mcxt())? && !row.derived_lag.is_null() {
             return Ok(Some(sift_sql_host_text_datum(row.derived_lag)?));
         }
         Ok(None)

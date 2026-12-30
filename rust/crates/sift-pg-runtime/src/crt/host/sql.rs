@@ -11,13 +11,13 @@ use crate::csys::sql_api::{
     sift_rs_maintain_f2,
 };
 use crate::csys::sql_status::{CStatusCandidate, CStatusResult, ST_NCOLS};
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
+use core::ffi::{CStr, c_char, c_int, c_void};
 use sift_abi::HostRel;
 use sift_abi::pg::{BOOLOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
+use sift_pg_base::pg::{McxtRef, PgMemCtx};
 const XIDOID: u32 = 28;
 pub(super) const MAINTAIN_TYPES: [u32; 7] = [BOOLOID, INT8OID, INT4OID, INT4OID, INT8OID, INT8OID, TEXTOID];
 pub(super) const PART_TYPES: [u32; 14] = [
@@ -265,9 +265,9 @@ pub(crate) unsafe fn sift_sql_host_free_c_buf(ptr: *mut u8) {
 pub(crate) unsafe fn sift_sql_host_status_guarded(
     cand: *const CStatusCandidate,
     row: *mut CStatusResult,
-    scratch: *mut sift_abi::HostMemCtx,
+    scratch: McxtRef<'_>,
 ) -> Result<bool, SiftError> {
-    unsafe { op_sql::sql_status_guarded(crate::ffi_ptr(cand), row.cast(), scratch) }.map(|v| v != 0)
+    unsafe { op_sql::sql_status_guarded(crate::ffi_ptr(cand), row.cast(), scratch.as_ptr()) }.map(|v| v != 0)
 }
 pub(crate) unsafe fn sift_sql_host_status_emit_row(
     rsi: *mut u8,
@@ -276,12 +276,13 @@ pub(crate) unsafe fn sift_sql_host_status_emit_row(
 ) -> Result<(), SiftError> {
     unsafe { op_sql::sql_status_emit(rsi, crate::ffi_ptr(row), u64::from(with_health)) }
 }
-pub(crate) unsafe fn sift_sql_host_scratch_create(name: *const c_char) -> Result<*mut sift_abi::HostMemCtx, SiftError> {
-    unsafe { pg::sift_crt_pg_create_allocset(ptr::null_mut(), name) }
-}
-#[inline]
-pub(crate) unsafe fn sift_sql_host_scratch_reset(cx: *mut sift_abi::HostMemCtx) {
-    unsafe { super::pg_syms::MemoryContextReset(cx) };
+pub(crate) fn sift_sql_host_scratch_create<'p>(
+    parent: McxtRef<'p>,
+    name: &'static CStr,
+) -> Result<PgMemCtx<'p>, SiftError> {
+    // SAFETY: the parent is borrowed for the owner's lifetime and nothing else manages the child.
+    unsafe { PgMemCtx::from_raw(pg::sift_crt_pg_create_allocset(parent.as_ptr(), name.as_ptr())?) }
+        .ok_or_else(|| SiftError::invariant("null scratch context"))
 }
 pub(crate) unsafe fn sift_sql_host_table_options_unapplied_rel(rel: *mut HostRel) -> Result<bool, SiftError> {
     unsafe { op_sql::sql_tbl_opts_unapp(rel.cast()) }.map(|v| v != 0)
