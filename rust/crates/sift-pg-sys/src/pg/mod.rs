@@ -30,6 +30,8 @@ mod datum;
 mod fmgr;
 mod node;
 mod page;
+#[cfg(all(feature = "host-pg", feature = "testing"))]
+mod selftest;
 mod table;
 mod tuple;
 mod varatt;

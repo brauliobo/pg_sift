@@ -773,3 +773,7 @@ CREATE FUNCTION sift._test_wbuf_walk_calls(reset bool DEFAULT false) RETURNS int
 	AS 'MODULE_PATHNAME', 'sift_test_wbuf_walk_calls' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_wbuf_legacy_summary(idx regclass) RETURNS int4
 	AS 'MODULE_PATHNAME', 'sift_test_wbuf_legacy_summary' LANGUAGE C STRICT;
+
+-- rust/crates/sift-pg-sys/src/pg/selftest.rs: a heap table (int4, text, ...) read through the PostgreSQL declarations of the library
+CREATE FUNCTION sift._test_pg_bindings(tbl regclass) RETURNS text
+	AS 'MODULE_PATHNAME', 'sift_test_pg_bindings' LANGUAGE C STRICT;

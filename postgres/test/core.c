@@ -695,4 +695,11 @@ SIFT_CT_SQL(sift_test_churn, 119)
 SIFT_CT_SQL(sift_test_dir_updates_count, 120)
 SIFT_CT_SQL(sift_test_flush_wal, 121)
 SIFT_CT_SQL(sift_test_relcache_burn, 122)
+
+extern Datum sift_rs_test_pg_bindings(FunctionCallInfo fcinfo);
+PG_FUNCTION_INFO_V1(sift_test_pg_bindings);
+Datum sift_test_pg_bindings(PG_FUNCTION_ARGS)
+{
+	return sift_rs_test_pg_bindings(fcinfo);
+}
 #endif /* SIFT_TESTING */
