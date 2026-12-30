@@ -199,7 +199,7 @@ impl ConvCtx {
         unsafe {
             sift_pg_base::host_result!(vx::sift_vx_pattern(
                 self.keep.cast(),
-                p_ptr as *mut i8,
+                p_ptr.cast_mut().cast::<core::ffi::c_char>(),
                 u64::from(pl),
                 ic,
                 &raw mut pattern_result,
