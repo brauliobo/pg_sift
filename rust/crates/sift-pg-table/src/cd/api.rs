@@ -11,9 +11,7 @@ use crate::cd::dir_cov_pg::{
     CSiftCdCoverage, CSiftColDeltaDirEntry, CSiftColDeltaPageReader, CSiftColDeltaPrune, CSiftExtent,
     sift_cddir_page_is_v2, sift_rs_cddir_read_entries, sift_rs_cddir_read_entries_cov, sift_rs_col_delta_chain_extents,
 };
-use crate::cd::dir_io::{
-    sift_rs_cddir_cov_promote_entries, sift_rs_cddir_read_dir_chain, sift_rs_col_delta_disk_append_in_place,
-};
+use crate::cd::dir_io::{sift_rs_cddir_cov_promote_entries, sift_rs_cddir_read_dir_chain};
 use crate::cd::disk::sift_rs_cddir_cov_page_init_payload;
 use crate::cd::maint::sift_rs_cddir_chain_read_full;
 use crate::cd::xlog::{
@@ -236,19 +234,6 @@ pub unsafe extern "C" fn sift_cddir_chain_read(
     o: *mut CSiftColDeltaChain,
 ) -> *const c_char {
     unsafe { pg_global::result_out(ptr::null(), |why| sift_rs_cddir_chain_read_full(a, r, p, o, why)) }
-}
-pub unsafe fn sift_col_delta_disk_append_in_place(
-    d: *mut c_void,
-    a: *const CSiftColDeltaAnchor,
-    b: *mut CSiftColDeltaBatch,
-    next: CFullTransactionId,
-) -> bool {
-    unsafe {
-        let rel = *(d.cast::<*mut c_void>());
-        crate::common::tbl_pg_out(rel.cast(), false, |ok| {
-            sift_rs_col_delta_disk_append_in_place(d, a, b, next.value, ok)
-        })
-    }
 }
 pub unsafe fn sift_cddir_cov_page_init(page: *mut c_char, gen_id: u64, pid: u32, next: u32, pb: u32) {
     unsafe {

@@ -2,12 +2,13 @@ use crate::common::{SyncCacheKind, sift_f2_invalidator_register};
 use crate::host::{sift_f2_gbuf_unhold, sift_horizon, sift_part_appends};
 use sift_abi::xid::{xid_follows, xid_precedes};
 mod flush;
-use crate::cd::api::{sift_col_delta_disk_append_in_place, sift_col_delta_sorted_gens};
+use crate::cd::api::sift_col_delta_sorted_gens;
 use crate::cd::api_io::sift_col_delta_stage_event;
 use crate::cd::bridge::sift_rs_all_gens_present_sorted;
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaEntryHdr};
 use crate::cd::delta_events::sift_col_delta_watch_read;
 use crate::cd::dir_cov_pg::{CSiftColDeltaDirEntry, CSiftColDeltaPrune};
+use crate::cd::dir_io::sift_rs_col_delta_disk_append_in_place;
 use crate::cd::flush::sift_rs_col_delta_flush_stage_loop;
 use crate::cd::maint::{
     sift_rs_cdf_build_batch, sift_rs_cdf_release_run, sift_rs_cdf_run_fast_check, sift_rs_cdf_run_gens_in,
@@ -70,7 +71,6 @@ use sift_pg_base::abi::consts_shared::SIFT_COL_DELTA_MAX_PAGES;
 use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
 use sift_pg_base::zero::FromZeros;
-use sift_pg_core::sys::common::CFullTransactionId;
 const SIFT_COL_DELTA_FOLD_MAX_PAGES: u16 = 16;
 const SIFT_F2_GATE_COL_DELTA: c_int = 14;
 const SIFT_F2_GATE_COL_DELTA_RUN: c_int = 16;

@@ -136,7 +136,9 @@ fn cdf_append_locked(
         }
         let mut d = DiskChainRs::new(rel, ptr::from_ref(e), ptr::null_mut());
         let w = sift_col_delta_disk_writer(ptr::from_mut(&mut d).cast());
-        let rem = sift_col_delta_chain_append(ptr::from_ref(&w).cast(), ptr::from_mut(&mut a).cast(), b, next, maxp);
+        let rem = sift_pg_base::pg::pg_try_call(|| {
+            sift_col_delta_chain_append(ptr::from_ref(&w).cast(), ptr::from_mut(&mut a).cast(), b, next, maxp)
+        })?;
         *out = a;
         Ok(rem)
     }
@@ -443,12 +445,13 @@ pub unsafe fn cdf_flush_part_try(
                             let raw_a = sift_manifest_read_col_delta(rel, ptr::from_ref(&locked).cast());
                             let a: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&raw_a).cast());
                             let mut dc = DiskChainRs::new(rel, &locked, ptr::null_mut());
-                            done = sift_col_delta_disk_append_in_place(
+                            sift_rs_col_delta_disk_append_in_place(
                                 ptr::from_mut(&mut dc).cast(),
                                 &a,
                                 &mut b,
-                                CFullTransactionId { value: next_u64 },
-                            );
+                                next_u64,
+                                &mut done,
+                            )?;
                             anchor = a;
                         }
                     } else {
