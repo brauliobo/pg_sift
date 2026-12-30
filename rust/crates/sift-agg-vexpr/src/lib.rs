@@ -22,6 +22,7 @@ pub mod exists_raise;
 pub mod explain;
 pub mod ext;
 pub mod fail;
+pub mod gid;
 pub mod gpu;
 pub mod group;
 pub mod ir;

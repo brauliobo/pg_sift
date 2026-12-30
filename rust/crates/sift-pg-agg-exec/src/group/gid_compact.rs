@@ -5,14 +5,13 @@ use crate::common::f8_takes;
 use crate::consts::{INT8OID, SAGG_AVG, SAGG_COUNT, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use crate::group::cmp::CSiftCompact;
 use crate::group::gid_fold::{
-    CCompactFoldFallback, gid_compact_sel, gid_compute_minmax, gid_map_ptrs_raw, gid_sum_i128, gid_try_fast_f64_sum,
-    i128_add,
+    CCompactFoldFallback, gid_compact_sel, gid_compute_minmax, gid_sum_i128, gid_try_fast_f64_sum, i128_add,
 };
 use crate::host::nan_mask;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::views::VecView;
-use core::ffi::c_void;
 use core::ptr;
+use sift_agg_vexpr::gid::map_slots;
 use sift_agg_vexpr::group::{Acc, agg_nan_op_index, fsum_add};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::{SEL_SLACK, VEC_LEN};
@@ -39,7 +38,7 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
         let gsel = g.sel.as_ptr();
         let gsel_s = &g.sel[..usize::from(n)];
         let mut gid_buf = [0u32; VEC_LEN];
-        let mut uniq_buf: [*mut c_void; VEC_LEN] = [ptr::null_mut(); VEC_LEN];
+        let mut uniq_buf = [ptr::null_mut(); VEC_LEN];
         let mut all_cnt_buf = [0i64; VEC_LEN];
         let mut cnt_buf = [0i64; VEC_LEN];
         let mut sel_v_buf = [0u16; VEC_LEN + SEL_SLACK];
@@ -51,14 +50,7 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
         let mut imn_buf = [0i64; VEC_LEN];
         let mut imx_buf = [0i64; VEC_LEN];
         let mut n_fb = 0usize;
-        let ng = gid_map_ptrs_raw(
-            cslots.cast(),
-            gsel,
-            n,
-            gid_buf.as_mut_ptr(),
-            uniq_buf.as_mut_ptr(),
-            all_cnt_buf.as_mut_ptr(),
-        ) as usize;
+        let ng = map_slots(opt_slice(cslots, gsel_s.len()), gsel_s, &mut gid_buf, &mut uniq_buf, &mut all_cnt_buf);
         let gid_by_row = gid_buf.as_ptr();
         let (uniq, all_cnt) = (&uniq_buf[..ng], &all_cnt_buf[..ng]);
         let exact_float = sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed);
@@ -96,7 +88,7 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
             if v.r#type == SVEC_F64 && (kind == SAGG_SUM || kind == SAGG_AVG) {
                 let try_ok =
                     gid_try_fast_f64_sum(exact_float, v.data.cast(), gid_by_row, sel_use, nv, cnt_use, ng, |bg| {
-                        uniq[bg].cast::<u64>().add(wo_u).cast::<CAggAcc>()
+                        uniq[bg].add(wo_u).cast::<CAggAcc>()
                     });
                 if !try_ok {
                     if !exact_float {
@@ -107,7 +99,7 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
                         for &r16 in sel_slice {
                             let r = usize::from(r16);
                             let bg = gid_buf[r] as usize;
-                            let acc_c = &mut *uniq[bg].cast::<u64>().add(wo_u).cast::<CAggAcc>();
+                            let acc_c = &mut *uniq[bg].add(wo_u).cast::<CAggAcc>();
                             let mut acc = Acc { n: acc_c.n, v0: acc_c.v0, v1: acc_c.v1, aux: acc_c.aux };
                             fsum_add(&mut acc, data[r], nmask);
                             acc.n += 1;
@@ -127,7 +119,7 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
             if kind == SAGG_COUNT {
                 for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
                     {
-                        let st = uniq[bg].cast::<u64>().add(wo_u);
+                        let st = uniq[bg].add(wo_u);
                         *st = (*st).wrapping_add(c_bg as u64);
                     }
                 }
@@ -138,7 +130,7 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
                     for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
                         if c_bg > 0 {
                             {
-                                let st = &mut *uniq[bg].cast::<u64>().add(wo_u).cast::<[u64; 3]>();
+                                let st = &mut *uniq[bg].add(wo_u).cast::<[u64; 3]>();
                                 let mut acc = CSiftI128 { lo: st[1], hi: st[2] as i64 };
                                 i128_add(&mut acc, sum128[bg]);
                                 st[0] = st[0].wrapping_add(c_bg as u64);
@@ -157,7 +149,7 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
                     for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
                         if c_bg > 0 {
                             {
-                                let st = &mut *uniq[bg].cast::<u64>().add(wo_u).cast::<[u64; 2]>();
+                                let st = &mut *uniq[bg].add(wo_u).cast::<[u64; 2]>();
                                 st[0] = st[0].wrapping_add(c_bg as u64);
                                 st[1] = st[1].wrapping_add(sum64[bg] as u64);
                             }
@@ -185,7 +177,7 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
                 for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
                     if c_bg > 0 {
                         {
-                            let st = &mut *uniq[bg].cast::<u64>().add(wo_u).cast::<[u64; 2]>();
+                            let st = &mut *uniq[bg].add(wo_u).cast::<[u64; 2]>();
                             if is_f64 {
                                 let cand = if is_min { fmn_buf[bg] } else { fmx_buf[bg] };
                                 let cur = f64::from_bits(st[1]);
@@ -215,9 +207,7 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
                 gid_out_s[r] = gid_buf[r];
             }
             let uniq_out_s = opt_slice_mut(uniq_out, ng);
-            for (dst, &u) in uniq_out_s.iter_mut().zip(uniq) {
-                *dst = u.cast();
-            }
+            uniq_out_s.copy_from_slice(uniq);
         }
         n_fb
     }
