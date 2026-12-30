@@ -211,7 +211,9 @@ pub unsafe extern "C" fn sift_agg_star_fit_push(
     k: c_int,
     o: *mut sift_abi::PgNode,
 ) -> bool {
-    planner_entry(|| crate::plan::pb::join_star::star_fit_push_rs(x, d, k, ptr::null(), o))
+    planner_entry(|| unsafe {
+        crate::plan::pb::join_star::write_star_push(x, d, k, ptr::null(), o)
+    })
 }
 pub unsafe extern "C" fn sift_agg_star_scan_keys(
     r: *mut sift_abi::handles::SiftAggStarRun,

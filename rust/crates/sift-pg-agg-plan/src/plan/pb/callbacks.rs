@@ -110,9 +110,8 @@ pub unsafe extern "C" fn sift_rs_ap_star_fit(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let value = join_star::star_fit_push_rs(x.cast(), d.cast(), k, ps.cast(), result.cast())?;
-        unsafe { *out = value };
+    let _f = || unsafe {
+        *out = join_star::write_star_push(x, d, k, ps.cast(), result)?;
         Ok(())
     };
     unsafe { crate::guard::run_ffi(err, _f) }

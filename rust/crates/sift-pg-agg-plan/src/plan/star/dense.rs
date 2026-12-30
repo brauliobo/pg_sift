@@ -3,32 +3,34 @@ use crate::plan::abi::star::{
     CSiftStarRow, MAXIMUM_ALIGNOF, SIFT_STAR_MAX_PAY, SSC_STR, star_bitmap_bytes, star_dense_bits,
     star_dense_has, star_dense_row, star_pay_width, star_period,
 };
-use crate::plan::bridge::support::{host_alloc_in, host_free_ptr, host_realloc_ptr};
+use crate::plan::bridge::support::{host_alloc_in, host_free_ptr, host_realloc_ptr, output_slots};
 use crate::plan::common::c_slice;
 use crate::plan::consts::SSC_INT;
-use crate::plan::star::push::sift_star_keep_exact;
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_cost::star::dim_cost::{
     STAR_DENSE_KEY_MAX, StarDensePlanReserveArgs, star_arena_grown_calc, star_dense_bytes_calc,
     star_dense_cap_slots, star_dense_next_slot, star_dense_plan_reserve, star_payload_width,
 };
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
+use sift_pg_base::guard::opt_slice_mut;
 #[inline]
-unsafe fn set_bit(m: *mut u64, s: u64, on: bool) {
+fn set_bit(bits: &mut [u64], s: u64, on: bool) {
     if on {
-        unsafe { *m.add((s >> 6) as usize) |= 1u64 << (s & 63) };
+        bits[(s >> 6) as usize] |= 1u64 << (s & 63);
     }
 }
 #[inline]
-unsafe fn put_value(pay: *mut u8, width: u32, s: u64, v: u64) {
-    let idx = s as usize;
-    unsafe {
-        match width {
-            1 => *pay.cast::<i8>().add(idx) = v as i8,
-            2 => ptr::write_unaligned(pay.cast::<i16>().add(idx), v as i16),
-            4 => ptr::write_unaligned(pay.cast::<i32>().add(idx), v as i32),
-            _ => ptr::write_unaligned(pay.cast::<u64>().add(idx), v),
-        }
+fn put_value(pay: &mut [MaybeUninit<u8>], width: usize, slot: usize, value: u64) {
+    let bytes = value.to_ne_bytes();
+    let start = if cfg!(target_endian = "little") {
+        0
+    } else {
+        bytes.len() - width
+    };
+    let dst = &mut pay[slot * width..][..width];
+    for (out, &byte) in dst.iter_mut().zip(&bytes[start..]) {
+        out.write(byte);
     }
 }
 #[inline]
@@ -38,7 +40,7 @@ unsafe fn extend_bitmap(bits: *mut u64, old_cap: u64, cap: u64) -> *mut u64 {
     unsafe {
         let nb = host_realloc_ptr(bits.cast(), new).cast::<u64>();
         if new > old {
-            sift_pg_base::guard::opt_slice_mut(nb.cast::<u8>().add(old), new - old).fill(0);
+            output_slots(nb.cast::<u8>(), new)[old..].fill(MaybeUninit::new(0));
         }
         nb
     }
@@ -78,9 +80,11 @@ fn regrid(d: &mut CSiftStarDim, base: i64, cap: u64) {
             h
         };
         let old_dcap = u64::from(d.dcap);
+        let words = cap.div_ceil(64) as usize;
+        let occupied = opt_slice_mut(has, words);
         for s in star_dense_slots(d) {
             let t = (d.dbase.wrapping_add(s as i64).wrapping_sub(base)) as u64;
-            set_bit(has, t, true);
+            set_bit(occupied, t, true);
             for c in 0..(sh.npay as usize) {
                 let w = star_pay_width(&sh, c) as usize;
                 sift_pg_base::guard::copy_opt(
@@ -89,7 +93,7 @@ fn regrid(d: &mut CSiftStarDim, base: i64, cap: u64) {
                     w,
                 );
                 let is_null = ((*d.dnull[c].add((s >> 6) as usize) >> (s & 63)) & 1) != 0;
-                set_bit(nul[c], t, is_null);
+                set_bit(opt_slice_mut(nul[c], words), t, is_null);
                 if !len[c].is_null() {
                     *len[c].add(t as usize) = *d.dlen[c].add(s as usize);
                 }
@@ -126,15 +130,14 @@ pub(crate) unsafe fn star_dense_slots(d: &CSiftStarDim) -> impl Iterator<Item = 
 fn widen_payload(d: &mut CSiftStarDim, shape: &CSiftStarShape) {
     for c in 0..(shape.npay as usize) {
         if shape.pwidth[c] != d.shape.pwidth[c] && d.dcap > 0 {
-            let new_w = u32::from(shape.pwidth[c]);
+            let new_w = usize::from(shape.pwidth[c]);
+            let len = d.dcap as usize * new_w;
             unsafe {
-                d.dpay[c] =
-                    (host_realloc_ptr(d.dpay[c].cast(), (d.dcap as usize) * (new_w as usize)))
-                        .cast();
+                d.dpay[c] = (host_realloc_ptr(d.dpay[c].cast(), len)).cast();
                 for s in (0..d.dcap).rev() {
                     if star_dense_has(d, u64::from(s)) {
                         let v = star_dense_bits(d, c, s);
-                        put_value(d.dpay[c], new_w, u64::from(s), v);
+                        put_value(output_slots(d.dpay[c], len), new_w, s as usize, v);
                     }
                 }
             }
@@ -219,14 +222,16 @@ pub unsafe fn sift_star_dense_put(d: &mut CSiftStarDim, row: &CSiftStarRow) {
         let sh = d.shape;
         let k = row.key_i[0];
         let s = (k - d.dbase) as u64;
-        set_bit(d.dhas, s, true);
+        let words = d.dcap.div_ceil(64) as usize;
+        set_bit(opt_slice_mut(d.dhas, words), s, true);
         for c in 0..(sh.npay as usize) {
             let isnull = row.pay_null[c];
-            set_bit(d.dnull[c], s, isnull);
+            set_bit(opt_slice_mut(d.dnull[c], words), s, isnull);
+            let width = star_pay_width(&sh, c) as usize;
             put_value(
-                d.dpay[c],
-                star_pay_width(&sh, c),
-                s,
+                output_slots(d.dpay[c], d.dcap as usize * width),
+                width,
+                s as usize,
                 if isnull { 0 } else { row.pay_i[c] as u64 },
             );
             if sh.pcls[c] == SSC_STR {
@@ -238,14 +243,6 @@ pub unsafe fn sift_star_dense_put(d: &mut CSiftStarDim, row: &CSiftStarRow) {
         d.nrows += 1;
         d.bytes = dense_bytes_of(&sh, u64::from(d.dcap), d.arena_cap);
         d.peak_bytes = d.peak_bytes.max(d.bytes);
-    }
-}
-pub unsafe fn sift_star_dense_finish(d: &mut CSiftStarDim) {
-    unsafe {
-        d.unique_keys = true;
-        d.ndistinct = d.nrows;
-        sift_star_keep_exact(d);
-        d.finished = true;
     }
 }
 pub unsafe fn sift_star_dense_free(d: &mut CSiftStarDim) {

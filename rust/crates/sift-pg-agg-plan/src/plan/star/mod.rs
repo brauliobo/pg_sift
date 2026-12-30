@@ -7,6 +7,8 @@ pub mod host;
 #[cfg(feature = "host-pg")]
 pub mod intersect;
 #[cfg(feature = "host-pg")]
+mod keys;
+#[cfg(feature = "host-pg")]
 pub mod lazy;
 #[cfg(feature = "host-pg")]
 pub mod lazy_probe;

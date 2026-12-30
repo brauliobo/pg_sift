@@ -10,6 +10,7 @@ use crate::hooks::{
 };
 use crate::plan::abi::star::{
     CSiftStarPush, CSiftStarRange, SSC_STR, SSP_EXACT, SSP_NONE, SSP_RANGE, SSP_RANGE_LIST,
+    star_period,
 };
 use crate::plan::consts::{BMS_SINGLETON, CMD_SELECT, RELOPT_BASEREL, RTE_FUNCTION};
 use crate::plan::consts::{BT_EQUAL_STRAT_INT as BT_EQUAL_STRAT, SSC_INT};
@@ -17,7 +18,7 @@ use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR};
 use crate::plan::host::client::fd_ptr;
 use crate::plan::host::pg;
 use crate::plan::pb::core::plan_fact_ok_rs;
-use crate::plan::star::push::sift_star_push;
+use crate::plan::star::push::star_push;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
@@ -26,8 +27,8 @@ use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_planner::{
-    semi_rel_too_small, series_cost_exact as series_cost, star_fit_int_keys, star_fit_int_ranges,
-    truth_apply_op, truth_passes_mask,
+    semi_rel_too_small, series_cost_exact as series_cost, star_write_int_keys, truth_apply_op,
+    truth_passes_mask,
 };
 const F_GEN_SERIES_I4_2: u64 = 1067;
 const F_GEN_SERIES_I4_3: u64 = 1066;
@@ -37,116 +38,112 @@ pub extern "C" fn sift_agg_series_cost(pairs: f64) -> f64 {
     let gc = query::guc_costs();
     series_cost(pairs, gc.operator_cost)
 }
-pub(super) fn star_fit_push_rs(
-    xd_p: *const sift_abi::PgNode,
-    d_p: *const sift_abi::PgNode,
+fn push_type(xd: &CSiftAggXDim, d: &CSiftStarDim, k: usize) -> Result<Option<u32>, SiftError> {
+    let typid = xd.ftype[k];
+    let ktype = if star_period(xd.mode) {
+        pg::type_cache(xd.ktype[k] as u64, 0x800)?.element_type as u32
+    } else {
+        xd.ktype[k]
+    };
+    let pushable = match d.shape.kcls[k] {
+        SSC_INT => int_key_type(typid),
+        SSC_STR => backend::jstar_fuse::native_type(typid)?,
+        _ => false,
+    };
+    Ok((ktype != 0
+        && (typid == ktype || (plain_int_type(typid) && plain_int_type(ktype)))
+        && pushable)
+        .then_some(typid))
+}
+
+fn fit_bounds(push: &mut CSiftStarPush, ranges: &mut [CSiftStarRange], tlo: i64, thi: i64) {
+    if push.kind != SSP_RANGE_LIST {
+        push.lo = push.lo.max(tlo);
+        push.hi = push.hi.min(thi);
+        push.empty |= push.kind != SSP_NONE && push.lo > push.hi;
+        return;
+    }
+    let mut n = 0;
+    for i in 0..ranges.len() {
+        let lo = ranges[i].lo.max(tlo);
+        let hi = ranges[i].hi.min(thi);
+        if lo <= hi {
+            ranges[n] = CSiftStarRange { lo, hi };
+            n += 1;
+        }
+    }
+    push.nranges = n as i32;
+    push.empty |= n == 0;
+    if n == 1 {
+        push.kind = SSP_RANGE;
+    }
+    push.lo = if n > 0 { ranges[0].lo } else { 1 };
+    push.hi = if n > 0 { ranges[n - 1].hi } else { 0 };
+}
+
+fn fit_integer_push(
+    push: &mut CSiftStarPush,
+    typid: u32,
+    keys: impl ExactSizeIterator<Item = i64>,
+    ranges: &mut [CSiftStarRange],
+) -> Result<(), SiftError> {
+    let (tlo, thi) = match typid {
+        INT2OID => (i16::MIN as i64, i16::MAX as i64),
+        INT4OID | DATEOID => (i32::MIN as i64, i32::MAX as i64),
+        _ => (i64::MIN, i64::MAX),
+    };
+    let mut fitted = vec![0i64; keys.len().max(1)];
+    push.nkeys = star_write_int_keys(keys, tlo, thi, &mut fitted) as u32;
+    push.keys = sift_pg_base::pg::palloc_copy_in_checked(ptr::null_mut(), &fitted)?;
+    fit_bounds(push, ranges, tlo, thi);
+    Ok(())
+}
+
+pub(super) unsafe fn write_star_push(
+    xd: *const sift_abi::PgNode,
+    d: *const sift_abi::PgNode,
     k: i32,
     raw_push: *const sift_abi::PgNode,
-    out_p: *mut sift_abi::PgNode,
+    out: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let (xd, d) = (&*xd_p.cast::<CSiftAggXDim>(), &*d_p.cast::<CSiftStarDim>());
+        let d = &*d.cast::<CSiftStarDim>();
         let ku = k as usize;
-        let typid = xd.ftype[ku];
-        let is_period = matches!(xd.mode, 5 | 8 | 9 | 10 | 12); // sift_star_period
-        let ktype = if is_period {
-            pg::type_cache(xd.ktype[ku] as u64, 0x800)?.element_type as u32 // get_range_subtype
-        } else {
-            xd.ktype[ku]
+        let Some(typid) = push_type(&*xd.cast(), d, ku)? else {
+            return Ok(false);
         };
         let is_int = d.shape.kcls[ku] == SSC_INT;
-        let pushable = if is_int {
-            int_key_type(typid)
-        } else if d.shape.kcls[ku] == SSC_STR {
-            backend::jstar_fuse::native_type(typid)?
-        } else {
-            false
-        };
-        if ktype == 0
-            || (typid != ktype && !(plain_int_type(typid) && plain_int_type(ktype)))
-            || !pushable
-        {
-            return Ok(false);
-        }
-        let mut push = if raw_push.is_null() {
-            sift_star_push(d_p.cast(), k)
-        } else {
-            *raw_push.cast::<CSiftStarPush>()
+        let mut push = match raw_push.cast::<CSiftStarPush>().as_ref() {
+            Some(&push) => push,
+            None => star_push(d, k)?,
         };
         if is_int {
-            let (tlo, thi) = match typid {
-                INT2OID => (i16::MIN as i64, i16::MAX as i64),
-                INT4OID | DATEOID => (i32::MIN as i64, i32::MAX as i64),
-                _ => (i64::MIN, i64::MAX),
-            };
             let nk = push.nkeys as usize;
-            let dst_keys =
-                pg::alloc((nk.max(1) * core::mem::size_of::<i64>()) as u64)?.cast::<i64>();
-            let tmp_vec: Vec<i64>;
-            let src_slice: &[i64] = if nk == 0 {
-                &[]
-            } else if !push.keys.is_null() {
-                crate::guard::opt_slice(push.keys, nk)
+            let ranges = if push.kind == SSP_RANGE_LIST {
+                crate::guard::opt_slice_mut(push.ranges, push.nranges.max(0) as usize)
+            } else {
+                &mut []
+            };
+            if nk == 0 || !push.keys.is_null() {
+                let keys = crate::guard::opt_slice(push.keys, nk);
+                fit_integer_push(&mut push, typid, keys.iter().copied(), ranges)?;
             } else {
                 let rows = crate::guard::opt_slice(push.rows, nk);
-                let col = d.col[ku];
-                tmp_vec = rows.iter().map(|&r| *col.add(r as usize) as i64).collect();
-                &tmp_vec
-            };
-            let dst_slice = crate::guard::opt_slice_mut(dst_keys, nk.max(1));
-            push.nkeys = if nk > 0 {
-                star_fit_int_keys(src_slice, tlo, thi, &mut dst_slice[..nk]) as u32
-            } else {
-                0
-            };
-            push.keys = dst_keys;
-            if push.kind == SSP_RANGE_LIST {
-                let nr_in = push.nranges.max(0) as usize;
-                let mut rlos = Vec::with_capacity(nr_in);
-                let mut rhis = Vec::with_capacity(nr_in);
-                for &r in sift_pg_base::guard::opt_slice(push.ranges, nr_in) {
-                    rlos.push(r.lo);
-                    rhis.push(r.hi);
-                }
-                let nr = star_fit_int_ranges(&mut rlos, &mut rhis, tlo, thi);
-                for i in 0..nr {
-                    *push.ranges.add(i) = CSiftStarRange {
-                        lo: rlos[i],
-                        hi: rhis[i],
-                    };
-                }
-                push.nranges = nr as i32;
-                push.empty |= nr == 0;
-                if nr == 1 {
-                    push.kind = SSP_RANGE;
-                }
-                push.lo = if nr > 0 { rlos[0] } else { 1 };
-                push.hi = if nr > 0 { rhis[nr - 1] } else { 0 };
-            } else {
-                push.lo = push.lo.max(tlo);
-                push.hi = push.hi.min(thi);
-                push.empty |= push.kind != SSP_NONE && push.lo > push.hi;
+                let col = crate::guard::opt_slice(d.col[ku], d.nrows as usize);
+                let keys = rows.iter().map(|&r| col[r as usize] as i64);
+                fit_integer_push(&mut push, typid, keys, ranges)?;
             }
         }
-        let out = &mut *out_p.cast::<CSiftStarPush>();
-        *out = if !push.empty {
-            push
-        } else if is_int {
-            CSiftStarPush {
-                kind: SSP_RANGE,
-                lo: 1,
-                hi: 0,
+        if push.empty {
+            push = CSiftStarPush {
+                kind: if is_int { SSP_RANGE } else { SSP_EXACT },
+                lo: i64::from(is_int),
                 empty: true,
                 ..Default::default()
-            }
-        } else {
-            CSiftStarPush {
-                kind: SSP_EXACT,
-                empty: true,
-                ..Default::default()
-            }
-        };
-        Ok(out.kind != SSP_NONE)
+            };
+        }
+        out.cast::<CSiftStarPush>().write(push);
+        Ok(push.kind != SSP_NONE)
     }
 }
 fn series_bound_ok(

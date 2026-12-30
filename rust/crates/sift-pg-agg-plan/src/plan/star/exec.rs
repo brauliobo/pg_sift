@@ -8,8 +8,8 @@ use crate::plan::abi::star::{
 use crate::plan::bridge::support::{host_alloc_in, host_free_ptr, host_realloc_ptr};
 use crate::plan::consts::{MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE, SSC_INT};
 use crate::plan::star::dense::{
-    arena_grown_of, sift_star_dense_finish, sift_star_dense_free, sift_star_dense_put,
-    sift_star_dense_reserve, star_dense_slots,
+    arena_grown_of, sift_star_dense_free, sift_star_dense_put, sift_star_dense_reserve,
+    star_dense_slots,
 };
 use crate::plan::star::push::sift_star_keep_exact;
 use core::ffi::c_int;
@@ -384,7 +384,7 @@ pub unsafe fn sift_star_row_hash(d: &CSiftStarDim, i: u32) -> u64 {
             let kh = if is_null {
                 SIFT_STAR_NULL_KEY_HASH
             } else {
-                crate::plan::star::push::col_hash(d, k, idx as u32)
+                super::keys::Column::borrow(d, k).key(i).hash()
             };
             h = star_mix64(h.wrapping_mul(31).wrapping_add(kh));
         }
@@ -650,58 +650,55 @@ pub unsafe fn sift_rs_star_dim_finish(
             let mb = (d.nrows as usize).div_ceil(64) * 8;
             d.matched = host_alloc_in(ptr::null_mut(), mb, true).cast();
         }
-        if d.dense {
-            sift_star_dense_finish(d);
-            return SiftStatus::Ok;
-        }
-        if star_period(d.shape.mode) {
+        if !d.dense && star_period(d.shape.mode) {
             range_index(d);
             d.unique_keys = false;
             d.finished = true;
             return SiftStatus::Ok;
         }
-        if !d.head.is_null() {
+        if d.dense || !d.head.is_null() {
             d.ndistinct = d.nrows;
             d.unique_keys = true;
-            sift_star_keep_exact(d);
-            d.finished = true;
-            return SiftStatus::Ok;
+        } else {
+            let ht_cap = (2 * d.nrows).max(16).next_power_of_two();
+            d.ht_cap = ht_cap;
+            d.head = host_alloc_in(ptr::null_mut(), (ht_cap as usize) * 4, true).cast();
+            d.next = host_alloc_in(ptr::null_mut(), (d.nrows as usize).max(1) * 4, true).cast();
+            let (mask, mut inserted) = (ht_cap - 1, 0u32);
+            for i in (0..d.nrows).rev() {
+                if (i & 1023) == 0 && sift_host_interrupt_pending() {
+                    let st = sift_host_check_interrupts(err);
+                    if st != SiftStatus::Ok {
+                        return st;
+                    }
+                }
+                if star_row_null_key(d, i) {
+                    continue;
+                }
+                inserted += 1;
+                let mut slot = (sift_star_row_hash(d, i) as u32) & mask;
+                loop {
+                    let cur = *d.head.add(slot as usize);
+                    if cur == 0 || star_rows_equal(d, cur - 1, i) {
+                        break;
+                    }
+                    slot = (slot + 1) & mask;
+                }
+                {
+                    let cur = *d.head.add(slot as usize);
+                    if cur == 0 {
+                        d.ndistinct += 1;
+                    }
+                    *d.next.add(i as usize) = cur;
+                    *d.head.add(slot as usize) = i + 1;
+                }
+            }
+            d.unique_keys = d.ndistinct == inserted;
         }
-        let ht_cap = (2 * d.nrows).max(16).next_power_of_two();
-        d.ht_cap = ht_cap;
-        d.head = host_alloc_in(ptr::null_mut(), (ht_cap as usize) * 4, true).cast();
-        d.next = host_alloc_in(ptr::null_mut(), (d.nrows as usize).max(1) * 4, true).cast();
-        let (mask, mut inserted) = (ht_cap - 1, 0u32);
-        for i in (0..d.nrows).rev() {
-            if (i & 1023) == 0 && sift_host_interrupt_pending() {
-                let st = sift_host_check_interrupts(err);
-                if st != SiftStatus::Ok {
-                    return st;
-                }
-            }
-            if star_row_null_key(d, i) {
-                continue;
-            }
-            inserted += 1;
-            let mut slot = (sift_star_row_hash(d, i) as u32) & mask;
-            loop {
-                let cur = *d.head.add(slot as usize);
-                if cur == 0 || star_rows_equal(d, cur - 1, i) {
-                    break;
-                }
-                slot = (slot + 1) & mask;
-            }
-            {
-                let cur = *d.head.add(slot as usize);
-                if cur == 0 {
-                    d.ndistinct += 1;
-                }
-                *d.next.add(i as usize) = cur;
-                *d.head.add(slot as usize) = i + 1;
-            }
+        if let Err(error) = sift_star_keep_exact(d) {
+            error.write_to_buf(err);
+            return error.status();
         }
-        d.unique_keys = d.ndistinct == inserted;
-        sift_star_keep_exact(d);
         d.finished = true;
         SiftStatus::Ok
     }
