@@ -139,6 +139,8 @@ def copies(root):
     """(unit, kind, name) -> its copies: all places of each clone group but the largest one"""
     found = collections.defaultdict(list)
     for kind, (first, *rest) in clones.find(root=root):
+        if kind == "shape":
+            continue
         for score, lines, path, line, name in rest:
             unit = UNIT.match(path)
             key = (unit[1] or unit[2].replace("/", "."), kind, " ".join(name.split()))

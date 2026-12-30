@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Find near copies in the Rust and C sources: whole functions, blocks inside functions, structs, enums, constants and texts.
 
+Short functions that are alike in shape but call other functions are of kind "shape": mostly forwarders, not copies.
 Casts, pointers, null checks, paths, types and brackets are removed first, so a C-shaped function can match a clean one.
 
   clones.py [--rev REV] [--tsv FILE] [--md FILE]
@@ -10,10 +11,12 @@ import argparse
 import array
 import collections
 import gc
+import hashlib
 import itertools
 import multiprocessing
 import os
 import pathlib
+import pickle
 import re
 import subprocess
 import sys
@@ -21,9 +24,12 @@ import time
 import zlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+CACHE = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / ".cache") / "sift-clones"
+TOOL = pathlib.Path(__file__).read_bytes() + sys.version.encode()
+BATCHES, CACHE_DAYS = 256, 3
 SOURCES = ("rust/crates", "postgres", "include", "sqlite", "mariadb", "tools")
 TEST = re.compile(r"(^|/)(tests?|benches|fuzz)/|_tests?\.(rs|c)$|/tests?\.rs$")
-K, MIN_TOKENS, MIN_DISTINCT, COMMON, BLOCK_LINES, GAP = 10, 12, 4, 60, 12, 40
+K, MIN_TOKENS, MIN_DISTINCT, COMMON, BLOCK_LINES, GAP, SHAPE = 10, 12, 4, 60, 12, 40, 0.5001
 
 MASK = re.compile(r'//[^\n]*|/\*.*?\*/|\b[bc]?r(#*)".*?"\1|"(?:[^"\\]|\\.)*"|\'(?:[^\'\\\n]|\\[^\n]{1,8}?)\'', re.S)
 ATTR = re.compile(r"^[ \t]*#!?\[[^\n]*?(?:\]$|(?:\n[^\n]*?)*?^[ \t]*\)\]$)", re.M)
@@ -52,6 +58,7 @@ SYMBOLS = {"\"": b"s", "'": b"n", "==": b"q", "!=": b"Q", "<=": b"l", ">=": b"g"
 STD_NAMES = frozenset("""len min max is_some is_none is_empty map and_then unwrap_or ok_or push new default write read set add sub ptr null_mut iter zip enumerate rev skip take any all
     contains extend with_capacity to_vec eq ne cmp from_ne_bytes from_le_bytes to_le_bytes to_ne_bytes copy_from_slice fill get get_mut insert remove pop last first next memcpy memset assert
     palloc palloc0 pfree offset sizeof size_of then then_some unwrap expect map_err ok err filter find position collect sum count chunks windows split_at is_ok is_err not v p n i s x a b c d e f g h k t w""".split())
+GENERIC = frozenset("decode encode default from new fmt drop next read write get set close open begin end init zero empty name as_str parse len free build".split())
 AFFIX = re.compile(r"^(?:c?sift_?|rs_|pg_|r3_|f2_|f1_)+|(?:_(?:try|rs|mut|slice|safe|ref|impl|inner|raw|c|ptr|opt|sc|scalar|avx0|sse0|neon|popcnt))+$")
 RUST_FN = re.compile(r"^([ \t]*)(?:pub(?:\([^)]*\))? )?(?:(?:const|async|default|unsafe|extern \") *\"? ?)*fn (\w+)((?:[^;{]|; ?[\w: +*/()]+\]|\{[^{};]*\}(?=:))*)\{\n(.*?)^\1\}", re.M | re.S)
 C_FN = re.compile(r"^(?!typedef|struct|enum|union|static const|#|\s)()[\w][^;{}()=\n]*?\b(\w+)(\((?:[^;{}])*\)[^;{}()]*)\{\n(.*?)^\}", re.M | re.S)
@@ -170,6 +177,24 @@ def items(path, raw, text, texts):
 
 
 def lex(batch):
+    """The functions and items of some files, from the cache when neither the files nor this tool changed."""
+    batch = [(path, raw if isinstance(raw, str) else raw.read_text(encoding="utf-8", errors="replace")) for path, raw in batch]
+    digest = hashlib.sha256(TOOL)
+    for path, raw in batch:
+        digest.update(f"{path}\0{len(raw)}\0{raw}".encode("utf-8", "replace"))
+    cached = CACHE / digest.hexdigest()
+    if cached.exists():
+        os.utime(cached)
+        return pickle.loads(cached.read_bytes())
+    result = lex_files(batch)
+    CACHE.mkdir(parents=True, exist_ok=True)
+    fresh = cached.with_suffix(f".{os.getpid()}")
+    fresh.write_bytes(pickle.dumps(result, protocol=5))
+    fresh.replace(cached)
+    return result
+
+
+def lex_files(batch):
     found, parts = [], []
     for path, raw in batch:
         texts = []
@@ -183,7 +208,7 @@ def sources(rev, root=ROOT):
     if rev is None:
         listed = subprocess.run(["git", "-C", root, "ls-files", "-co", "--exclude-standard", "--", *SOURCES], capture_output=True, text=True, check=True).stdout.split("\n")
         paths = sorted({p for p in listed if p.endswith((".rs", ".c", ".h")) and not TEST.search(p) and (root / p).is_file()})
-        return [(p, (root / p).read_text(encoding="utf-8", errors="replace")) for p in paths]
+        return [(p, root / p) for p in paths]
     listed = subprocess.run(["git", "-C", root, "ls-tree", "-r", rev, "--", *SOURCES], capture_output=True, text=True, check=True).stdout.splitlines()
     rows = [(line.split("\t")[1], line.split()[2]) for line in listed]
     rows = [row for row in rows if row[0].endswith((".rs", ".c", ".h")) and not TEST.search(row[0])]
@@ -197,13 +222,18 @@ def sources(rev, root=ROOT):
     return files
 
 
-def batches(rows, count, weight):
-    bins = [[0, i, []] for i in range(count)]
-    for row in sorted(rows, key=weight, reverse=True):
-        least = min(bins)
-        least[0] += weight(row)
-        least[2].append(row)
-    return [b[2] for b in bins if b[2]]
+def batches(files):
+    """By the hash of the path, so that a change moves no other file to another batch."""
+    bins = collections.defaultdict(list)
+    for path, raw in files:
+        bins[zlib.crc32(path.encode()) % BATCHES].append((path, raw))
+    return list(bins.values())
+
+
+def drop_old_cache():
+    for path in CACHE.glob("*"):
+        if path.stat().st_mtime < time.time() - CACHE_DAYS * 86400:
+            path.unlink(missing_ok=True)
 
 
 def jaccard(a, b):
@@ -223,10 +253,10 @@ def similarity(a, b):
     if small < MIN_TOKENS:
         return (shape + names) / 2 if names >= 0.5 and shape >= 0.7 else 0.0
     if shape >= (0.6 if small >= 80 else 0.7 if small >= 40 else 0.85) and len(set(a.text)) > (7 if small >= 40 else 3) and min(a.lines, b.lines) >= 8:
-        return max(shape, (shape + names) / 2) if small >= 40 else (2 * shape + names) / 3
+        return max(shape, (shape + names) / 2) if small >= 40 or names >= 0.2 else SHAPE
     if (shared >= 3 and names >= 0.5 or shared >= 2 and names >= 0.65) and shape >= 0.25:
         return (shape + names) / 2
-    if plain(a.name) == plain(b.name) and small >= 20 and (shared >= 2 and names >= 0.3 or shape >= 0.45):
+    if plain(a.name) == plain(b.name) and plain(a.name) not in GENERIC and small >= 20 and (shared >= 2 and names >= 0.3 or shape >= 0.45):
         return max(shape, (shape + names) / 2)
     return 0.0
 
@@ -269,7 +299,7 @@ def match(bounds):
         for name in a.names:
             near.update(NAMES.get(name, ()))
         chosen = {other for other, count in near.items() if other < me and count >= 2}
-        chosen.update(other for other in TITLES[plain(a.name)] if other < me)
+        chosen.update(other for other in TITLES.get(plain(a.name), ()) if other < me)
         chosen.update(other for other in TEXTS.get(a.text, ()) if other < me)
         chosen.update(seeds)
         for other in chosen:
@@ -293,7 +323,7 @@ def build_index(found):
         for name in f.names:
             names[name].append(me)
     return ({k: v for k, v in index.items() if 1 < len(v) <= COMMON}, {k: v for k, v in names.items() if 1 < len(v) <= COMMON},
-            collections.defaultdict(list, {k: v for k, v in titles.items() if 1 < len(v) <= COMMON}), {k: v for k, v in texts.items() if 1 < len(v) <= 5 * COMMON})
+            {k: v for k, v in titles.items() if 1 < len(v) <= COMMON}, {k: v for k, v in texts.items() if 1 < len(v) <= 5 * COMMON})
 
 
 def function_groups(found, pairs):
@@ -353,13 +383,18 @@ def item_groups(parts):
         if kind != "const":
             yield kind, rows
             continue
-        rest = sorted(rows, key=lambda r: (r.name, r.path))
-        while rest:
-            head = rest[0]
-            words = words_of(head.name)
-            same = [r for r in rest if r.name == head.name or len(words) > 1 and jaccard(words, words_of(r.name)) >= 0.6]
-            rest = [r for r in rest if r not in same]
-            yield kind, same
+        rows.sort(key=lambda r: (r.name, r.path))
+        words, sharing, taken = [words_of(r.name) for r in rows], collections.defaultdict(list), set()
+        for i, row in enumerate(rows):
+            for word in words[i] | {row.name}:
+                sharing[word].append(i)
+        for i, head in enumerate(rows):
+            if i in taken:
+                continue
+            near = {j for word in words[i] | {head.name} for j in sharing[word] if j not in taken}
+            same = sorted(j for j in near if rows[j].name == head.name or len(words[i]) > 1 and jaccard(words[i], words[j]) >= 0.6)
+            taken.update(same)
+            yield kind, [rows[j] for j in same]
 
 
 def saved(group):
@@ -370,11 +405,11 @@ def find(rev=None, root=ROOT, note=lambda text: None):
     global FUNCTIONS, INDEX, NAMES, TITLES, TEXTS
     jobs = min(8, os.cpu_count() or 1)
     gc.disable()
+    drop_old_cache()
     fork = multiprocessing.get_context("fork")
     files = sources(rev, root)
-    note(f"{len(files)} files read")
     with fork.Pool(jobs) as pool:
-        results = pool.map(lex, batches(files, jobs * 4, lambda row: len(row[1])), 1)
+        results = pool.map(lex, batches(files), 1)
     FUNCTIONS = sorted(itertools.chain.from_iterable(r[0] for r in results), key=lambda f: (f.path, f.start))
     parts = sorted((item for r in results for item in r[1]), key=lambda i: (i.path, i.start, i.name))
     note(f"{len(FUNCTIONS)} functions, {len(parts)} other items")
@@ -384,7 +419,9 @@ def find(rev=None, root=ROOT, note=lambda text: None):
     with fork.Pool(jobs) as pool:
         results = pool.map(match, [(i, min(i + step, len(FUNCTIONS))) for i in range(0, len(FUNCTIONS), step)], 1)
     note("pairs matched")
-    groups = [("fn", g) for g in function_groups(FUNCTIONS, [p for r in results for p in r[0]])]
+    pairs = [p for r in results for p in r[0]]
+    groups = [("fn", g) for g in function_groups(FUNCTIONS, [p for p in pairs if p[0] != SHAPE])]
+    groups += [("shape", g) for g in function_groups(FUNCTIONS, [p for p in pairs if p[0] == SHAPE])]
     groups += [("block", g) for g in block_groups(FUNCTIONS, [p for r in results for p in r[1]])]
     groups += [(kind, [(1.0, i.lines, i.path, i.start, i.name) for i in rows]) for kind, rows in item_groups(parts) if len(rows) > 1]
     gc.enable()
@@ -413,7 +450,7 @@ def main():
     if args.md:
         total = "".join(f"| {kind} | {count[kind]:,} | {lines[kind]:,} |\n" for kind in count)
         text = f"# Clones, sorted by the lines a merge would remove\n\n| kind | groups | lines |\n|---|---|---|\n{total}"
-        for kind, limit in (("fn", 250), ("block", 200), ("struct", 80), ("enum", 40), ("const", 60), ("sql", 40), ("text", 40)):
+        for kind, limit in (("fn", 250), ("block", 200), ("shape", 40), ("struct", 80), ("enum", 40), ("const", 60), ("sql", 40), ("text", 40)):
             text += f"\n## {kind}\n"
             for name, _, group in [r for r in rows if r[1] == kind][:limit]:
                 text += f"\n**{name}**: {saved(group)} lines, {len(group)} places\n" + "".join(f"- `{path}:{line}` {title} ({n} lines, {score:.2f})\n" for score, n, path, line, title in group[:12])
