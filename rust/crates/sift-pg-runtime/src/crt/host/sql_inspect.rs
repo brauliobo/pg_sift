@@ -58,8 +58,8 @@ pub unsafe extern "C" fn sift_require_stats_reader(fn_name: *const c_char) {
     unsafe {
         if !sift_may_read_stats() {
             let name = cstr_or_empty(fn_name);
-            let msg = format!("permission denied for function {name}");
             pg_global::result(|| {
+                let msg = format!("permission denied for function {name}");
                 Err(pg_err(
                     ERRCODE_INSUFFICIENT_PRIVILEGE,
                     &msg,
@@ -159,8 +159,8 @@ pub unsafe extern "C" fn sift_refuse_partitioned_index(partitioned: bool, name: 
     unsafe {
         if partitioned {
             let n = cstr_or_empty(name);
-            let msg = format!("\"{n}\" is a partitioned index, which holds no data");
             pg_global::result(|| {
+                let msg = format!("\"{n}\" is a partitioned index, which holds no data");
                 Err(pg_err(ERRCODE_WRONG_OBJECT_TYPE, &msg, None, Some("Use the index of one of its partitions.")))
             });
         }

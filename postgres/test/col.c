@@ -565,7 +565,7 @@ SiftStatus sift_cm_test_record_keys(void *st, void *raw, uint64 slots, uint64 *o
 SiftStatus sift_cm_test_scan_info(Relation idx, void **schema, void **pagg, void **callbacks,
 								  int64 *ncols, uint64 *shift, SiftErrBuf *eb) {
 	CF_TRY(eb, *schema = (void *) sift_col_rel(idx)->schema;
-		*pagg = &sift_col_rel(idx)->f1->pagg;
+		*pagg = sift_col_rel(idx)->f1 ? &sift_col_rel(idx)->f1->pagg : NULL;
 		*callbacks = (void *) &sift_qt_cbs;
 		*ncols = sift_col_rel(idx)->schema->ncols;
 		*shift = SIFT_SB_SHIFT);
