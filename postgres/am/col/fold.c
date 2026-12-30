@@ -220,7 +220,7 @@ static void fold_bind_cols(SiftSrcFold *f) {
 					 (FoldBin){.key = spec->bin[b].key,
 							   .bin = sift_agg_datebin(&spec->bin[b]),
 							   .src = f->keyvec[spec->bin[b].key],
-							   .out = MemoryContextAllocAligned(f->cx, SIFT_VEC_LEN * sizeof(int64) + SIFT_VEC_PAD,
+							   .out = MemoryContextAllocAligned(f->cx, add_size(mul_size(SIFT_VEC_LEN, sizeof(int64)), SIFT_VEC_PAD),
 																SIFT_VEC_ALIGN, 0)}),
 				(f->keyvec[spec->bin[b].key] = &f->bins[f->nbins++].vec));
 	if (sift_agg_ext_piped(x)) {
@@ -238,7 +238,7 @@ static void fold_bind_cols(SiftSrcFold *f) {
 													.all_valid = true,
 													.dense = true,
 													.data = MemoryContextAllocAligned(
-														f->cx, SIFT_VEC_LEN * sizeof(uint64) + SIFT_VEC_PAD,
+														f->cx, add_size(mul_size(SIFT_VEC_LEN, sizeof(uint64)), SIFT_VEC_PAD),
 														SIFT_VEC_ALIGN, 0)}),
 							 (f->fact[nfact - 1] = &f->tidvec))
 						  : NULL,

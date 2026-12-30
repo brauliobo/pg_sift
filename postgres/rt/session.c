@@ -427,7 +427,7 @@ CRT_ACTION(SiftStatus sift_crt_pg_progress_open(uint64 u0, SiftPhaseInputs *inpu
            *out_ret = (uint64) (uintptr_t) relation_open(sift_rel_must_exist((Oid) u0), AccessShareLock);)
 SiftStatus sift_crt_pg_alloc_local(uint64 *out_ret, SiftErrBuf *err)
 {
-	CRT_TRY *out_ret = (uint64) (uintptr_t) palloc_aligned(SW_BATCH_PAGES * sizeof(PGIOAlignedBlock), PG_IO_ALIGN_SIZE, 0); CRT_FINISH
+	CRT_TRY *out_ret = (uint64) (uintptr_t) palloc_aligned(mul_size(SW_BATCH_PAGES, sizeof(PGIOAlignedBlock)), PG_IO_ALIGN_SIZE, 0); CRT_FINISH
 }
 CRT_ACTION(SiftStatus sift_crt_pg_begin_stream(Relation p0, BufferAccessStrategy p1, ReadStreamBlockNumberCB p2,
 											   void *p3, uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err),

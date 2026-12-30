@@ -1,4 +1,4 @@
-"""Additional avoidable-unsafe & memory-safety UB gates (aa)-(ah) for rust-ffi-safety.py."""
+"""Additional avoidable-unsafe & memory-safety UB gates (aa)-(ap) for rust-ffi-safety.py."""
 
 import re
 
@@ -30,6 +30,16 @@ STATUS_OF_CALL_RE = re.compile(r"\bstatus_of\s*\(")
 WHILE_IDX_LOOP_RE = re.compile(r"\bwhile\s+[a-z_]\w*\s*<\s*[a-z_0-9]")
 REQ_MACRO_RE = re.compile(r"\breq!\s*\(")
 RES_SIFT_STATUS_RE = re.compile(r"\bResult\s*<[^>\n]+,\s*(?:[a-zA-Z0-9_]+::)*SiftStatus\s*>")
+C_ALLOC_FN_RE = re.compile(
+    r"\b(?:palloc0?|repalloc0?|repalloc_extended|palloc_extended|palloc_aligned"
+    r"|MemoryContextAlloc\w*|SIFT_REGROW(?:_IN)?)\s*\("
+)
+C_RAW_MUL_SIZEOF_RE = re.compile(
+    r"\*\s*sizeof\b|\bsizeof\s*\((?:[^()]|\([^)]*\))*\)\s*\*"
+)
+C_BANNED_UNSAFE_API_RE = re.compile(
+    r"\b(?:alloca|v?[fs]?scanf|ato(?:i|l|ll|f)|strncpy|strncat|vsprintf)\s*\("
+)
 
 
 def _find_balanced(text, open_idx, op="{", cl="}"):
@@ -135,6 +145,38 @@ def scan_c_stats_hook_uninit(pg_dir, root, strip_c, line_index):
                     "detail": f"stats hook reads uninitialized output field `{var}->rel`",
                 })
     return hits
+
+
+def scan_c_memory_safety(c_dirs, root, strip_c, line_index):
+    """(ao)-(ap) Flag raw `* sizeof` in C allocations and banned unsafe C APIs in postgres/ and include/."""
+    raw_mul_hits, unsafe_api_hits = [], []
+    for c_dir in c_dirs:
+        if not c_dir.is_dir():
+            continue
+        for pat in ("*.c", "*.h"):
+            for p in sorted(c_dir.rglob(pat)):
+                rel = p.relative_to(root).as_posix()
+                crate = rel.split("/", 1)[0]
+                clean = strip_c(p.read_text(encoding="utf-8", errors="ignore"))
+                line_of = line_index(clean)
+                for m in C_ALLOC_FN_RE.finditer(clean):
+                    end = _find_balanced(clean, m.end() - 1, "(", ")")
+                    if end < 0:
+                        continue
+                    args = clean[m.end():end]
+                    if C_RAW_MUL_SIZEOF_RE.search(args):
+                        fn_name = m.group(0).rstrip("(").strip()
+                        one = " ".join(args.split())[:80]
+                        raw_mul_hits.append({
+                            "file": rel, "crate": crate, "line": line_of(m.start()),
+                            "detail": f"{fn_name}({one})",
+                        })
+                for m in C_BANNED_UNSAFE_API_RE.finditer(clean):
+                    unsafe_api_hits.append({
+                        "file": rel, "crate": crate, "line": line_of(m.start()),
+                        "detail": m.group(0).strip(),
+                    })
+    return raw_mul_hits, unsafe_api_hits
 
 
 def count_unsafe_in_prod(prod):

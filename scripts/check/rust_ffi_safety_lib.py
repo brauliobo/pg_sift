@@ -9,6 +9,7 @@ from rust_ffi_safety_ub import (
     UNSAFE_BASELINE_REL,
     check_unsafe_baseline,
     count_unsafe_in_prod,
+    scan_c_memory_safety,
     scan_c_stats_hook_uninit,
     scan_rs_extra_ub,
 )
@@ -65,6 +66,8 @@ RATCHET_CEILINGS = {
     "while_idx_loop": 0,
     "req_macro": 0,
     "res_sift_status": 0,
+    "c_raw_mul_alloc": 0,
+    "c_banned_unsafe_api": 0,
 }
 
 GET_UNCHECKED_RE = re.compile(r"\bget_unchecked(?:_mut)?\s*\(")
@@ -481,6 +484,7 @@ def scan_rust_safety(root):
     unsafe_blocks = Counter()
     unsafe_fns = Counter()
     forbid_crates = set()
+    c_raw_mul_alloc, c_banned_unsafe_api = scan_c_memory_safety((pg_dir, inc_dir), root, strip_c, line_index)
     audit = {
         "opt_slice_calls": 0,
         "from_raw_parts_total": 0,
@@ -524,6 +528,8 @@ def scan_rust_safety(root):
         "while_idx_loop": [],
         "req_macro": [],
         "res_sift_status": [],
+        "c_raw_mul_alloc": c_raw_mul_alloc,
+        "c_banned_unsafe_api": c_banned_unsafe_api,
     }
     imported_c_syms = defaultdict(set)
 

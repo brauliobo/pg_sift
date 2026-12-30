@@ -18,6 +18,8 @@ Hard ratchet gates (default mode exits 1 on any violation):
             in non-test src/, zero list_items self-recursion, zero pg_own_box/owned_drop mismatch,
             zero uninit VariableStatData->rel reads in stats hooks, per-crate unsafe block/fn ratchets,
             and #![forbid(unsafe_code)] crate floor.
+  (ao)-(ap) Zero raw `* sizeof` in C palloc/repalloc/MemoryContextAlloc* calls and zero banned
+            unsafe C APIs (alloca/scanf/sscanf/atoi/atol/strncpy/strncat/vsprintf) in postgres/ & include/.
 
 Usage: python3 -I scripts/check/rust-ffi-safety.py [--audit|--json|--selftest|--update-cvoid-baseline|--update-unsafe-baseline]
 """
@@ -126,6 +128,8 @@ def print_audit(gates, audit, elapsed):
         ("while_idx_loop", "(al) C-style while i < n index loops"),
         ("req_macro", "(am) deprecated req! host request macro calls"),
         ("res_sift_status", "(an) internal Result<_, SiftStatus> instead of SiftError"),
+        ("c_raw_mul_alloc", "(ao) raw * sizeof in C palloc/repalloc/MemoryContextAlloc"),
+        ("c_banned_unsafe_api", "(ap) banned unsafe C APIs (alloca/scanf/atoi/strncpy/vsprintf)"),
     ]
     for key, label in ms_labels:
         items = audit[key]
@@ -447,7 +451,57 @@ def run_selftest():
         for k in ("try_status_macro", "pg_op_dispatch", "status_of_calls", "while_idx_loop", "req_macro", "res_sift_status"):
             assert len(audit[k]) == 1, f"expected 1 {k}, got {audit[k]}"
 
-    print("rust-ffi-safety: selftest passed (gates a-an)")
+        # (ao)-(ap) negative (allowed) and positive (caught) cases across postgres/ and include/
+        (root / "include").mkdir(parents=True, exist_ok=True)
+        (root / "postgres/host.c").write_text(
+            "/* palloc(n * sizeof(int)); alloca(8); sscanf(s, \"%s\", b); atoi(s); strncpy(a, b, 4); vsprintf(a, b, ap); */\n"
+            "void ok_c_mem(MemoryContext cx, void *p, int n, char *a, const char *b, va_list ap) {\n"
+            "    int *x = palloc_array(int, n);\n"
+            "    int *y = palloc0_array(int, n);\n"
+            "    x = repalloc_array(x, int, n);\n"
+            "    void *z = palloc(mul_size(n, sizeof(int)));\n"
+            "    void *w = palloc_aligned(mul_size(n, sizeof(uint64)), 64, 0);\n"
+            "    void *q = MemoryContextAlloc(cx, sizeof(*a));\n"
+            "    const char *msg = \"palloc(n * sizeof(int)) alloca(1) atoi(s)\";\n"
+            "    strlcpy(a, b, 8); vsnprintf(a, 8, b, ap); (void) pg_strtoint32(b);\n"
+            "    (void) (p, y, z, w, q, msg);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (root / "include/ok.h").write_text(
+            "static inline void *ok_hdr(int n) { return palloc(mul_size(n, sizeof(int))); }\n",
+            encoding="utf-8",
+        )
+        _, audit = scan_rust_safety(root)
+        for k in ("c_raw_mul_alloc", "c_banned_unsafe_api"):
+            assert not audit[k], f"false positive in {k}: {audit[k]}"
+        (root / "postgres/host.c").write_text(
+            "void bad_c_mem(MemoryContext cx, int *p, int n, char *a, const char *b, va_list ap) {\n"
+            "    void *m1 = palloc(n * sizeof(int));\n"
+            "    void *m2 = palloc0(sizeof(int) * n);\n"
+            "    void *m3 = repalloc(p, n * sizeof(*p));\n"
+            "    void *m4 = MemoryContextAllocAligned(cx, n * sizeof(uint64) + 8, 64, 0);\n"
+            "    void *m5 = palloc_extended(sizeof(int) * n, 0);\n"
+            "    void *u1 = alloca(64);\n"
+            "    scanf(\"%s\", a); sscanf(b, \"%s\", a);\n"
+            "    int u4 = atoi(b) + (int) atol(b);\n"
+            "    vsprintf(a, b, ap);\n"
+            "    (void) (m1, m2, m3, m4, m5, u1, u4);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (root / "include/ok.h").write_text(
+            "static inline void *bad_hdr(int n, char *a, const char *b) {\n"
+            "    strncpy(a, b, 8);\n"
+            "    return palloc_aligned(n * sizeof(uint64), 64, 0);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        _, audit = scan_rust_safety(root)
+        assert len(audit["c_raw_mul_alloc"]) == 6, f"expected 6 c_raw_mul_alloc, got {audit['c_raw_mul_alloc']}"
+        assert len(audit["c_banned_unsafe_api"]) == 7, f"expected 7 c_banned_unsafe_api, got {audit['c_banned_unsafe_api']}"
+
+    print("rust-ffi-safety: selftest passed (gates a-ap)")
     return 0
 
 
@@ -515,6 +569,7 @@ def main():
             ("pg_own_box_drop_mismatch", "ae_own_drop"), ("pg_hook_uninit_vardata_rel", "af_hook_rel"),
             ("try_status_macro", "ai_try_st"), ("pg_op_dispatch", "aj_pg_op"), ("status_of_calls", "ak_st_of"),
             ("while_idx_loop", "al_while_idx"), ("req_macro", "am_req"), ("res_sift_status", "an_res_st"),
+            ("c_raw_mul_alloc", "ao_c_mul"), ("c_banned_unsafe_api", "ap_c_api"),
         )]
     )
     print(f"rust-ffi-safety: {total + len(ratchet_errs)} violation(s) ({summary}, {elapsed:.2f}s)")

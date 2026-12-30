@@ -150,7 +150,7 @@ static TestCore * core_new(EState *estate, Oid indexoid, bool sorted, const Sift
 	c->vctx = sift_vexpr_ctx_new(cx);
 	for (int i = 0; i < in->ncols; i++) {
 		c->data[i] = palloc_aligned((SIFT_VEC_LEN + SIFT_VEC_PAD) * elem_size(in->col[i].type), SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
-		c->valid[i] = palloc_aligned(SIFT_VEC_WORDS * sizeof(uint64), SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
+		c->valid[i] = palloc_aligned(mul_size(SIFT_VEC_WORDS, sizeof(uint64)), SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 	}
 	for (int m = 0; m < in->nmasks; m++) {
 		c->mbits[m] = palloc0_array(uint64, SIFT_VEC_WORDS);
