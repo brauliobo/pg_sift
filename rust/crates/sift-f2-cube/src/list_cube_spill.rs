@@ -169,22 +169,16 @@ impl SlcSpillState {
         let start = self.write_pos;
         let mut wbuf = Vec::with_capacity(SPILL_BUF_BYTES);
         let mut raw = Vec::new();
-        let mut i = 0usize;
-        while i < kept.len() {
-            let sk = key_of(&kept[i].0);
-            let mut j = i;
-            while j < kept.len() && key_of(&kept[j].0) == sk {
-                j += 1;
-            }
+        for grp in kept.chunk_by(|a, b| key_of(&a.0) == key_of(&b.0)) {
+            let sk = key_of(&grp[0].0);
             raw.clear();
-            encode(&kept[i..j], &mut raw);
+            encode(grp, &mut raw);
             self.write_bytes(&mut wbuf, &sk.to_le_bytes())?;
-            self.write_bytes(&mut wbuf, &((j - i) as u32).to_le_bytes())?;
+            self.write_bytes(&mut wbuf, &(grp.len() as u32).to_le_bytes())?;
             if with_byte_len {
                 self.write_bytes(&mut wbuf, &(raw.len() as u32).to_le_bytes())?;
             }
             self.write_bytes(&mut wbuf, &raw)?;
-            i = j;
         }
         self.flush_buf(&mut wbuf)?;
         Ok((start, self.write_pos))

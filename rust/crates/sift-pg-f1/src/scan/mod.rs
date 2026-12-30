@@ -348,14 +348,6 @@ pub const fn sb_pages() -> u32 {
     SIFT_SB_PAGES as u32
 }
 #[inline]
-pub fn check_status(st: SiftStatus) -> Result<(), SiftStatus> {
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(st)
-    }
-}
-#[inline]
 pub(crate) unsafe fn err_to_status(e: sift_host::SiftError, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         if let Some(eb) = err.as_mut() {

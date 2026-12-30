@@ -18,7 +18,7 @@ use crate::scan::{
     DIR_OFF_PARTIAL, SiftColCountersC, SiftColVisibilityC, bit_test, bits_count, bits_to_idx,
     check_access_try, chunk_mcxt, close_pg_try, cpu_active, cseg_dict_search_try, cseg_live_try,
     cseg_unit_sb, host_fail, jitter, load_memory_pg_try, load_stored_pg_try, open_pg_try,
-    open_table_pg_try, sb_pages, set_ones, sr_ahead_attach, status_of, status_out, test_no_roots,
+    open_table_pg_try, result_status, sb_pages, set_ones, sr_ahead_attach, status_out, test_no_roots,
 };
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;

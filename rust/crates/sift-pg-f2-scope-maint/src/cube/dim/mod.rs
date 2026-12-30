@@ -267,7 +267,10 @@ pub unsafe fn sift_sdim_merge(
         // Count union size in one sorted key pass: enables zero-alloc in-place merge
         // when sdr's keys are a subset of ddr's, and exact allocation otherwise.
         let (mut i, mut j, mut union_n) = (0u32, 0u32, 0u32);
-        while i < ddr.ngroups && j < sdr.ngroups {
+        loop {
+            if i >= ddr.ngroups || j >= sdr.ngroups {
+                break;
+            }
             match cmp_rec_keys(dim_rec(s, ddr, i), dim_rec(s, sdr, j), nk) {
                 Ordering::Less => i += 1,
                 Ordering::Equal => {
@@ -284,18 +287,20 @@ pub unsafe fn sift_sdim_merge(
             return;
         }
         if union_n == ddr.ngroups {
-            let (mut di, mut si) = (0u32, 0u32);
-            while si < sdr.ngroups {
-                let x = dim_rec(s, ddr, di);
+            let mut di = 0u32;
+            for si in 0..sdr.ngroups {
                 let y = dim_rec(s, sdr, si);
-                match cmp_rec_keys(x, y, nk) {
-                    Ordering::Less => di += 1,
-                    Ordering::Equal => {
-                        fn_cb(a, x, y, nk);
-                        di += 1;
-                        si += 1;
+                while di != ddr.ngroups {
+                    let x = dim_rec(s, ddr, di);
+                    match cmp_rec_keys(x, y, nk) {
+                        Ordering::Less => di += 1,
+                        Ordering::Equal => {
+                            fn_cb(a, x, y, nk);
+                            di += 1;
+                            break;
+                        }
+                        Ordering::Greater => break,
                     }
-                    Ordering::Greater => unreachable!(),
                 }
             }
             return;

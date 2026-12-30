@@ -118,13 +118,12 @@ pub fn check_interrupts(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { a.call(err) }
 }
 pub fn rel_nblocks(rel: *mut HostRel, n_out: &mut u32, err: *mut SiftErrBuf) -> SiftStatus {
-    match unsafe { pg_leaf!(StoreBlocks; p0: rel).call_checked(err) } {
-        Ok(a) => {
-            *n_out = a.n0;
-            SiftStatus::Ok
-        }
-        Err(st) => st,
+    let mut a = pg_leaf!(StoreBlocks; p0: rel);
+    let st = unsafe { a.call(err) };
+    if st.is_ok() {
+        *n_out = a.n0;
     }
+    st
 }
 pub(crate) fn try_rel_nblocks(rel: *mut HostRel) -> Result<u32, SiftError> {
     Ok(unsafe { pg_leaf!(StoreBlocks; p0: rel).try_run()? }.n0)
@@ -226,18 +225,14 @@ pub fn read_buf_op(
         err,
     }: ReadBufOpArgs<'_, '_, '_>,
 ) -> SiftStatus {
-    match unsafe {
-        pg_leaf!(StoreBuffer; p0: rel, n0: blk, i0: read_kind, i1: i64::from(old_buf), n1: lock_mode)
-            .call_checked(err)
-    } {
-        Ok(a) => {
-            *buf_out = a.i0 as i32;
-            *page_out = a.p1.cast();
-            *cond_ok = a.b0;
-            SiftStatus::Ok
-        }
-        Err(st) => st,
+    let mut a = pg_leaf!(StoreBuffer; p0: rel, n0: blk, i0: read_kind, i1: i64::from(old_buf), n1: lock_mode);
+    let st = unsafe { a.call(err) };
+    if st.is_ok() {
+        *buf_out = a.i0 as i32;
+        *page_out = a.p1.cast();
+        *cond_ok = a.b0;
     }
+    st
 }
 pub(crate) fn try_read_buf_full(
     rel: *mut HostRel,
@@ -510,37 +505,6 @@ pub(crate) fn tbl_refresh_dir_op(
         da.read();
         Ok(da.p1)
     }
-}
-pub fn read_buf_mode(
-    rel: *mut HostRel,
-    blk: u32,
-    strategy: i64,
-    lock: u32,
-    err: *mut SiftErrBuf,
-) -> Result<(i32, *mut u8), SiftStatus> {
-    let mut b = INVALID_BUFFER;
-    let (mut p, mut cond) = (ptr::null_mut(), false);
-    let st = read_buf_op(ReadBufOpArgs {
-        rel,
-        blk,
-        read_kind: strategy,
-        old_buf: INVALID_BUFFER,
-        lock_mode: lock,
-        buf_out: &mut b,
-        page_out: &mut p,
-        cond_ok: &mut cond,
-        err,
-    });
-    if st.is_ok() { Ok((b, p)) } else { Err(st) }
-}
-pub fn wt_open_op(
-    rel: *mut HostRel,
-    mode: u32,
-    err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
-    let mut wa = pg_leaf!(StoreLock; n0: 11, n1: mode, p0: rel);
-    let st = unsafe { wa.call(err) };
-    if st.is_ok() { Ok(wa.p1) } else { Err(st) }
 }
 pub fn wt_finish_op(wt: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     let mut fa = pg_leaf!(StoreLock; n0: 9, p0: wt);

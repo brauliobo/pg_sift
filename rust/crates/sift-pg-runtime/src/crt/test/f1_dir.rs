@@ -718,33 +718,20 @@ pub(super) fn run_dir_check(fc: *mut c_void) -> CtResult<u64> {
             let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK);
             return Err(e);
         }
-        let res = sift_pg_base::guard::call_host(|err| {
-            freelist_walk_rs(
-                idx.cast(),
-                mb,
-                |blk, exts, eb| {
-                    if set.contains(&blk) {
-                        return Err(sift_pg_base::guard::write_error(
-                            eb,
-                            &ct_err(&format!(
-                                "free list page {blk} is a block of the directory chain"
-                            )),
-                        ));
+        let res = freelist_walk_rs(idx.cast(), mb, |blk, exts| {
+            if set.contains(&blk) {
+                return Err(ct_err(&format!(
+                    "free list page {blk} is a block of the directory chain"
+                )));
+            }
+            for e in exts {
+                for b in e.start..e.start + e.nblocks {
+                    if set.contains(&b) {
+                        return Err(ct_err(&format!("block {b} of the directory chain is free")));
                     }
-                    for e in exts {
-                        for b in e.start..e.start + e.nblocks {
-                            if set.contains(&b) {
-                                return Err(sift_pg_base::guard::write_error(
-                                    eb,
-                                    &ct_err(&format!("block {b} of the directory chain is free")),
-                                ));
-                            }
-                        }
-                    }
-                    Ok(true)
-                },
-                err,
-            )
+                }
+            }
+            Ok(true)
         });
         UnlockReleaseBuffer(mb);
         close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK)?;

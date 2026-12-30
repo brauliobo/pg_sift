@@ -89,7 +89,6 @@ pub mod seg_abi;
 pub mod seg_api;
 pub mod seg_live_api;
 pub mod segment;
-pub mod status;
 pub mod tail;
 pub mod toast_decode;
 pub mod views;

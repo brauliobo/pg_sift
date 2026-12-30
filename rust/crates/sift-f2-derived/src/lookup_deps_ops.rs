@@ -86,32 +86,29 @@ pub fn sets_intersect_packed(
     let nb = b.len() as u32;
     if nb <= na / 8 {
         for &target in b {
-            let (mut l, mut r) = (0u32, na);
-            while l < r {
-                let m = l + (r - l) / 2;
-                if ldep_load_i64_elem(a, fk_min, bw, packed, m) < target {
-                    l = m + 1;
-                } else {
-                    r = m;
-                }
-            }
+            let l = sift_host::sort::partition_point_usize(0, na as usize, |m| {
+                ldep_load_i64_elem(a, fk_min, bw, packed, m as u32) < target
+            }) as u32;
             if l < na && ldep_load_i64_elem(a, fk_min, bw, packed, l) == target {
                 return true;
             }
         }
         return false;
     }
-    let (mut i, mut j) = (0u32, 0usize);
-    while i < na && j < b.len() {
+    let mut i = 0u32;
+    let mut b_rest = b;
+    while let Some(&bv) = b_rest.first() {
+        if i >= na {
+            break;
+        }
         let av = ldep_load_i64_elem(a, fk_min, bw, packed, i);
-        let bv = b[j];
         if av == bv {
             return true;
         }
         if av < bv {
             i += 1;
         } else {
-            j += 1;
+            b_rest = &b_rest[1..];
         }
     }
     false
@@ -126,16 +123,9 @@ pub fn range_overlaps_sorted(keys: &[i64], lo: i64, hi: i64) -> bool {
 }
 
 pub fn sorted_i64_bytes_contains(a: &[u8], n: u32, target: i64) -> bool {
-    let (mut l, mut r) = (0u32, n);
-    while l < r {
-        let m = l + (r - l) / 2;
-        let v = ldep_load_i64_elem(a, 0, 0, false, m);
-        if v < target {
-            l = m + 1;
-        } else {
-            r = m;
-        }
-    }
+    let l = sift_host::sort::partition_point_usize(0, n as usize, |m| {
+        ldep_load_i64_elem(a, 0, 0, false, m as u32) < target
+    }) as u32;
     l < n && ldep_load_i64_elem(a, 0, 0, false, l) == target
 }
 

@@ -75,20 +75,12 @@ where
 pub fn freelist_walk_rs<F>(
     index: *mut sift_abi::HostRel,
     metabuf: i32,
-    mut visit: F,
-    err: *mut SiftErrBuf,
-) -> SiftStatus
+    visit: F,
+) -> Result<(), SiftError>
 where
-    F: FnMut(u32, &[CSiftFreeExtent], &mut SiftErrBuf) -> Result<bool, SiftStatus>,
+    F: FnMut(u32, &[CSiftFreeExtent]) -> Result<bool, SiftError>,
 {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            try_freelist_walk(index, metabuf, |blk, exts| {
-                let mut eb = SiftErrBuf::default();
-                visit(blk, exts, &mut eb).map_err(|st| crate::common::err_from_buf(st, &eb))
-            })
-        })
-    }
+    try_freelist_walk(index, metabuf, visit)
 }
 #[inline]
 pub fn store_removable_rs(index: *mut sift_abi::HostRel, xid: u64) -> bool {

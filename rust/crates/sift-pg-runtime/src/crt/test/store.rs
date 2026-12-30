@@ -288,31 +288,20 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
                     return Err(e);
                 }
             };
-            let res = sift_pg_base::guard::call_host(|err| {
-                freelist_walk_rs(
-                    idx.cast(),
-                    mb,
-                    |blk, exts, eb| {
-                        for e in exts {
-                            if let Err(err_e) = srf_put(
-                                fc.cast(),
-                                &[
-                                    u64::from(blk),
-                                    u64::from(e.start),
-                                    u64::from(e.nblocks),
-                                    u64::from(e.safexid != 0),
-                                ],
-                                &[false; 4],
-                            ) {
-                                return Err(unsafe {
-                                    sift_pg_base::guard::write_error(eb, &err_e)
-                                });
-                            }
-                        }
-                        Ok(true)
-                    },
-                    err,
-                )
+            let res = freelist_walk_rs(idx.cast(), mb, |blk, exts| {
+                for e in exts {
+                    srf_put(
+                        fc.cast(),
+                        &[
+                            u64::from(blk),
+                            u64::from(e.start),
+                            u64::from(e.nblocks),
+                            u64::from(e.safexid != 0),
+                        ],
+                        &[false; 4],
+                    )?;
+                }
+                Ok(true)
             });
             unsafe { UnlockReleaseBuffer(mb) };
             close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK)?;

@@ -28,6 +28,8 @@ TRY_STATUS_RE = re.compile(r"\btry_status!\s*\(")
 PG_OP_DISPATCH_RE = re.compile(r"\b(?:pg_op|plan_op|cd_op|lock_op)\s*\(\s*\d+")
 STATUS_OF_CALL_RE = re.compile(r"\bstatus_of\s*\(")
 WHILE_IDX_LOOP_RE = re.compile(r"\bwhile\s+[a-z_]\w*\s*<\s*[a-z_0-9]")
+REQ_MACRO_RE = re.compile(r"\breq!\s*\(")
+RES_SIFT_STATUS_RE = re.compile(r"\bResult\s*<[^>\n]+,\s*(?:[a-zA-Z0-9_]+::)*SiftStatus\s*>")
 
 
 def _find_balanced(text, open_idx, op="{", cl="}"):
@@ -101,6 +103,8 @@ def scan_rs_extra_ub(prod, rel, crate, line_of, audit):
         ("pg_op_dispatch", PG_OP_DISPATCH_RE),
         ("status_of_calls", STATUS_OF_CALL_RE),
         ("while_idx_loop", WHILE_IDX_LOOP_RE),
+        ("req_macro", REQ_MACRO_RE),
+        ("res_sift_status", RES_SIFT_STATUS_RE),
     ):
         for m in pat.finditer(prod):
             audit[key].append({

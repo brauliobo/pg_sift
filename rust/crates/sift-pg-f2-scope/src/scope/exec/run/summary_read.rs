@@ -34,8 +34,6 @@ use sift_f2_cube::shape::{
 use sift_host::SiftError;
 use sift_pg_f2_storage::storage::cube::list::{slc_read_key_cells, slc_read_pf_key};
 
-use sift_f2_agg::scope::exec::SLC_FLT_ROLLUP_ARM;
-
 const SCOPE_COL_LC_STR: i32 = 7;
 
 unsafe fn lc_float_to_datum(val: f64, restype: Oid) -> Result<Datum, SiftError> {

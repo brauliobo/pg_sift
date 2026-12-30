@@ -16,7 +16,7 @@ use crate::scan::{
     cchunk_decode_lane_try, cchunk_decode_try, ccodes_below_try, cdict_match_try,
     cseg_dict_get_try, cseg_dict_inplace, cseg_dict_lazy, cseg_dict_search_try,
     cseg_dict_view_lazy_try, cunit_keys_try, cunit_row_keys_try, filter_inline_text_pg_try,
-    host_fail, palloc_try, pfree_try, read_fail_hook_try, set_ones, status_of, status_out,
+    host_fail, palloc_try, pfree_try, read_fail_hook_try, result_status, set_ones, status_out,
     unit_group_pg_try,
 };
 use crate::table::col::api::SiftColSchema;

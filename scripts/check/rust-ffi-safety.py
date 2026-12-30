@@ -124,6 +124,8 @@ def print_audit(gates, audit, elapsed):
         ("pg_op_dispatch", "(aj) integer-opcode pg_op/plan_op/cd_op/lock_op dispatch"),
         ("status_of_calls", "(ak) deleted status_of(...) ceremony"),
         ("while_idx_loop", "(al) C-style while i < n index loops"),
+        ("req_macro", "(am) deprecated req! host request macro calls"),
+        ("res_sift_status", "(an) internal Result<_, SiftStatus> instead of SiftError"),
     ]
     for key, label in ms_labels:
         items = audit[key]
@@ -429,22 +431,23 @@ def run_selftest():
         for k in ("vec_from_raw_parts", "string_from_raw_parts", "unwrap_expect_panic", "list_items_self_recursion", "pg_own_box_drop_mismatch", "pg_hook_uninit_vardata_rel"):
             assert len(audit[k]) == 1, f"expected 1 {k}, got {audit[k]}"
 
-        # (ai)-(al) positive (caught) cases
+        # (ai)-(an) positive (caught) cases
         (root / "rust/crates/sift-core/src/lib.rs").write_text(
-            "pub fn bad_ai_al(n: usize) -> i32 {\n"
+            "pub fn bad_ai_an(n: usize) -> Result<(), SiftStatus> {\n"
             "    try_status!(0);\n"
             "    pg_op(1);\n"
             "    let _ = status_of(0);\n"
             "    let mut i = 0; while i < n { i += 1; }\n"
-            "    0\n"
+            "    let _ = req!(Foo; a: 1);\n"
+            "    Ok(())\n"
             "}\n",
             encoding="utf-8",
         )
         _, audit = scan_rust_safety(root)
-        for k in ("try_status_macro", "pg_op_dispatch", "status_of_calls", "while_idx_loop"):
+        for k in ("try_status_macro", "pg_op_dispatch", "status_of_calls", "while_idx_loop", "req_macro", "res_sift_status"):
             assert len(audit[k]) == 1, f"expected 1 {k}, got {audit[k]}"
 
-    print("rust-ffi-safety: selftest passed (gates a-al)")
+    print("rust-ffi-safety: selftest passed (gates a-an)")
     return 0
 
 
@@ -511,7 +514,7 @@ def main():
             ("unwrap_expect_panic", "ac_panic"), ("list_items_self_recursion", "ad_list_rec"),
             ("pg_own_box_drop_mismatch", "ae_own_drop"), ("pg_hook_uninit_vardata_rel", "af_hook_rel"),
             ("try_status_macro", "ai_try_st"), ("pg_op_dispatch", "aj_pg_op"), ("status_of_calls", "ak_st_of"),
-            ("while_idx_loop", "al_while_idx"),
+            ("while_idx_loop", "al_while_idx"), ("req_macro", "am_req"), ("res_sift_status", "an_res_st"),
         )]
     )
     print(f"rust-ffi-safety: {total + len(ratchet_errs)} violation(s) ({summary}, {elapsed:.2f}s)")
