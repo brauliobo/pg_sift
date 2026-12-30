@@ -145,9 +145,7 @@ pub unsafe fn sift_f2s3_tail_mf_relist_try(
                 }
             }
             drop(sguard);
-            let mut comm = false;
-            let _ = batch_publish_inner(guard.batch.cast(), &mut comm)?;
-            *committed_out = comm;
+            batch_publish_inner(guard.batch.cast(), committed_out)?;
         }
         drop(guard);
         Ok(())
