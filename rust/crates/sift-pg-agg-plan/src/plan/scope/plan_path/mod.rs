@@ -175,20 +175,20 @@ fn compile_walk(n: *mut sift_abi::PgNode, p: *mut CScopePlan) -> Result<bool, Si
         }
         let pl = &*p;
         if key_var(p, n)? && (pl.spec.by_key || pl.spec.key_given) {
-            sift_rs_scope_plan_add_col(p, n, -1);
+            sift_rs_scope_plan_add_col(p, n, -1)?;
             return Ok(false);
         }
         if pl.spec.by_member && member_var(p, n)? {
-            sift_rs_scope_plan_add_col(p, n, -5);
+            sift_rs_scope_plan_add_col(p, n, -5)?;
             return Ok(false);
         }
         if !pl.month_expr.is_null() && expr_eq(n, pl.month_expr.cast())? {
-            sift_rs_scope_plan_add_col(p, n, -2);
+            sift_rs_scope_plan_add_col(p, n, -2)?;
             return Ok(false);
         }
         for (i, dg) in ScopePlanView::new(pl).dim_groups().iter().enumerate() {
             if expr_eq(n, dg.expr.cast())? {
-                sift_rs_scope_plan_add_col(p, n, -6 - (i as i32) * 8);
+                sift_rs_scope_plan_add_col(p, n, -6 - (i as i32) * 8)?;
                 return Ok(false);
             }
         }
@@ -196,13 +196,13 @@ fn compile_walk(n: *mut sift_abi::PgNode, p: *mut CScopePlan) -> Result<bool, Si
             sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(pl.key_rel_group_exprs.cast()).enumerate()
         {
             if expr_eq(n, item)? {
-                sift_rs_scope_plan_add_col(p, n, -6 - 1 - (i as i32) * 8);
+                sift_rs_scope_plan_add_col(p, n, -6 - 1 - (i as i32) * 8)?;
                 return Ok(false);
             }
         }
         let pc = period_col(p, n)?;
         if pc != 0 {
-            sift_rs_scope_plan_add_col(p, n, pc);
+            sift_rs_scope_plan_add_col(p, n, pc)?;
             return Ok(false);
         }
         if pl.spec.gset_flags != 0 {
@@ -210,13 +210,13 @@ fn compile_walk(n: *mut sift_abi::PgNode, p: *mut CScopePlan) -> Result<bool, Si
             let sn = crate::plan::scope::compile::strip_nulling_ptr(n_base)?;
             let pc2 = period_col(p, sn)?;
             if pc2 != 0 {
-                sift_rs_scope_plan_add_col(p, n, pc2);
+                sift_rs_scope_plan_add_col(p, n, pc2)?;
                 return Ok(false);
             }
             if !pl.bin_band_expr.is_null() {
                 let sb = crate::plan::scope::compile::strip_nulling_ptr(pl.bin_band_expr.cast())?;
                 if expr_eq(sn, sb)? {
-                    sift_rs_scope_plan_add_col(p, n, -6 - 6);
+                    sift_rs_scope_plan_add_col(p, n, -6 - 6)?;
                     return Ok(false);
                 }
             }
@@ -244,11 +244,11 @@ fn compile_walk(n: *mut sift_abi::PgNode, p: *mut CScopePlan) -> Result<bool, Si
             }
         }
         if slot >= 0 {
-            sift_rs_scope_plan_add_col(p, n, -6 - kind - slot * 8);
+            sift_rs_scope_plan_add_col(p, n, -6 - kind - slot * 8)?;
             return Ok(false);
         }
         if !pl.bin_band_expr.is_null() && expr_eq(n, pl.bin_band_expr.cast())? {
-            sift_rs_scope_plan_add_col(p, n, -6 - 6);
+            sift_rs_scope_plan_add_col(p, n, -6 - 6)?;
             return Ok(false);
         }
         if t == 1 {
@@ -656,7 +656,7 @@ fn topk_output(p: *mut CScopePlan, target: *mut sift_abi::PgNode) -> Result<bool
                 }
             }
         }
-        sift_agg_scope_topk_collect_quals(p, dim_needed.as_ptr());
+        sift_agg_scope_topk_collect_quals(p, dim_needed.as_ptr())?;
         Ok(!fetch || topk_fetch_key(p)?)
     }
 }

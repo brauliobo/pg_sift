@@ -239,20 +239,20 @@ pub unsafe fn sift_agg_scope_add_dim_out_exprs(
 ) -> bool {
     unsafe { crate::plan::scope::pg_leaf::walk_plan_outs(p, out, extra, |plan| plan.ndim_rels, pext_walk_dim_outs) }
 }
-pub unsafe fn sift_agg_scope_topk_collect_quals(p: *mut CScopePlan, dim_needed: *const bool) {
+pub unsafe fn sift_agg_scope_topk_collect_quals(
+    p: *mut CScopePlan,
+    dim_needed: *const bool,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let _: Result<(), sift_host::SiftError> = (|| {
-            let Some(plan) = p.as_ref() else {
-                return Ok(());
-            };
-            let n = plan.ndim_rels.max(0) as usize;
-            let needed = opt_slice(dim_needed, n);
-            for (k, &want) in needed.iter().enumerate() {
-                if want {
-                    pext_collect_topk_quals(p, k as c_int)?;
-                }
+        let Some(plan) = p.as_ref() else {
+            return Ok(());
+        };
+        let n = plan.ndim_rels.max(0) as usize;
+        for (k, &want) in opt_slice(dim_needed, n).iter().enumerate() {
+            if want {
+                pext_collect_topk_quals(p, k as c_int)?;
             }
-            Ok(())
-        })();
+        }
+        Ok(())
     }
 }

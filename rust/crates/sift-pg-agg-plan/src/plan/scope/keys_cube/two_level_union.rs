@@ -24,23 +24,28 @@ use sift_pg_base::abi::consts::JOIN_LEFT;
 use sift_scope_plan::spec::SCOPE_COL_MONTH;
 use sift_vec::scope_plan::cube_dim_engine::lc_assign_group_slot;
 
-fn add_scope_col(cand: *mut CScopePlan, expr: *mut sift_abi::PgNode, slot: i32) {
-    unsafe { sift_rs_scope_plan_add_col(cand, expr, slot) };
+fn add_scope_col(cand: *mut CScopePlan, expr: *mut sift_abi::PgNode, slot: i32) -> Result<(), SiftError> {
+    unsafe { sift_rs_scope_plan_add_col(cand, expr, slot) }
 }
 
 fn bms_iter_u64(bms: u64) -> impl Iterator<Item = i32> {
     unsafe { sift_pg_base::pg::ast::bms_iter(bms as *const _) }
 }
 
-fn add_lc_group_str(cand: &mut CScopePlan, gexpr: *mut sift_abi::PgNode, sidx: u8, outer_mask: &mut u8) -> bool {
+fn add_lc_group_str(
+    cand: &mut CScopePlan,
+    gexpr: *mut sift_abi::PgNode,
+    sidx: u8,
+    outer_mask: &mut u8,
+) -> Result<bool, SiftError> {
     let Some(slot) =
         lc_assign_group_slot(&mut cand.spec.lc_group_str[..SCOPE_LAYOUT_LC_STR], &mut cand.spec.lc_ngroup_strs, sidx)
     else {
-        return false;
+        return Ok(false);
     };
-    add_scope_col(cand, gexpr, scope_col_slot(KIND_LC_STR, slot));
+    add_scope_col(cand, gexpr, scope_col_slot(KIND_LC_STR, slot))?;
     *outer_mask |= 1u8 << sidx;
-    true
+    Ok(true)
 }
 
 fn map_col_expr(e: u64, child_rti: i32) -> Result<Option<(i16, Option<u64>)>, SiftError> {
@@ -105,7 +110,7 @@ impl LabelTable {
         let idx = self.cols.len() as i32;
         self.cols.push((expr, vals));
         let slot = scope_col_slot(KIND_PERIOD, idx);
-        add_scope_col(cand, addr_ptr(expr), slot);
+        add_scope_col(cand, addr_ptr(expr), slot)?;
         Ok(Some(slot))
     }
 
@@ -749,7 +754,7 @@ pub(super) fn try_two_level_union_list_cube(tc: &TryAuxCtx) -> Result<bool, Sift
         if let Some(ic) = resolve_sub_var(gaddr, sub_rti as u64, &merged_cols)? {
             match ic {
                 InnerCol::LcStr(sidx) => {
-                    if !add_lc_group_str(&mut cand, gexpr, sidx, &mut outer_mask) {
+                    if !add_lc_group_str(&mut cand, gexpr, sidx, &mut outer_mask)? {
                         grp_ok = false;
                         break;
                     }
@@ -760,7 +765,7 @@ pub(super) fn try_two_level_union_list_cube(tc: &TryAuxCtx) -> Result<bool, Sift
                         break;
                     }
                     if outer_ad.is_none() {
-                        add_scope_col(&mut cand, gexpr, pcol);
+                        add_scope_col(&mut cand, gexpr, pcol)?;
                     } else {
                         let (_, bare) = strip_relabel(gaddr)?;
                         let att = scope_pg::variable(bare, 0)?[1] as i16;
@@ -779,7 +784,7 @@ pub(super) fn try_two_level_union_list_cube(tc: &TryAuxCtx) -> Result<bool, Sift
                 InnerCol::Month => {
                     outer_by_month = true;
                     cand.spec.by_month = true;
-                    add_scope_col(&mut cand, gexpr, SCOPE_COL_MONTH);
+                    add_scope_col(&mut cand, gexpr, SCOPE_COL_MONTH)?;
                 }
                 InnerCol::Const(c) if nperiods > 0 => {
                     if labels.add_or_find(&mut cand, gaddr, vec![c; nperiods])?.is_none() {
@@ -875,7 +880,7 @@ pub(super) fn try_two_level_union_list_cube(tc: &TryAuxCtx) -> Result<bool, Sift
     }
     cand.root = tc.root;
     unsafe {
-        sift_rs_scope_plan_order_target_plan(&mut cand, addr_ptr(out_exprs));
+        sift_rs_scope_plan_order_target_plan(&mut cand, addr_ptr(out_exprs))?;
         let copy = pg_alloc_typed::<CScopePlan>(1, false)?;
         sift_pg_base::guard::copy_opt(&cand, copy, 1);
         add_path_parts(list_make1(ptr_addr(copy.cast::<c_void>()))?, tc.input_rel, tc.out, tc.extra)?;

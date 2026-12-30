@@ -150,7 +150,7 @@ pub unsafe fn sift_rs_scope_plan_compile_agg(p: *mut CScopePlan, written: *mut s
             plan.has_distinct_agg |= has_distinct;
             let is_star_folded = a.is_null();
             if !is_star_folded && key_count(p, a)? {
-                sift_rs_scope_plan_add_col(p, written, SCOPE_COL_KEYS);
+                sift_rs_scope_plan_add_col(p, written, SCOPE_COL_KEYS)?;
                 ok = true;
                 return Ok(());
             }
@@ -238,7 +238,7 @@ pub unsafe fn sift_rs_scope_plan_compile_agg(p: *mut CScopePlan, written: *mut s
             let idx = plan.spec.naggs;
             opt_slice_mut(plan.spec.agg, (idx + 1).max(0) as usize)[idx as usize] = g;
             plan.spec.naggs += 1;
-            sift_rs_scope_plan_add_col(p, written, idx);
+            sift_rs_scope_plan_add_col(p, written, idx)?;
             ok = true;
             Ok(())
         })();
@@ -357,15 +357,15 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                 let mut slot_idx = 0;
                 if key_var(p, g)? && !plan.spec.by_key {
                     plan.spec.by_key = true;
-                    sift_rs_scope_plan_add_col(p, g, SCOPE_COL_KEY);
+                    sift_rs_scope_plan_add_col(p, g, SCOPE_COL_KEY)?;
                 } else if month_group(plan, g)? {
-                    sift_rs_scope_plan_add_col(p, g, SCOPE_COL_MONTH);
+                    sift_rs_scope_plan_add_col(p, g, SCOPE_COL_MONTH)?;
                 } else if !plan.spec.by_member
                     && member_var(p, g)?
                     && is_int_oid(expr_type_mod_coll((g) as usize as u64)?.0)
                 {
                     plan.spec.by_member = true;
-                    sift_rs_scope_plan_add_col(p, g, SCOPE_COL_MEMBER);
+                    sift_rs_scope_plan_add_col(p, g, SCOPE_COL_MEMBER)?;
                 } else if sift_agg_scope_compile_dim_group(p, g) || sift_agg_scope_compile_dim_out_group(p, g) {
                     let mut slot = plan.spec.ngroup_dims - 1;
                     for (i, dg) in ScopePlanView::new(plan).dim_groups().iter().enumerate() {
@@ -373,24 +373,24 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                             slot = i as c_int;
                         }
                     }
-                    sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_DIM, slot));
+                    sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_DIM, slot))?;
                 } else if kr_idx >= 0 {
-                    sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_KEY_REL_GROUP, kr_idx));
+                    sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_KEY_REL_GROUP, kr_idx))?;
                 } else {
                     let g_base = unwrap_phv(g);
                     let g_clean = strip_nulling_ptr(g_base)?;
                     let pcol = period_col(p, g_clean)?;
                     if pcol != 0 {
-                        sift_rs_scope_plan_add_col(p, g, pcol);
+                        sift_rs_scope_plan_add_col(p, g, pcol)?;
                     } else if plan.spec.map_each && sift_agg_scope_map_each_group(p, g) {
                         let s = plan.spec.nmap_groups - 1;
-                        sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_MAP_KEY, s));
+                        sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_MAP_KEY, s))?;
                     } else if plan.spec.list_cube && list_cube_group(p, g, &mut slot_idx)? {
-                        sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_LC_STR, slot_idx));
+                        sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_LC_STR, slot_idx))?;
                     } else if plan.nlookup_rels > 0 && sift_agg_scope_compile_lookup_group(p, g, &mut slot_idx) {
-                        sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_LOOKUP, slot_idx));
+                        sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_LOOKUP, slot_idx))?;
                     } else if crate::plan::pb::scope::scope_compile_bin_band_rs(p.cast(), g_base).unwrap_or(false) {
-                        sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_BIN_BAND, 0));
+                        sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_BIN_BAND, 0))?;
                     } else if runtime_stable_expr(g)? {
                         continue;
                     } else {
@@ -600,7 +600,7 @@ pub unsafe fn compile_target_rs(
             if !step_ok {
                 return Ok(());
             }
-            sift_rs_scope_plan_order_target_plan(p, out_exprs.cast());
+            sift_rs_scope_plan_order_target_plan(p, out_exprs.cast())?;
             ok = true;
             Ok(())
         })();

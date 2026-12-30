@@ -678,7 +678,7 @@ unsafe fn try_two_level_pair(
                                 grp_ok = false;
                                 break;
                             };
-                            sift_rs_scope_plan_add_col(&mut cand, gexpr, scope_col_slot(KIND_LC_STR, slot));
+                            sift_rs_scope_plan_add_col(&mut cand, gexpr, scope_col_slot(KIND_LC_STR, slot))?;
                             outer_mask |= 1u8 << sidx;
                         }
                         Some(InnerCol::Period(pcol)) => {
@@ -686,11 +686,11 @@ unsafe fn try_two_level_pair(
                                 grp_ok = false;
                                 break;
                             }
-                            sift_rs_scope_plan_add_col(&mut cand, gexpr, pcol);
+                            sift_rs_scope_plan_add_col(&mut cand, gexpr, pcol)?;
                         }
                         Some(InnerCol::Month) => {
                             cand.spec.by_month = true;
-                            sift_rs_scope_plan_add_col(&mut cand, gexpr, SCOPE_COL_MONTH);
+                            sift_rs_scope_plan_add_col(&mut cand, gexpr, SCOPE_COL_MONTH)?;
                         }
                         Some(InnerCol::FactDim(_)) => {
                             if !super::two_level_dim::register_outer_fact_dim_opt(&mut cand, gexpr, fact_dim.as_ref())?
@@ -730,7 +730,7 @@ unsafe fn try_two_level_pair(
                     continue;
                 }
                 cand.root = tc.root;
-                sift_rs_scope_plan_order_target_plan(&mut cand, addr_ptr(out_exprs));
+                sift_rs_scope_plan_order_target_plan(&mut cand, addr_ptr(out_exprs))?;
                 let copy = pg_alloc_typed::<CScopePlan>(1, false)?;
                 sift_pg_base::guard::copy_opt(&cand, copy, 1);
                 add_path_parts(list_make1(ptr_addr(copy.cast::<c_void>()))?, tc.input_rel, tc.out, tc.extra)?;

@@ -33,66 +33,68 @@ use sift_scope_plan::plan_core::validate_summary_target;
 use sift_scope_plan::scope_drivers::{
     ScopeCandidateHost, ScopeCompileMode, ScopePlanHost, drive_compile_relation, drive_upper_paths,
 };
-pub unsafe fn sift_rs_scope_plan_add_col(p: *mut CScopePlan, e: *mut sift_abi::PgNode, what: c_int) {
+pub unsafe fn sift_rs_scope_plan_add_col(
+    p: *mut CScopePlan,
+    e: *mut sift_abi::PgNode,
+    what: c_int,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let _: Result<(), sift_host::SiftError> = (|| {
-            let Some(plan) = p.as_mut() else {
+        let Some(plan) = p.as_mut() else {
+            return Ok(());
+        };
+        for te in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(plan.scan_tlist.cast()) {
+            let te_expr = crate::pg::node_ptr(nodes::target_entry_fields(te as usize as u64)?.0);
+            if expr_eq(te_expr, e)? {
                 return Ok(());
-            };
-            for te in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(plan.scan_tlist.cast()) {
-                let te_expr = crate::pg::node_ptr(nodes::target_entry_fields(te as usize as u64)?.0);
-                if expr_eq(te_expr, e)? {
-                    return Ok(());
-                }
             }
-            let _ = tail::target_list_add((&raw mut plan.scan_tlist).cast(), copy_obj((e) as usize as u64)?)?;
-            {
-                pg_regrow_array(&mut plan.spec.col, plan.spec.ncols, &mut plan.cap_cols, 16);
-                let idx = plan.spec.ncols as usize;
-                opt_slice_mut(plan.spec.col, idx + 1)[idx] = what;
-            }
-            plan.spec.ncols += 1;
-            Ok(())
-        })();
+        }
+        let _ = tail::target_list_add((&raw mut plan.scan_tlist).cast(), copy_obj((e) as usize as u64)?)?;
+        {
+            pg_regrow_array(&mut plan.spec.col, plan.spec.ncols, &mut plan.cap_cols, 16);
+            let idx = plan.spec.ncols as usize;
+            opt_slice_mut(plan.spec.col, idx + 1)[idx] = what;
+        }
+        plan.spec.ncols += 1;
+        Ok(())
     }
 }
-pub unsafe fn sift_rs_scope_plan_order_target_plan(p: *mut CScopePlan, target_exprs: *const sift_abi::PgList) {
+pub unsafe fn sift_rs_scope_plan_order_target_plan(
+    p: *mut CScopePlan,
+    target_exprs: *const sift_abi::PgList,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let _: Result<(), sift_host::SiftError> = (|| {
-            let Some(plan) = p.as_mut() else {
-                return Ok(());
-            };
-            let ncols = plan.spec.ncols.max(0) as usize;
-            if ncols == 0 {
-                return Ok(());
-            }
-            let target_iter = sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(target_exprs.cast());
-            let mut tmatches = vec![-1i32; target_iter.len()];
-            for (tm, e) in tmatches.iter_mut().zip(target_iter) {
-                for (i, te) in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(plan.scan_tlist.cast())
-                    .take(ncols)
-                    .enumerate()
-                {
-                    if expr_eq(crate::pg::node_ptr(nodes::target_entry_fields(te as usize as u64)?.0), e)? {
-                        *tm = i as i32;
-                        break;
-                    }
+        let Some(plan) = p.as_mut() else {
+            return Ok(());
+        };
+        let ncols = plan.spec.ncols.max(0) as usize;
+        if ncols == 0 {
+            return Ok(());
+        }
+        let target_iter = sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(target_exprs.cast());
+        let mut tmatches = vec![-1i32; target_iter.len()];
+        for (tm, e) in tmatches.iter_mut().zip(target_iter) {
+            for (i, te) in
+                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(plan.scan_tlist.cast()).take(ncols).enumerate()
+            {
+                if expr_eq(crate::pg::node_ptr(nodes::target_entry_fields(te as usize as u64)?.0), e)? {
+                    *tm = i as i32;
+                    break;
                 }
             }
-            let cols_in: Vec<i32> = opt_slice(plan.spec.col, ncols).to_vec();
-            let mut perm = vec![0i32; ncols];
-            let mut cols_out = vec![0i32; ncols];
-            let n = sift_scope_plan::plan_core::order_like_target_perm(&tmatches, &cols_in, &mut perm, &mut cols_out);
-            let mut sorted = 0u64;
-            for (i, &pi) in perm.iter().enumerate().take(n) {
-                let te = list_nth((plan.scan_tlist) as usize as u64, pi)?;
-                let _ = nodes::set_targetentry_resno(crate::pg::node_ptr(te), (i + 1) as u64)?;
-                sorted = lappend(sorted, te)?;
-            }
-            opt_slice_mut(plan.spec.col, n).copy_from_slice(&cols_out[..n]);
-            plan.scan_tlist = u2p(sorted);
-            Ok(())
-        })();
+        }
+        let cols_in: Vec<i32> = opt_slice(plan.spec.col, ncols).to_vec();
+        let mut perm = vec![0i32; ncols];
+        let mut cols_out = vec![0i32; ncols];
+        let n = sift_scope_plan::plan_core::order_like_target_perm(&tmatches, &cols_in, &mut perm, &mut cols_out);
+        let mut sorted = 0u64;
+        for (i, &pi) in perm.iter().enumerate().take(n) {
+            let te = list_nth((plan.scan_tlist) as usize as u64, pi)?;
+            let _ = nodes::set_targetentry_resno(crate::pg::node_ptr(te), (i + 1) as u64)?;
+            sorted = lappend(sorted, te)?;
+        }
+        opt_slice_mut(plan.spec.col, n).copy_from_slice(&cols_out[..n]);
+        plan.scan_tlist = u2p(sorted);
+        Ok(())
     }
 }
 pub unsafe fn reset_plan_spec(p: *mut CScopePlan, ord: c_int) {
@@ -172,8 +174,7 @@ pub unsafe fn sift_rs_scope_plan_validate_target_plan(p: *mut CScopePlan) -> boo
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
-        let grain =
-            if plan.spec.by_month { unsafe { expr_grain(plan.month_expr.cast()) }.unwrap_or(0) as u8 } else { 0 };
+        let grain = if plan.spec.by_month { unsafe { expr_grain(plan.month_expr.cast()) }? as u8 } else { 0 };
         let (kinds, fclauses, attnos) = extract_agg_target_vecs(crate::plan::views::ScopePlanView::new(plan).aggs());
         if let Some(new_dm) = validate_summary_target(
             plan.spec.grouped_const,

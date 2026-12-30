@@ -321,7 +321,7 @@ unsafe fn compile_outer_agg(
         let idx = pl.spec.naggs;
         opt_slice_mut(pl.spec.agg, (idx + 1).max(0) as usize)[idx as usize] = call;
         pl.spec.naggs += 1;
-        sift_rs_scope_plan_add_col(p, agg, idx);
+        sift_rs_scope_plan_add_col(p, agg, idx)?;
         Ok(true)
     }
 }

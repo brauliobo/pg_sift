@@ -80,7 +80,7 @@ pub(crate) fn add_dim_group_entry(
             plan,
             gexpr,
             crate::plan::scope::compile::scope_col_slot(col_slot_base, s),
-        );
+        )?;
         s
     };
     Ok(slot)
