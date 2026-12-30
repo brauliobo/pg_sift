@@ -233,11 +233,10 @@ fn eval_batch_col(
                 let r = st.row_buf[i];
                 let (val, isnull) = if !ce.expr.is_null() {
                     join_host::reset_expr_context(ecxt)?;
-                    let old = join_host::switch_context(per_tuple)?[0];
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast());
                     pipe_batch_slot_cols(&st.in_batch, r, ce.expr_cols, st.in_slot)?;
                     join_host::set_exprcontext_ecxt_outertuple(ecxt, st.in_slot)?;
                     let ev = join_host::complex::tail::eval_expr(ce.expr, ecxt)?;
-                    join_host::switch_context(old)?[0];
                     (ev.0, ev.1 != 0)
                 } else {
                     let d = join_host::complex::tail::vec_datum_res(
@@ -275,18 +274,19 @@ fn bagg_run(st: &mut BaggState) -> Result<(), SiftError> {
             join_host::structs::tail::executor(estate, 0)?[0] as usize as *mut sift_abi::PgNode;
         let scan_slot = join_host::structs::tail::update_state(st.node, ptr::null_mut(), 0)?[0];
         let desc = join_host::complex::tail::slot_values(scan_slot, 0)?.2;
-        let old = join_host::switch_context(qcx)?[0];
-        st.run_cx =
-            join_host::create_context(qcx, c"sift batch agg run".as_ptr().cast_mut().cast())?
-                .cast();
-        st.eval_cx = join_host::create_context(
-            st.run_cx,
-            c"sift batch agg eval".as_ptr().cast_mut().cast(),
-        )?
-        .cast();
-        st.group =
-            join_host::ext::group_new((&raw const st.spec).cast_mut().cast(), st.run_cx, desc)?;
-        join_host::switch_context(old)?[0];
+        {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
+            st.run_cx =
+                join_host::create_context(qcx, c"sift batch agg run".as_ptr().cast_mut().cast())?
+                    .cast();
+            st.eval_cx = join_host::create_context(
+                st.run_cx,
+                c"sift batch agg eval".as_ptr().cast_mut().cast(),
+            )?
+            .cast();
+            st.group =
+                join_host::ext::group_new((&raw const st.spec).cast_mut().cast(), st.run_cx, desc)?;
+        }
         while batch_pull(&mut st.puller, &mut st.in_batch)? {
             pg_cfi(false)?;
             let n_active = (*st.in_batch.sel).n_active;
@@ -317,19 +317,21 @@ fn bagg_run(st: &mut BaggState) -> Result<(), SiftError> {
                 };
                 st.argvec[st.naggs + j] = ptr::null_mut();
             }
-            join_host::switch_context(st.run_cx)?[0];
-            join_host::ext::tail::group_update(
-                st.group,
-                st.in_batch.sel.cast(),
-                st.keyvec.as_ptr().cast_mut().cast(),
-                st.argvec.as_ptr().cast_mut().cast(),
-            )?;
-            join_host::switch_context(old)?[0];
+            {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.run_cx.cast());
+                join_host::ext::tail::group_update(
+                    st.group,
+                    st.in_batch.sel.cast(),
+                    st.keyvec.as_ptr().cast_mut().cast(),
+                    st.argvec.as_ptr().cast_mut().cast(),
+                )?;
+            }
         }
-        join_host::switch_context(st.run_cx)?[0];
-        join_host::ext::tail::group_finish(st.group)?;
-        st.ran = true;
-        join_host::switch_context(old)?[0];
+        {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.run_cx.cast());
+            join_host::ext::tail::group_finish(st.group)?;
+            st.ran = true;
+        }
         Ok(())
     }
 }

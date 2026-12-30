@@ -161,7 +161,6 @@ cte_expr_ops! {
     copy_node(node: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::ast_copy(node.raw.cast())?));
     alloc_zero(node: u64) -> Result<*mut sift_abi::PgNode, SiftError> => pg::alloc_zero(node);
     copy_string(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> => Ok(super::copy_string(node)?);
-    switch_context(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> => Ok(pg::switch(node));
     proof_context(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> => Ok(pg::create_context( node, c"sift cte proof".as_ptr().cast_mut().cast(), )?);
     append(node: PgPtr, other: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::append(node.raw.cast(), other.raw.cast())?));
     append_unique(node: PgPtr, other: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::unique_ptr(node.raw.cast(), other.raw.cast())?));

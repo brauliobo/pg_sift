@@ -134,7 +134,7 @@ unsafe fn lazy_persist_bind(
         let pcx = pg_mcxt_create(5, cache_cx.cast(), c"sift lazy persist")?;
         let (mask, eff0) = lazy_shared_init_meta(npay, budget);
         let eff = eff0.min((limit as u64 / 4).max(65_536));
-        let old = crate::plan::host::pg::switch(pcx.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx.cast());
         let sh_u64 =
             crate::plan::host::pg::context_zero(pcx.cast(), size_of::<CLazyShared>() as u64)?;
         let sh = &mut *sh_u64.cast::<CLazyShared>();
@@ -156,7 +156,7 @@ unsafe fn lazy_persist_bind(
         sh.arena_cap = 1024;
         sh.arena = crate::plan::host::pg::context_alloc(pcx.cast(), 1024)?.cast();
         sh.budget = eff;
-        let _ = crate::plan::host::pg::switch(old);
+        drop(_mcxt);
         let mut pay_map = [0i8; STAR_MAX_PAY];
         for (p, slot) in pay_map.iter_mut().take(npay).enumerate() {
             *slot = p as i8;
@@ -294,7 +294,7 @@ pub fn lazy_shared_bind(
         }
         if chosen == 0 {
             let (mask, eff) = lazy_shared_init_meta(npay, budget);
-            let old = crate::plan::host::pg::switch(qcx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
             let sh_u64 = crate::plan::host::pg::context_zero(qcx, size_of::<CLazyShared>() as u64)?;
             let sh = &mut *sh_u64.cast::<CLazyShared>();
             sh.cx = qcx.cast();
@@ -315,7 +315,7 @@ pub fn lazy_shared_bind(
             sh.arena_cap = 1024;
             sh.arena = crate::plan::host::pg::context_alloc(qcx, 1024)?.cast();
             sh.budget = eff;
-            let _ = crate::plan::host::pg::switch(old);
+            drop(_mcxt);
             for (p, slot) in pay_map.iter_mut().take(npay).enumerate() {
                 *slot = p as i8;
             }
@@ -383,7 +383,7 @@ pub fn star_lazy_try(
         }
         let nk = xd.nkeys as usize;
         let lzcx = lazy_new_mcxt(cx, c"sift star lazy lookup")?;
-        let old = crate::plan::host::pg::switch(lzcx);
+        let mcxt_lz = sift_pg_base::pg::PgMcxtGuard::switch(lzcx.cast());
         let lz = star_lazy::allocate(lzcx)?;
         let m1 = star_lazy::starlazy_spec_fields(lz)?;
         let _ = star_lazy::star_read_of(x_u64, budget, m1.2, i64::from(d))?;
@@ -408,7 +408,7 @@ pub fn star_lazy_try(
             &knat[..nk],
             skip_unsafe,
         ) {
-            let _ = crate::plan::host::pg::switch(old);
+            drop(mcxt_lz);
             let _ = crate::plan::host::pg::delete_context(lzcx)?;
             return Ok(false);
         }
@@ -740,7 +740,7 @@ pub fn star_lazy_try(
             0.0
         };
         if !ok || !lazy_fact_ratio_ok(unfiltered_fact_rows, reltuples) {
-            let _ = crate::plan::host::pg::switch(old);
+            drop(mcxt_lz);
             let _ = star_lazy::close(lz)?;
             return Ok(false);
         }
@@ -788,7 +788,8 @@ pub fn star_lazy_try(
         }
         lazy_shared_bind(lz, estate, heap, budget)?;
         let sh_ptr = star_lazy::initialize(lz, ps, u64::from(xd.probed))?;
-        let _ = crate::plan::host::pg::switch(cx);
+        drop(mcxt_lz);
+        let _mcxt_cx = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         {
             let dim = &mut *dim_u64.cast::<CSiftStarDim>();
             sift_star_dim_init(dim, sh_ptr.cast());
@@ -797,7 +798,6 @@ pub fn star_lazy_try(
             dim.finished = true;
             dim.lazy = lz.cast();
         }
-        let _ = crate::plan::host::pg::switch(old);
         Ok(true)
     }
 }

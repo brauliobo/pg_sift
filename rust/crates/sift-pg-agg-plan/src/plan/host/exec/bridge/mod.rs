@@ -337,7 +337,7 @@ pub fn check_json_cast(
     json_cast: u64,
     length: u64,
 ) -> Result<(), SiftError> {
-    let old = pg::switch(context);
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(context.cast()) };
     let ty = type_id as u32;
     if json_cast != 0 {
         let jb = pg::alloc(length)?;
@@ -369,7 +369,6 @@ pub fn check_json_cast(
             )?;
         }
     }
-    let _ = pg::switch(old);
     let _ = DirectInputFunctionCallSafe as *const sift_abi::PgNode;
     Ok(())
 }

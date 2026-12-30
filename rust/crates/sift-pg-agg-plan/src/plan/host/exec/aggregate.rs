@@ -206,7 +206,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             let gas = fd_ptr(gn.cast_const().cast(), FD_AGGGEN_AS);
             let gagg = fd_ptr(gn.cast_const().cast(), FD_AGGGEN_AGG);
             let gsort = fd_get(gn.cast_const().cast(), FD_AGGGEN_SORTED);
-            let old = pg::switch(gcx);
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gcx.cast()) };
             let nga = pg::alloc_zero(struct_size(SZ_AGGGENAGG))?;
             let [fnoid, args, akind, adist, aord, aty, adir, avar, icoll] = {
                 let b1 = fd_batch(
@@ -461,7 +461,6 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             fd_set_ptr(nga, FD_AGGGENAGG_PERAGG_AGGREF, ref_p);
             arr_rw(gagg, 8, j as u64, true, (nga) as usize as u64);
             fd_set(gn.cast(), FD_AGGGEN_SORTED, u64::from(gsort != 0 || sorted));
-            let _ = pg::switch(old);
             a.aggregate = nga.cast();
             Ok(true)
         }
@@ -498,7 +497,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             if tbv == 0 && nv != ov {
                 let ptm = fd_ptr(gacx, FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
                 if !nl {
-                    let old = pg::switch(ptm);
+                    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptm.cast()) };
                     let mut ea = crate::plan::host::operations::ApStarBuild {
                         action: 9,
                         final_fn: nv,
@@ -510,7 +509,6 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                     if ea.action == 0 {
                         nv = pg::copy_datum(nv, 0, tlen as i64)?;
                     }
-                    let _ = pg::switch(old);
                 }
                 if (f & 2) == 0 {
                     let mut ea = crate::plan::host::operations::ApStarBuild {
@@ -586,7 +584,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
         3 => {
             let tmp = fd_ptr(gn.cast_const().cast(), FD_AGGGEN_TMP);
             let ptm = fd_ptr(tmp, FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
-            let old = pg::switch(ptm);
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptm.cast()) };
             if a.kind == 0 {
                 let buf = a.input.cast::<ApHugeBytes>();
                 let sfc = fd_ptr(ga.cast_const().cast(), FD_AGGGENAGG_SFC);
@@ -629,7 +627,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                     }?;
                     hb.len += sz;
                 }
-                let _ = pg::switch(old);
+                drop(_mcxt);
                 inlines::reset_expr_context(tmp)?;
             } else {
                 let mut tail = a.input.cast::<u8>();
@@ -654,7 +652,6 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                         })
                     }?
                 };
-                let _ = pg::switch(old);
                 *a = crate::plan::host::operations::ApStarBuild::default()
                     .ptrs((unsafe { tail.add(len as usize) },))
                     .with_u(&[v]);

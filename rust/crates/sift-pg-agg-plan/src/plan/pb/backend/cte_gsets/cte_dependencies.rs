@@ -322,7 +322,7 @@ pub(crate) fn prepare_proof(
     {
         return Ok(false);
     }
-    let oc = scan::enter_proof_cx_rs(wk)?;
+    let _oc = scan::enter_proof_cx_rs(wk)?;
     let top = fd_ptr(wk, FD_CTEWALK_TOP);
     let sq = fd_ptr(wk, FD_CTEWALK_SAFE_QUERIES);
     let fc = fd_ptr(wk, FD_CTEWALK_FOLDED_CACHE);
@@ -334,7 +334,7 @@ pub(crate) fn prepare_proof(
         crate::plan::bridge::pg_ast::from_ptr(sq.cast()),
         crate::plan::bridge::pg_ast::from_ptr(fc.cast()),
     )?);
-    let _ = pg::switch(oc);
+    drop(_oc);
     if kd == 0 {
         return Ok(false);
     }

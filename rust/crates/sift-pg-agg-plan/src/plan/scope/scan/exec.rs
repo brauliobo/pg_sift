@@ -645,14 +645,15 @@ pub fn scan_run_groups(
                         scan_members(st, i, snap)?;
                     }
                 }
-                let _ = exec::switch_context(qcx)?;
-                let _ = exec::host_operation(
-                    exec::HostOperation::Group,
-                    st.group as usize as *mut PgNode,
-                    1,
-                    [],
-                )?[0];
-                let _ = exec::switch_context(st.gcx as usize as *mut PgNode)?;
+                {
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
+                    let _ = exec::host_operation(
+                        exec::HostOperation::Group,
+                        st.group as usize as *mut PgNode,
+                        1,
+                        [],
+                    )?[0];
+                }
             }
         }
         Ok(())
@@ -662,7 +663,7 @@ pub fn scan_run(node: *mut PgNode, st: &mut ScopeScanRt) -> Result<(), SiftError
     unsafe {
         let ps0 = exec::plan_state(node)?;
         let ps1 = exec::scan_state(node)?;
-        let old = exec::switch_context(ps0.2)?;
+        let _mcxt_q = sift_pg_base::pg::PgMcxtGuard::switch(ps0.2.cast());
         let desc = exec::slot_desc(ps1.0)?;
         let by_key = (*st.sources[0].spec).by_key;
         st.started = true;
@@ -670,7 +671,8 @@ pub fn scan_run(node: *mut PgNode, st: &mut ScopeScanRt) -> Result<(), SiftError
             as usize as u64;
         let (keys, n) = run_keys(st, ps0.0)?;
         st.nscope_keys = i64::from(n);
-        let _ = exec::switch_context(st.gcx as usize as *mut PgNode)?;
+        let _mcxt_g =
+            sift_pg_base::pg::PgMcxtGuard::switch((st.gcx as usize as *mut PgNode).cast());
         for i in 0..st.nsources {
             let src = st.sources[i];
             let is_tab = (*src.spec).is_table;
@@ -703,7 +705,6 @@ pub fn scan_run(node: *mut PgNode, st: &mut ScopeScanRt) -> Result<(), SiftError
         } else if !by_key || n > 0 {
             scan_run_groups(st, ps0.1 as usize as u64, ps0.2, &keys, by_key, desc)?;
         }
-        let _ = exec::switch_context(old)?;
         Ok(())
     }
 }
@@ -712,7 +713,7 @@ pub fn scan_next(node: *mut PgNode, st: &mut ScopeScanRt) -> Result<*mut PgNode,
         let ps1 = exec::scan_state(node)?;
         let slot = ps1.0;
         let _ = exec::clear_tuple(slot)?;
-        let _ = exec::switch_context(ps1.3)?;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ps1.3.cast());
         let sl = exec::slot_cells(slot)?;
         if !((*st.sources[0].spec).by_key) {
             if exec::host_operation(

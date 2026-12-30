@@ -135,7 +135,7 @@ pub(crate) fn rescan(
     } else {
         FD_SIFTSTARLAZY_ISCAN
     };
-    let old = pg::switch(cx);
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
     let mut sc = fd_get(lz, fd_sp) as usize as *mut sift_abi::PgNode;
     if sc.is_null() {
         sc = inlines::sift_index_beginscan(hp, ix, snap.cast(), count as i64)?;
@@ -153,7 +153,7 @@ pub(crate) fn rescan(
             );
         })
     }?;
-    let _ = pg::switch(old);
+    drop(_mcxt);
     for ps in [iss, lim] {
         if !ps.is_null() {
             let ins = fd_ptr(ps, FD_PLANSTATE_INSTRUMENT);
@@ -177,7 +177,7 @@ pub(crate) fn next_slot(
     let isc = fd_ptr(lz, FD_SIFTSTARLAZY_ISCAN);
     let risc = fd_ptr(lz, FD_SIFTSTARLAZY_RANGE_ISCAN);
     let sl = fd_ptr(lz, FD_SIFTSTARLAZY_SLOT);
-    let old = pg::switch(cx);
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
     let ok = unsafe {
         pg_try_call(|| {
             u64::from(index_getnext_slot(
@@ -187,7 +187,6 @@ pub(crate) fn next_slot(
             ))
         })
     }?;
-    let _ = pg::switch(old);
     Ok(ok)
 }
 pub(crate) fn scan_key(
@@ -302,7 +301,7 @@ pub(crate) fn first_row(
     let es = fd_ptr(ps, FD_PLANSTATE_STATE);
     let qcx = fd_ptr(es, FD_ESTATE_ES_QUERY_CXT);
     let snap = fd_ptr(es, FD_ESTATE_ES_SNAPSHOT);
-    let old = pg::switch(qcx);
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast()) };
     if ql.is_null() {
         let nq = unsafe {
             pg_try_call(|| (ExecInitQual(quals.cast(), ps.cast())).cast::<sift_abi::PgNode>())
@@ -317,7 +316,6 @@ pub(crate) fn first_row(
     }?;
     let s2a = pg::single_slot(inspect::relation_desc(hp), 0)?;
     let sc = inlines::sift_table_beginscan(hp, snap.cast(), 0, ptr::null_mut())?;
-    let _ = pg::switch(old);
     Ok([ec, s1, s2a, sc])
 }
 pub(crate) fn bind_pipe(

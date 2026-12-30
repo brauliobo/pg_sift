@@ -596,7 +596,7 @@ fn adaptive_ext(
         4 => out[0] = expressions::runs_agg(ac_ptr as usize as *mut PgNode, a.cast())?,
         5 => {
             let ctxs = cte::plan(&[4, ac_ptr, 0, 0, 0, 0, 0, 0])?;
-            expressions::switch_context(ctxs[0].cast())?;
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ctxs[0].cast()) };
             let probe_alt = expressions::copy_node(PgPtr::new(a))?.raw;
             let mut host = PgCteHost;
             run_move_readers(&mut host, PgPtr::new(probe_alt))?;
@@ -613,14 +613,13 @@ fn adaptive_ext(
         }
         6 => {
             let ctxs = cte::plan(&[4, ac_ptr, 0, 0, 0, 0, 0, 0])?;
-            expressions::switch_context(ctxs[0].cast())?;
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ctxs[0].cast()) };
             let adaptive = build_adaptive_query(a, b.cast(), d, c as i64)?.cast::<PgNode>();
             if !adaptive.is_null() {
                 let mut host = PgCteHost;
                 run_prune_materialized_outputs(&mut host, PgPtr::new(adaptive))?;
                 run_move_readers(&mut host, PgPtr::new(adaptive))?;
             }
-            expressions::switch_context(ctxs[1].cast())?;
             out[0] = (adaptive) as usize as u64;
         }
         7 => {
@@ -754,8 +753,8 @@ fn shadow_rel_for_rs(
         fd_set_ptr(sh, FD_REL_IDXLIST, il);
         return Ok(sh);
     }
-    let old = expressions::switch_context(mcxt)?;
-    let res = (|| -> Result<*mut PgNode, SiftError> {
+    let sh = {
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(mcxt.cast()) };
         let sh = expressions::alloc_zero(rel_sz)?;
         expressions::copy_bytes(sh, rel, rel_sz)?;
         fd_set_ptr(sh, FD_REL_IDXLIST, ptr::null_mut::<c_void>());
@@ -783,10 +782,8 @@ fn shadow_rel_for_rs(
             }
         }
         fd_set_ptr(sh, FD_REL_IDXLIST, il as usize as *mut PgNode);
-        Ok(sh)
-    })();
-    let _ = expressions::switch_context(old);
-    let sh = res?;
+        sh
+    };
     PROBE_ONCE.with(|p| {
         if let Some((_, pr)) = p
             .borrow_mut()

@@ -414,18 +414,19 @@ pub(crate) fn probe_members_load(
             .cast::<c_void>()
             .cast(),
     )?;
-    let _ = exec::switch_context(scratch)?;
-    let mr = exec::publish_union_memo(
-        heap,
-        scope_ix as usize as u64,
-        key_name,
-        snap_u,
-        (&raw const probe.target_key)
-            .cast_mut()
-            .cast::<c_void>()
-            .cast(),
-    )?;
-    let _ = exec::switch_context(cx)?;
+    let mr = {
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast()) };
+        exec::publish_union_memo(
+            heap,
+            scope_ix as usize as u64,
+            key_name,
+            snap_u,
+            (&raw const probe.target_key)
+                .cast_mut()
+                .cast::<c_void>()
+                .cast(),
+        )?
+    };
     let nmembers = mr.1 as u32;
     let members = copy_members(cx, u2p(mr.0), nmembers)?;
     let _ = exec::delete_context(scratch)?;
@@ -497,7 +498,7 @@ pub(crate) fn probe_covers_sorted(
             )?;
             let mut changed: CSiftConnKeys = FromZeros::new_zeroed();
             let loaded = (|| -> Result<(*mut i64, u32), SiftError> {
-                let _ = exec::switch_context(scratch)?;
+                let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast()) };
                 if let Some(recalled) =
                     probe_members_recall(p, scope_ix, snap.cast(), &mut changed)?
                 {
@@ -505,7 +506,6 @@ pub(crate) fn probe_covers_sorted(
                 }
                 probe_members_load(p, scope_ix, snap.cast())
             })();
-            let _ = exec::switch_context(cur_cx);
             let _ = cat::index_close(scope_ix, PG_LOCK_ACCESS_SHARE);
             let res = match loaded {
                 Ok((members, nmembers)) => {
@@ -544,7 +544,7 @@ pub fn union_has_member(
         let is_mvcc = cat::tail::snapshot_is_mvcc(snap.cast())? != 0;
         let sets = !st.scope_ix.is_null() && is_mvcc && !serializable;
         if sets && st.members.is_null() {
-            let old = exec::switch_context(qcx)?;
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
             if !st.recalled {
                 st.recalled = true;
                 members_recall(st, snap.cast())?;
@@ -556,7 +556,6 @@ pub fn union_has_member(
                     members_load(st, snap.cast())?;
                 }
             }
-            let _ = exec::switch_context(old)?;
         }
         if !st.members.is_null() {
             let ms = guard::opt_slice(st.members, st.nmembers as usize);

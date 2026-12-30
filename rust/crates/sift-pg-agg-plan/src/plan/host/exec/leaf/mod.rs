@@ -69,9 +69,8 @@ pub fn star_build(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<
             let bv = fd_get(ga.cast_const().cast(), FD_AGGGENAGG_TBYVAL);
             let tl = fd_get(ga.cast_const().cast(), FD_AGGGENAGG_TLEN);
             let ptm = fd_ptr(cx, FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
-            let old = pg::switch(ptm);
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptm.cast()) };
             let cp = pg::copy_datum(a.final_fn, bv as i64, tl as i64)?;
-            let _ = pg::switch(old);
             a.action = cp;
             Ok(true)
         }
@@ -325,7 +324,7 @@ pub fn star_exec(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bo
                     } else {
                         fd_ptr(ec, FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY)
                     };
-                    let old = pg::switch(cx);
+                    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
                     unsafe {
                         pg_try_call(|| {
                             sift_agg_result_put(
@@ -336,7 +335,6 @@ pub fn star_exec(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bo
                             );
                         })
                     }?;
-                    let _ = pg::switch(old);
                 }
                 16 => {
                     a.state = (unsafe {

@@ -207,8 +207,6 @@ pub const PLAN_S1: PlanS1Hooks = PlanS1Hooks {
     #[cfg(feature = "host-pg")]
     s1_strip_placeholders: ast::strip_placeholders,
     #[cfg(feature = "host-pg")]
-    s1_switch: |a0| exec::executor::switch(a0.cast()).cast(),
-    #[cfg(feature = "host-pg")]
     s1_take_ordered_state: |a0, a1, a2, a3| exec::take_ordered_state(a0.cast(), a1.cast(), a2, a3),
     #[cfg(feature = "host-pg")]
     s1_template_desc: |a0| exec::executor::template_desc(a0).map(|p| p.cast()),

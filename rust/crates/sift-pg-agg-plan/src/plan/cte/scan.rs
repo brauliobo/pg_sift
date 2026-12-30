@@ -33,19 +33,21 @@ use sift_plan_ir::cte::scan_driver::{
     compute_tuplestore_cost, eval_repeated_lateral_work,
 };
 use sift_plan_ir::pg_ast::PgPtr;
-pub fn enter_proof_cx_rs(w: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let old_cx = expressions::current_context()?;
+pub fn enter_proof_cx_rs(
+    w: *mut sift_abi::PgNode,
+) -> Result<sift_pg_base::pg::PgMcxtGuard, SiftError> {
     let pcx = fd_ptr(w, FD_CW_PROOF_CX);
     if pcx.is_null() {
+        let old_cx = expressions::current_context()?;
         let new_cx = expressions::proof_context(old_cx)?;
         fd_set_ptr(w, FD_CW_PROOF_CX, new_cx);
-        expressions::switch_context(new_cx)?;
+        let guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(new_cx.cast()) };
         let fc = folded_cache_new()?;
         fd_set_ptr(w, FD_CW_FOLDED_CACHE, fc.raw.cast::<sift_abi::PgNode>());
+        Ok(guard)
     } else {
-        expressions::switch_context(pcx)?;
+        Ok(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(pcx.cast()) })
     }
-    Ok(old_cx)
 }
 pub fn plan_has_repeated_lateral_work_rs(
     stmt: *mut sift_abi::PgNode,
@@ -281,11 +283,7 @@ impl CteScanHost for PgCteHost {
         client::fd_set(read.raw.cast(), FD_CR_RAISES_BELOW, u64::from(raises_below));
         client::fd_set_ptr(read.raw.cast(), FD_CR_DEPS, deps_list);
         let rw = client::fd_ptr(walk.raw.cast(), FD_SW_REWRITE);
-        let old_cx = if !rw.is_null() {
-            enter_proof_cx_rs(rw)?
-        } else {
-            core::ptr::null_mut()
-        };
+        let _proof_mcxt = (!rw.is_null()).then(|| enter_proof_cx_rs(rw)).transpose()?;
         let cteq = client::fd_ptr(cte.raw.cast(), FD_CTE_QUERY);
         let raises = if node_tags(cteq).1 == NK_QUERY {
             let parents = pg_list_from(outer.iter().rev().copied())?
@@ -299,9 +297,7 @@ impl CteScanHost for PgCteHost {
             checks::query_raises(cteq)? != 0
         };
         client::fd_set(read.raw.cast(), FD_CR_RAISES, u64::from(raises));
-        if !old_cx.is_null() {
-            expressions::switch_context(old_cx)?;
-        }
+        drop(_proof_mcxt);
         cte::plan(&[
             8,
             (walk.raw) as usize as u64,

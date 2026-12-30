@@ -361,7 +361,7 @@ fn fill_point_row(ptr: *mut RustHybState, r: usize) -> Result<(), SiftError> {
             (*ptr).heapslot as usize as *mut sift_abi::PgNode,
             (*ptr).point_cols.len(),
         );
-        let old = crate::plan::host::pg::switch(batch_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(batch_cx.cast());
         for ci in 0..ncols {
             let (attno, typid, scale) = {
                 let c = &(&(*ptr).point_cols)[ci];
@@ -436,7 +436,6 @@ fn fill_point_row(ptr: *mut RustHybState, r: usize) -> Result<(), SiftError> {
                 }
             }
         }
-        let _ = crate::plan::host::pg::switch(old);
         Ok(())
     }
 }

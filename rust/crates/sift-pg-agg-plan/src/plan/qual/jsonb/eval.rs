@@ -368,7 +368,7 @@ pub fn json_payload_member_entry(r: &mut S1Io) -> Result<(), SiftError> {
             r.context as usize as *mut PgList,
             r.target as usize as *mut PgNode,
         );
-        let old = crate::plan::host::pg::switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let mut jb = crate::plan::host::pg::context_alloc(cx, len.max(1))?;
         let mut jlen = len;
         sift_pg_base::guard::copy_opt(payload.cast::<u8>(), jb.cast::<u8>(), len as usize);
@@ -381,7 +381,6 @@ pub fn json_payload_member_entry(r: &mut S1Io) -> Result<(), SiftError> {
                 break;
             }
         }
-        let _ = crate::plan::host::pg::switch(old);
         r.out[0] = u64::from(!jb.is_null());
         r.out[1] = u64_p(jb);
         r.out[2] = jlen;

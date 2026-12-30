@@ -124,9 +124,8 @@ impl GenSortHost for SortRunHost<'_> {
     }
     fn raw_file_write(&mut self, recs: &[PctF8Rec]) -> Result<(), SiftError> {
         if self.s.raw_file.is_null() {
-            let old = executor::switch(self.s.cx.cast());
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.s.cx.cast()) };
             self.s.raw_file = executor::spill_create()?.cast();
-            let _ = executor::switch(old);
         }
         self.write_samples(recs.as_ptr().cast_mut().cast(), recs.len())
     }
@@ -231,14 +230,15 @@ impl GenSortHost for SortRunHost<'_> {
         Ok((cnt, val))
     }
     fn datum_eq(&mut self, a: u64, b: u64) -> Result<bool, SiftError> {
-        let old = executor::switch(self.s.tcx.cast());
-        let eq = u64::from(executor::values_equal(
-            self.s.deq[0].cast(),
-            u64::from(self.s.dcoll[0]),
-            a,
-            b,
-        )?);
-        let _ = executor::switch(old);
+        let eq = {
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.s.tcx.cast()) };
+            u64::from(executor::values_equal(
+                self.s.deq[0].cast(),
+                u64::from(self.s.dcoll[0]),
+                a,
+                b,
+            )?)
+        };
         let _ = executor::reset_context(self.s.tcx.cast())?;
         Ok(eq != 0)
     }
@@ -292,29 +292,30 @@ impl GenSortHost for SortRunHost<'_> {
         let mut same = same_group;
         let ndcol = self.s.dcol.len();
         if same && ndcol > 0 {
-            let old = executor::switch(self.s.tcx.cast());
-            for i in 0..ndcol {
-                let (val, n) = self.fetch_dcol(i)?;
-                same = n == self.s.prevnull[i]
-                    && (n
-                        || u64::from(executor::values_equal(
-                            self.s.deq[i].cast(),
-                            u64::from(self.s.dcoll[i]),
-                            self.s.prev[i],
-                            val,
-                        )?) != 0);
-                if !same {
-                    break;
+            {
+                let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.s.tcx.cast()) };
+                for i in 0..ndcol {
+                    let (val, n) = self.fetch_dcol(i)?;
+                    same = n == self.s.prevnull[i]
+                        && (n
+                            || u64::from(executor::values_equal(
+                                self.s.deq[i].cast(),
+                                u64::from(self.s.dcoll[i]),
+                                self.s.prev[i],
+                                val,
+                            )?) != 0);
+                    if !same {
+                        break;
+                    }
                 }
             }
-            let _ = executor::switch(old);
             let _ = executor::reset_context(self.s.tcx.cast())?;
         }
         if same {
             return Ok(true);
         }
         let _ = executor::reset_context(self.s.pcx.cast())?;
-        let old = executor::switch(self.s.pcx.cast());
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.s.pcx.cast()) };
         for i in 0..ndcol {
             let (val, isnull) = self.fetch_dcol(i)?;
             self.s.prevnull[i] = isnull;
@@ -324,7 +325,6 @@ impl GenSortHost for SortRunHost<'_> {
                 executor::copy_datum(val, i64::from(self.s.dbyval[i]), i64::from(self.s.dlen[i]))?
             };
         }
-        let _ = executor::switch(old);
         Ok(false)
     }
     fn advance_current(&mut self, sid: u32) -> Result<(), SiftError> {
@@ -377,7 +377,7 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
             cx as usize as *mut _,
             c"sift agg sort".as_ptr().cast_mut().cast(),
         )?;
-        let old = executor::switch(scx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx.cast());
         let info = exec::sort_properties(ga as usize as *mut _)?;
         let flags = info.0 as u32;
         let frac = f64::from_bits(info.1);
@@ -547,7 +547,6 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
         }
         let (raw, own) = sift_pg_base::pg::mcxt::pg_own_box(scx.cast(), *gs)?;
         (*raw).own = own;
-        let _ = executor::switch(old);
         Ok(raw as usize as u64)
     }
 }

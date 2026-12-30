@@ -123,7 +123,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     let heap = st_snap.heap;
                     let store_index = st_snap.store_index;
                     let reads_score = st_snap.reads_score;
-                    let old = pg::switch(es_query_cxt);
+                    let _mcxt_q = sift_pg_base::pg::PgMcxtGuard::switch(es_query_cxt.cast());
                     let gcx = pg::create_context(
                         es_query_cxt,
                         c"sift hybrid agg groups".as_ptr().cast_mut().cast(),
@@ -132,7 +132,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         gcx,
                         c"sift hybrid agg heap batch".as_ptr().cast_mut().cast(),
                     )?;
-                    let _ = pg::switch(gcx);
+                    let _mcxt_g = sift_pg_base::pg::PgMcxtGuard::switch(gcx.cast());
                     let group = exec::group_new(
                         spec as usize as *mut sift_abi::PgNode,
                         gcx,
@@ -160,11 +160,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     hybrid_finish(sh)?;
                     let _ = exec::fold_end(sh, ops, fold, &mut [0.0; 4])?;
                     let _ = exec::group_finish(group)?;
-                    let _ = pg::switch(old);
                 }
                 check_interrupts()?;
                 let _ = pg::clear_tuple(slot)?;
-                let _ = pg::switch(tuple_cx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tuple_cx.cast());
                 let group = (*ptr).group as usize as *mut sift_abi::PgNode;
                 if exec::slot_info(group, slot)? != 0 {
                     for i in ngroup..natts {
@@ -330,15 +329,18 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                                 par.dir_len,
                             )
                         };
-                        let old = pg::switch(mcx);
                         let mut io_f: [f64; 4] = [0.0; 4];
-                        let io_out = exec::parallel_shape(sh, pcxt, spec, mcx, heap, &mut io_f)?;
-                        if dir_buf == 0 {
-                            let ex = exec::index_directory(sh, text_index)?;
-                            dir_buf = ex.0;
-                            dir_len = ex.1 as usize;
-                        }
-                        let _ = pg::switch(old);
+                        let (io_out, dir_buf, dir_len) = {
+                            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcx.cast());
+                            let io_out =
+                                exec::parallel_shape(sh, pcxt, spec, mcx, heap, &mut io_f)?;
+                            if dir_buf == 0 {
+                                let ex = exec::index_directory(sh, text_index)?;
+                                dir_buf = ex.0;
+                                dir_len = ex.1 as usize;
+                            }
+                            (io_out, dir_buf, dir_len)
+                        };
                         let nblocks = (io_out.0 & 0xffff_ffff) as u32;
                         let nworkers = (io_out.0 >> 32) as i32;
                         let (step, units) = hybrid_par_plan_units(nblocks, nworkers, SIFT_SB_PAGES);
@@ -360,19 +362,20 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                             par.blk_step = step;
                             par.n_units = units;
                         }
-                        let old2 = pg::switch(mcx);
-                        let mut fio_f: [f64; 4] = [budget, 0.0, 0.0, 0.0];
-                        let fio_out = exec::parallel_initialize(
-                            sh,
-                            pcxt,
-                            spec,
-                            io_out.3,
-                            dir_buf as usize as *mut sift_abi::PgNode,
-                            dir_len as u64,
-                            mem::size_of::<CHybridParHdr>() as i64,
-                            &mut fio_f,
-                        )?;
-                        let _ = pg::switch(old2);
+                        let fio_out = {
+                            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcx.cast());
+                            let mut fio_f: [f64; 4] = [budget, 0.0, 0.0, 0.0];
+                            exec::parallel_initialize(
+                                sh,
+                                pcxt,
+                                spec,
+                                io_out.3,
+                                dir_buf as usize as *mut sift_abi::PgNode,
+                                dir_len as u64,
+                                mem::size_of::<CHybridParHdr>() as i64,
+                                &mut fio_f,
+                            )?
+                        };
                         r.out[0] = fio_out;
                     }
                     1 => agg_par_init_or_reinit(sh, ptr, pcxt, chunk, false)?,
@@ -445,7 +448,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         )
                     };
                     let (blk_lo, blk_hi) = hybrid_par_morsel_blocks(first, n, n_units, blk_step);
-                    let old_cx = pg::switch(es_query_cxt);
+                    let _mcxt_q = sift_pg_base::pg::PgMcxtGuard::switch(es_query_cxt.cast());
                     if gcx.is_null() {
                         gcx = pg::create_context(
                             es_query_cxt,
@@ -465,21 +468,22 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                             st.reads_score = false;
                             st.scored = false;
                         }
-                        let _ = pg::switch(gcx);
-                        let fio_out = agg_fold_begin(sh, ops, spec, group, heap, store_index)?;
-                        let fold = fio_out[0];
-                        let fcols = opt_slice(
-                            fio_out[1] as usize as *const CSiftAggFoldCol,
-                            fio_out[2] as usize,
-                        );
-                        let leaves: Vec<c_int> = fcols.iter().map(|c| c.leaf).collect();
-                        (*ptr).fold = fold;
-                        (*ptr).leaves = leaves;
-                        let _ = pg::switch(es_query_cxt);
+                        let fold = {
+                            let _mcxt_g = sift_pg_base::pg::PgMcxtGuard::switch(gcx.cast());
+                            let fio_out = agg_fold_begin(sh, ops, spec, group, heap, store_index)?;
+                            let fold = fio_out[0];
+                            let fcols = opt_slice(
+                                fio_out[1] as usize as *const CSiftAggFoldCol,
+                                fio_out[2] as usize,
+                            );
+                            let leaves: Vec<c_int> = fcols.iter().map(|c| c.leaf).collect();
+                            (*ptr).fold = fold;
+                            (*ptr).leaves = leaves;
+                            fold
+                        };
                         if !hybrid_bind(sh)? {
                             let _ = exec::fold_end(sh, ops, fold, &mut [0.0; 4])?;
                             let _ = pg::reset_context(gcx)?;
-                            let _ = pg::switch(old_cx);
                             (*ptr).par_empty = true;
                             (*ptr).fold = 0;
                             return Ok(());
@@ -511,30 +515,30 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         (*ptr).recheck_all = recheck_all;
                         (*ptr).run = run;
                     } else if par_empty {
-                        let _ = pg::switch(old_cx);
                         return Ok(());
                     } else {
-                        let _ = pg::switch(gcx);
+                        let _mcxt_g = sift_pg_base::pg::PgMcxtGuard::switch(gcx.cast());
                         let fold = agg_fold_begin(sh, ops, spec, group, heap, store_index)?[0];
                         (*ptr).fold = fold;
                     }
-                    let _ = pg::switch(gcx);
-                    let (plan, run, fold) = {
-                        (*ptr).par_blk_lo = blk_lo;
-                        (*ptr).par_blk_hi = blk_hi;
-                        (*ptr).par_range_done = false;
-                        (*ptr).agg_pm_word = SIFT_OFFMASK_WORDS as c_int;
-                        ((*ptr).plan, (*ptr).run, (*ptr).fold)
-                    };
-                    let it = exec::iter_begin(sh, plan, 2)?;
-                    (*ptr).agg_it = u64_p(it);
-                    let _ = exec::emit_chunk(sh, run, 3, 2, 0)?;
-                    let _ = exec::iter_end(it)?;
-                    let _ = exec::fold_end(sh, ops, fold, &mut [0.0; 4])?;
-                    (*ptr).agg_it = 0;
-                    (*ptr).fold = 0;
+                    {
+                        let _mcxt_g = sift_pg_base::pg::PgMcxtGuard::switch(gcx.cast());
+                        let (plan, run, fold) = {
+                            (*ptr).par_blk_lo = blk_lo;
+                            (*ptr).par_blk_hi = blk_hi;
+                            (*ptr).par_range_done = false;
+                            (*ptr).agg_pm_word = SIFT_OFFMASK_WORDS as c_int;
+                            ((*ptr).plan, (*ptr).run, (*ptr).fold)
+                        };
+                        let it = exec::iter_begin(sh, plan, 2)?;
+                        (*ptr).agg_it = u64_p(it);
+                        let _ = exec::emit_chunk(sh, run, 3, 2, 0)?;
+                        let _ = exec::iter_end(it)?;
+                        let _ = exec::fold_end(sh, ops, fold, &mut [0.0; 4])?;
+                        (*ptr).agg_it = 0;
+                        (*ptr).fold = 0;
+                    }
                     let _ = pg::reset_context(gcx)?;
-                    let _ = pg::switch(old_cx);
                 }
                 1 => {
                     let ptr = hyb_state_ptr(r.subject as usize as *mut sift_abi::PgNode)?;

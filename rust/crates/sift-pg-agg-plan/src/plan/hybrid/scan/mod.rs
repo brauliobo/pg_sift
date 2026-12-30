@@ -240,7 +240,7 @@ fn keep_row(
         let Some(va) = (*ptr).chunk_buf.push(key, sc, nh, ncols, vbytes, budget) else {
             return Ok(());
         };
-        let old = crate::plan::host::pg::switch(chunk_cxt);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(chunk_cxt.cast());
         let mut all_ok = true;
         for c in 0..ncols {
             let col = (&(*ptr).cols)[c];
@@ -258,7 +258,7 @@ fn keep_row(
                 }
             }
         }
-        let _ = crate::plan::host::pg::switch(old);
+        drop(_mcxt);
         if !all_ok {
             (*ptr).chunk_buf.mark_heap();
         }
@@ -333,7 +333,7 @@ fn or_sink_scan(sh: *mut sift_abi::PgNode, b_ptr: *mut sift_abi::PgNode) -> Resu
             (*ptr).out_tid_ptr,
             (*ptr).cols.len(),
         );
-        let old = crate::plan::host::pg::switch(chunk_cxt);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(chunk_cxt.cast());
         let columnar = !b.cols.is_null() && covered && exact_quals;
         let n = b.n.max(0) as usize;
         let words = n.div_ceil(64).max(1);
@@ -427,7 +427,7 @@ fn or_sink_scan(sh: *mut sift_abi::PgNode, b_ptr: *mut sift_abi::PgNode) -> Resu
             }
         }
         let _ = crate::plan::host::pg::clear_tuple(slot)?;
-        let _ = crate::plan::host::pg::switch(old);
+        drop(_mcxt);
         let _ = crate::plan::host::pg::reset_context(chunk_cxt)?;
         Ok(())
     }

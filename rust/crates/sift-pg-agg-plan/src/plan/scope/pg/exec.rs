@@ -499,9 +499,6 @@ pub fn context_zero(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::context_zero(a, value0)
 }
-pub fn switch_context(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::switch(a))
-}
 pub fn runtime_keys(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,

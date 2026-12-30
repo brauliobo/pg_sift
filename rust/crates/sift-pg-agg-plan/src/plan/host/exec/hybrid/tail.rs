@@ -87,7 +87,7 @@ fn handle_rank_and_par(
             let hs = unsafe { *hp.heapslot.cast::<*mut PgNode>() };
             let idx_txt = s1_cb(26);
             if a.flags == 1 {
-                let old = pg::switch(a.context.cast());
+                let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(a.context.cast()) };
                 let mut d = ptr::null_mut();
                 let ok = inlines::sift_rank_verify_doc(
                     hp.vis.cast(),
@@ -102,7 +102,7 @@ fn handle_rank_and_par(
                     p3.cast(),
                     d,
                 )? != 0;
-                let _ = pg::switch(old);
+                drop(_mcxt);
                 unsafe {
                     pg_try_call(|| {
                         MemoryContextReset(p2.cast());

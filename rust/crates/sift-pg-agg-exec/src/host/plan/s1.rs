@@ -94,7 +94,6 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn s1_spill_write(file: *mut core::ffi::c_void, data: *mut core::ffi::c_void, bytes: u64) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_store_virtual(slot:*mut core::ffi::c_void) -> Result<*mut core::ffi::c_void, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_strip_placeholders(a0: u64, a1: u64, a2: u64) -> Result<u64, sift_host::SiftError>;
-    #[cfg(feature = "host-pg")] [] safe fn s1_switch(context: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
     #[cfg(feature = "host-pg")] [] safe fn s1_take_ordered_state(a0: *mut core::ffi::c_void, a1: *mut core::ffi::c_void, a2: u64, a3: u64) -> Result<u64, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_template_desc(natts:i64) -> Result<*mut core::ffi::c_void, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_tuple_memory(context: *mut core::ffi::c_void) -> *mut core::ffi::c_void;

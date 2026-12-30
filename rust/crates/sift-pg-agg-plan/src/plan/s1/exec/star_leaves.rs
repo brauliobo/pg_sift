@@ -261,7 +261,7 @@ pub fn scope_probe_members(
 pub fn list_ptr(a0: *mut sift_abi::PgNode, a1: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let qcx = fd_ptr(a0, FD_SIFTAGGSTARRUN_QCX);
     let css = fd_ptr(a0, FD_SIFTAGGSTARRUN_CSS);
-    let old = pg::switch(qcx);
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast()) };
     let pl = field_pointer(css, FD_PLANSTATE_PLAN);
     let es = fd_ptr(css, FD_PLANSTATE_STATE);
     let cp = crate::plan::host::client::list_ptr(
@@ -274,7 +274,6 @@ pub fn list_ptr(a0: *mut sift_abi::PgNode, a1: u64) -> Result<*mut sift_abi::PgN
     let cps = field_pointer(css, FD_CUSTOMSCANSTATE_CUSTOM_PS);
     let nw = pg::append(cps, ps)?;
     fd_set_ptr(css, FD_CUSTOMSCANSTATE_CUSTOM_PS, nw);
-    let _ = pg::switch(old);
     Ok(ps)
 }
 pub fn first_row(

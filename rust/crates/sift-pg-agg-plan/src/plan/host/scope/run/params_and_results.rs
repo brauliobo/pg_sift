@@ -514,7 +514,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                     ))
                     .cast::<sift_abi::PgNode>()
                 })?;
-                let old = pg::switch(cx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
                 let mut cp = [
                     *a.query.cast::<SiftScopeLeg>(),
                     *a.query.cast::<SiftScopeLeg>().add(1),
@@ -523,7 +523,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                     leg.pred = pg::ast_copy(leg.pred.cast())?.cast();
                     leg.via_pred = pg::ast_copy(leg.via_pred.cast())?.cast();
                 }
-                let _ = pg::switch(old);
+                drop(_mcxt);
                 if memo_publish(core::ptr::from_mut(s).cast(), cx)? {
                     s.index = a.flags as u32;
                     s.scope = a.kind as c_int;

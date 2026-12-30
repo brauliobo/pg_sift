@@ -45,6 +45,12 @@ struct PartRunState {
     first: *mut CAggPlan,
     last_sig: Vec<u8>,
     sig_cx: *mut sift_abi::PgNode,
+    mcxt_stack: Vec<(*mut sift_abi::PgNode, sift_pg_base::pg::PgMcxtGuard)>,
+}
+impl Drop for PartRunState {
+    fn drop(&mut self) {
+        while self.mcxt_stack.pop().is_some() {}
+    }
 }
 fn var_to_top(
     n: *mut sift_abi::PgNode,
@@ -224,7 +230,18 @@ fn pt_ext_dispatch(
             },
             705 => match c {
                 0 => out[0] = (snapshot::planner_settings().current_context) as usize as u64,
-                1 => out[0] = (crate::plan::host::pg::switch(a)) as usize as u64,
+                1 => {
+                    let cur = sift_pg_base::pg::mcxt_current().cast::<sift_abi::PgNode>();
+                    out[0] = cur as usize as u64;
+                    if let Some(pc) = pc {
+                        if pc.mcxt_stack.last().is_some_and(|(prev, _)| *prev == a) {
+                            pc.mcxt_stack.pop();
+                        } else {
+                            let g = sift_pg_base::pg::PgMcxtGuard::switch(a.cast());
+                            pc.mcxt_stack.push((cur, g));
+                        }
+                    }
+                }
                 2 => {
                     let _ = crate::plan::host::pg::reset_context(a)?;
                 }
@@ -261,10 +278,9 @@ fn pt_ext_dispatch(
                         io_u8[..n].copy_from_slice(&pc.last_sig);
                     }
                 } else if c == 3 {
-                    let old = crate::plan::host::pg::switch(pc.sig_cx);
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pc.sig_cx.cast());
                     out[0] = copy_object(a)?;
                     out[1] = copy_object(b)?;
-                    let _ = crate::plan::host::pg::switch(old);
                 } else {
                     let sf = nodes::relation_source(a);
                     let p: *mut CAggPlan = if !b.is_null() {
@@ -617,6 +633,7 @@ fn run_part_plan(
         first,
         last_sig: Vec::new(),
         sig_cx: ptr::null_mut(),
+        mcxt_stack: Vec::new(),
     };
     if run_part_rw(
         21,
@@ -850,6 +867,7 @@ fn fact_paths_run(
         first: &raw mut first,
         last_sig: Vec::new(),
         sig_cx: ptr::null_mut(),
+        mcxt_stack: Vec::new(),
     };
     let _ = run_part_rw(
         23,

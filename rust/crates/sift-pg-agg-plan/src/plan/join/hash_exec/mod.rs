@@ -228,11 +228,10 @@ fn join_eval_pair_qual(
         st.islot
     };
     let per_tuple = join_host::exprcontext_ecxt_per_tuple_memory(ecxt)?;
-    let old = join_host::switch_context(per_tuple)?[0];
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast()) };
     join_host::set_exprcontext_ecxt_outertuple(ecxt, outer)?;
     join_host::set_exprcontext_ecxt_innertuple(ecxt as usize as *mut PgNode, inner)?;
     let ok = join_host::eval_qual(qual, ecxt)? != 0;
-    join_host::switch_context(old)?[0];
     Ok(ok)
 }
 pub fn cb_gjoin_filter(ctx: *mut PgNode, pair_ptr: *mut PgNode) -> Result<u64, SiftError> {
@@ -417,23 +416,27 @@ fn build_from_puller(
                 join_host::reset_expr_context(ecxt)?;
             }
             reset_n = reset_n.wrapping_add(1);
-            let old = join_host::switch_context(per_tuple)?[0];
-            pipe_batch_slot_at(&st.ibatch, r, st.vslot[1])?;
-            let key_null = key_of_batch_row(st, r, 1, st.vslot[1])?;
-            let mt = join_host::complex::tail::minimal_tuple(st.vslot[1])?;
-            join_host::switch_context(st.cx.cast())?[0];
-            gjoin_feed_rs(st, false, key_null, mt)?;
-            if to_dsm && *dsm_ok {
-                *dsm_ok = join_host::ext::jpar_buf_append(
-                    st.par_dsm,
-                    st.kb.buf.cast(),
-                    u64::from(st.kb.len),
-                    u64::from(key_null),
-                    mt.0,
-                    mt.1,
-                )? != 0;
+            let (key_null, mt) = {
+                let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast()) };
+                pipe_batch_slot_at(&st.ibatch, r, st.vslot[1])?;
+                let key_null = key_of_batch_row(st, r, 1, st.vslot[1])?;
+                let mt = join_host::complex::tail::minimal_tuple(st.vslot[1])?;
+                (key_null, mt)
+            };
+            {
+                let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(st.cx.cast()) };
+                gjoin_feed_rs(st, false, key_null, mt)?;
+                if to_dsm && *dsm_ok {
+                    *dsm_ok = join_host::ext::jpar_buf_append(
+                        st.par_dsm,
+                        st.kb.buf.cast(),
+                        u64::from(st.kb.len),
+                        u64::from(key_null),
+                        mt.0,
+                        mt.1,
+                    )? != 0;
+                }
             }
-            join_host::switch_context(old)?[0];
             r = next_active_row(all_active, &mask_copy[..nwords], nrows, r + 1);
         }
     }
@@ -550,14 +553,20 @@ fn join_raw_next_pair(st: &mut AggJoinState, pair: &mut CSiftJoinPair) -> Result
                     join_host::reset_expr_context(ecxt)?;
                 }
                 st.probe_reset_n = st.probe_reset_n.wrapping_add(1);
-                let old = join_host::switch_context(st.probe_cx)?[0];
-                pipe_batch_slot_at(&st.obatch, st.drv.cur_row, st.vslot[0])?;
-                let mt = join_host::complex::tail::minimal_tuple(st.vslot[0])?;
-                join_host::switch_context(per_tuple)?[0];
-                let key_null = key_of_batch_row(st, st.drv.cur_row, 0, st.vslot[0])?;
-                join_host::switch_context(st.cx.cast())?[0];
-                gjoin_feed_rs(st, true, key_null, mt)?;
-                join_host::switch_context(old)?[0];
+                let mt = {
+                    let _mcxt =
+                        unsafe { sift_pg_base::pg::PgMcxtGuard::switch(st.probe_cx.cast()) };
+                    pipe_batch_slot_at(&st.obatch, st.drv.cur_row, st.vslot[0])?;
+                    join_host::complex::tail::minimal_tuple(st.vslot[0])?
+                };
+                let key_null = {
+                    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast()) };
+                    key_of_batch_row(st, st.drv.cur_row, 0, st.vslot[0])?
+                };
+                {
+                    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(st.cx.cast()) };
+                    gjoin_feed_rs(st, true, key_null, mt)?;
+                }
                 ev = 5;
             }
             5 => {

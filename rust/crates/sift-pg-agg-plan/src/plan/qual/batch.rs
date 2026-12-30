@@ -193,24 +193,14 @@ fn pgqual_conj(quals: *mut PgNode) -> Result<(*mut PgList, *mut PgList), SiftErr
     }
     Ok((e as usize as *mut PgList, vars as usize as *mut PgList))
 }
-#[inline]
-pub fn register_owned_drop(
-    cx: *mut PgNode,
-    old: *mut PgNode,
-    raw: *mut PgNode,
-    drop_fn: *mut PgNode,
-) -> Result<(), SiftError> {
-    let _ = crate::plan::host::pg::own(cx, raw, drop_fn)?;
-    let _ = crate::plan::host::pg::switch(old);
-    Ok(())
-}
 pub fn pgqual_open(
     cx: u64,
     quals: u64,
     in_ptr: u64,
     prepared: *mut CSiftAggPgExpr,
 ) -> Result<*mut RustPgQual, SiftError> {
-    let old = crate::plan::host::pg::switch(cx as usize as *mut PgNode);
+    let _mcxt =
+        unsafe { sift_pg_base::pg::PgMcxtGuard::switch((cx as usize as *mut PgNode).cast()) };
     let (e, vars) = pgqual_conj(quals as usize as *mut PgNode)?;
     let n = pg_fields::length(vars.cast_const()) as usize;
     let mut slots = Vec::with_capacity(n);
@@ -220,7 +210,6 @@ pub fn pgqual_open(
             pg_fields::nth(vars.cast_const(), i as i64).cast(),
         )?;
         if sl < 0 {
-            let _ = crate::plan::host::pg::switch(old);
             return Err(SiftError::invalid(
                 "the scan decodes the columns of its batch quals",
             ));
@@ -233,9 +222,8 @@ pub fn pgqual_open(
         pgqual_open_expr(cx, 0, e.cast(), vars)?
     };
     let raw = Box::into_raw(Box::new(RustPgQual { x, slots }));
-    register_owned_drop(
+    let _ = crate::plan::host::pg::own(
         cx as usize as *mut PgNode,
-        old,
         raw.cast(),
         (drop_pgqual as *const ()).cast_mut().cast(),
     )?;
@@ -424,7 +412,8 @@ pub fn pgqual_prepare_entry(r: &mut S1Io) -> Result<(), SiftError> {
         r.context as usize as *mut PgList,
         r.mode != 0,
     );
-    let old = crate::plan::host::pg::switch(cx as usize as *mut PgNode);
+    let _mcxt =
+        unsafe { sift_pg_base::pg::PgMcxtGuard::switch((cx as usize as *mut PgNode).cast()) };
     let n = pg_fields::length(quals.cast_const()) as i64;
     let mut xq = Vec::new();
     for i in 0..n {
@@ -443,7 +432,6 @@ pub fn pgqual_prepare_entry(r: &mut S1Io) -> Result<(), SiftError> {
         let (e, vars) = pgqual_conj(target.cast())?;
         x = pgqual_open_expr(cx, ps, e.cast(), vars)?;
     }
-    let _ = crate::plan::host::pg::switch(old);
     r.out[0] = (x.cast::<c_void>()) as usize as u64;
     Ok(())
 }

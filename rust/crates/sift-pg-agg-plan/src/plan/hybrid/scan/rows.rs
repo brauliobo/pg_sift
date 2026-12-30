@@ -8,9 +8,9 @@ use crate::plan::s1::hybrid::exec;
 pub fn start_scan(sh: *mut sift_abi::PgNode, ptr: *mut RustHybState) -> Result<(), SiftError> {
     unsafe {
         let cxt = (*ptr).cxt;
-        let old = pg::switch(cxt as usize as *mut sift_abi::PgNode);
+        let _mcxt =
+            sift_pg_base::pg::PgMcxtGuard::switch((cxt as usize as *mut sift_abi::PgNode).cast());
         if !hybrid_bind(sh)? {
-            let _ = pg::switch(old);
             return Ok(());
         }
         let (_, p) = hyb_shell_ptrs(sh)?;
@@ -109,7 +109,6 @@ pub fn start_scan(sh: *mut sift_abi::PgNode, ptr: *mut RustHybState) -> Result<(
                 }
             }
         }
-        let _ = pg::switch(old);
         Ok(())
     }
 }

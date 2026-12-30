@@ -324,7 +324,7 @@ pub fn gen_keep_result(
             } else {
                 res_cx
             };
-            let old = crate::host::s1_switch(dst_cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(dst_cx.cast());
             if to_file {
                 let exp =
                     rlen == -1 && crate::host::s1_expanded(value as usize as *mut c_void)? != 0;
@@ -337,9 +337,10 @@ pub fn gen_keep_result(
                     as usize;
                 let mut rf = ag.results;
                 if rf.is_null() {
-                    let o2 = crate::host::s1_switch(cx);
-                    rf = crate::host::s1_spill_create()?;
-                    let _ = crate::host::s1_switch(o2);
+                    {
+                        let _mcxt2 = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
+                        rf = crate::host::s1_spill_create()?;
+                    }
                     ag.results = rf;
                 }
                 let pos = crate::host::s1_spill_tell(rf)?;
@@ -360,7 +361,6 @@ pub fn gen_keep_result(
                     i64::from(rlen as u16 as u64 as i16),
                 )?;
             }
-            let _ = crate::host::s1_switch(old);
         }
         let a = &mut *acc;
         a.v0 = value;

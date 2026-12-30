@@ -117,13 +117,12 @@ fn eval_const_arg(expr: *mut u8, cx: *mut u8, typid: u32) -> Result<(u64, bool),
     let tb = crate::host::s1_ast_type_layout(u64::from(typid))?;
     let (len, bv) = ((tb & 0xffff) as u16, ((tb >> 16) & 1) != 0);
     if !nl {
-        let old = crate::host::s1_switch(cx.cast());
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
         d = crate::host::s1_copy_datum(
             d,
             i64::from(u64::from(bv) != 0),
             i64::from(u64::from(len) as i16),
         )?;
-        let _ = crate::host::s1_switch(old);
     }
     let _ = crate::host::s1_free_expression_context(ec)?;
     Ok((d, nl))
@@ -152,7 +151,7 @@ pub fn gen_agg_new(gen_u64: *mut u8, aref: u64, j: usize) -> Result<*mut u8, Sif
         )? as usize as *mut c_void;
         let ga = &mut *ga_u64.cast::<CAggGenAggHead>();
         let cx = ag.cx;
-        let old = crate::host::s1_switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let dir_list = crate::host::s1_aggregate_checks(aref)?.1 as usize as *mut sift_abi::PgList;
         let ndir = native_ast::length(dir_list.cast_const()) as i64;
         for i in 0..ndir {
@@ -256,7 +255,6 @@ pub fn gen_agg_new(gen_u64: *mut u8, aref: u64, j: usize) -> Result<*mut u8, Sif
             }
         }
         let _ = crate::host::s1_approx_vec_ok(ga_u64)?;
-        let _ = crate::host::s1_switch(old);
         Ok(ga_u64.cast())
     }
 }

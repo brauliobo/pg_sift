@@ -240,12 +240,13 @@ pub fn sift_agg_resid_new(cx: *mut sift_abi::PgNode, x: *const CSiftAggExt) -> *
             let r = &mut *r_ptr.cast::<CSiftAggResid>();
             r.ncols = ext.nrcol;
             r.col = ext.rcol.as_ptr();
-            let old = join_host::switch_context(cx)?[0];
-            r.estate = u64_p(join_host::create_estate()?);
-            let qcx =
+            let qcx = {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
+                r.estate = u64_p(join_host::create_estate()?);
                 join_host::structs::tail::executor(r.estate as usize as *mut sift_abi::PgNode, 0)?
-                    [0] as usize as *mut sift_abi::PgNode;
-            join_host::switch_context(qcx)?[0];
+                    [0] as usize as *mut sift_abi::PgNode
+            };
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
             r.quals[0] = u64_p(ext.resid);
             for d in 0..ndims {
                 r.quals[1 + d] = u64_p(ext.on[d]);
@@ -276,7 +277,6 @@ pub fn sift_agg_resid_new(cx: *mut sift_abi::PgNode, x: *const CSiftAggExt) -> *
                 r.econtext,
                 r.slot as usize as *mut sift_abi::PgNode,
             )?;
-            join_host::switch_context(old)?[0];
             Ok(r as *mut CSiftAggResid)
         })
     }
@@ -313,28 +313,27 @@ fn run_resid_filter(
                 let row = (w as u32) * 64 + tz;
                 bits &= bits - 1;
                 join_host::reset_expr_context(r.econtext)?;
-                let old = join_host::switch_context(per_tuple)?[0];
-                join_host::clear_slot(r.slot as usize as *mut sift_abi::PgNode)?;
-                for &ci in &used_cols {
-                    let idx = ci as usize;
-                    let (vptr, typid, scale) = {
-                        let c = &*r.col.add(idx);
-                        (*cols.add(idx), c.typid, c.scale)
-                    };
-                    let d = join_host::complex::tail::vec_datum_res(
-                        vptr.cast_mut().cast(),
-                        u64::from(row),
-                        u64::from(typid),
-                        i64::from(scale) as u64,
-                    )?;
-                    *vals.add(idx) = d.0 as usize;
-                    *nulls.add(idx) = d.1 != 0;
-                }
-                join_host::store_virtual(r.slot as usize as *mut sift_abi::PgNode)?[0];
-                let keep =
-                    join_host::eval_qual(q.qual as usize as *mut sift_abi::PgNode, r.econtext)?
-                        != 0;
-                join_host::switch_context(old)?[0];
+                let keep = {
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast());
+                    join_host::clear_slot(r.slot as usize as *mut sift_abi::PgNode)?;
+                    for &ci in &used_cols {
+                        let idx = ci as usize;
+                        let (vptr, typid, scale) = {
+                            let c = &*r.col.add(idx);
+                            (*cols.add(idx), c.typid, c.scale)
+                        };
+                        let d = join_host::complex::tail::vec_datum_res(
+                            vptr.cast_mut().cast(),
+                            u64::from(row),
+                            u64::from(typid),
+                            i64::from(scale) as u64,
+                        )?;
+                        *vals.add(idx) = d.0 as usize;
+                        *nulls.add(idx) = d.1 != 0;
+                    }
+                    join_host::store_virtual(r.slot as usize as *mut sift_abi::PgNode)?[0];
+                    join_host::eval_qual(q.qual as usize as *mut sift_abi::PgNode, r.econtext)? != 0
+                };
                 if !keep {
                     bs.mask[w] &= !(1u64 << (row & 63));
                 }
@@ -387,13 +386,12 @@ pub unsafe fn sift_agg_resid_filter_head(
             }
             let slot_q = &mut *res.head[idx].add((n - 1) as usize);
             if slot_q.qual == 0 {
-                let old = join_host::switch_context(qcx)?[0];
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
                 let head_l = join_host::copy_head(
                     res.quals[idx] as usize as *mut sift_abi::PgNode,
                     n as i64,
                 )?;
                 *slot_q = prepare_resid_qual(res.estate, head_l)?;
-                join_host::switch_context(old)?[0];
             }
             let q = *slot_q;
             run_resid_filter(res, q, cols, &mut *bs)

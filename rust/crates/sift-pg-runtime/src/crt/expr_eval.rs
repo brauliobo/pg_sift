@@ -162,10 +162,8 @@ impl ExprEvalHost for CExprHost<'_> {
         self.x.isnull[i] = isnull;
     }
     fn copy_eval_datum(&mut self, val: u64) -> Result<u64, SiftError> {
-        let old = executor::switch((self.x.result_cx).cast());
-        let d = executor::copy_datum(val, 0, i64::from(self.x.eval_typlen as u16 as u64 as i16))?;
-        let _ = executor::switch(old);
-        Ok(d)
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.x.result_cx.cast()) };
+        executor::copy_datum(val, 0, i64::from(self.x.eval_typlen as u16 as u64 as i16))
     }
     fn vec_valid_at(&self, in_idx: usize, r: u16) -> bool {
         let v = self.vec_ref(in_idx);
@@ -196,7 +194,7 @@ impl ExprEvalHost for CExprHost<'_> {
                 inp.scale as u32 as u64,
             )?);
         }
-        let old = executor::switch((self.x.result_cx).cast());
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.x.result_cx.cast()) };
         let mut d = if nan {
             executor::numeric_nan()?
         } else {
@@ -210,7 +208,6 @@ impl ExprEvalHost for CExprHost<'_> {
         if self.vec_ref(in_idx).r#type == SVEC_DATUM {
             d = executor::copy_datum(d, 0, i64::from(self.x.eval_typlen as u16 as u64 as i16))?;
         }
-        let _ = executor::switch(old);
         Ok(d)
     }
     fn coal_can_put_vec(&self, in_idx: usize) -> bool {
@@ -355,7 +352,7 @@ impl ExprEvalHost for CExprHost<'_> {
                 let mut rc = sift_rs_val_cache_extract_text(&*v0_ptr, r, &mut sptr, &mut slen);
                 if rc == 0 {
                     let pt_cx = executor::tuple_memory((self.x.econtext).cast());
-                    let old = executor::switch(pt_cx);
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pt_cx.cast());
                     let vd = self.fetch_input0(v0_ptr, r)?;
                     if !vd.1 {
                         let dt = executor::packed_bytes(vd.0)?;
@@ -365,7 +362,6 @@ impl ExprEvalHost for CExprHost<'_> {
                     } else {
                         rc = 1;
                     }
-                    let _ = executor::switch(old);
                 }
                 if rc != 2 {
                     return self.eval_one_and_store(r);

@@ -163,7 +163,7 @@ fn pgexpr_open_pg(
     e: *mut PgNode,
     xr: &mut CSiftAggPgExpr,
 ) -> Result<(), SiftError> {
-    let old = crate::plan::host::pg::switch(cx);
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
     let n = xr.nin.max(1) as u64;
     let desc = crate::plan::host::pg::template_desc((n) as i64)?;
     if xr.nin == 0 {
@@ -199,7 +199,6 @@ fn pgexpr_open_pg(
         .cast::<sift_abi::HostMemCtx>();
         xr.result_cx = rcx;
     }
-    let _ = crate::plan::host::pg::switch(old);
     Ok(())
 }
 

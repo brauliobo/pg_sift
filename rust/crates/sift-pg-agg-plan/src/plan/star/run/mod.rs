@@ -159,7 +159,7 @@ fn star_radix_put_row<T>(
 pub fn star_skip_dim(r_u64: *mut sift_abi::PgNode, d: usize) -> Result<(), SiftError> {
     unsafe {
         let r = &mut *r_u64.cast::<CSiftAggStarRun>();
-        let old = crate::plan::host::pg::switch(r.cx.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.cx.cast());
         star_free_dim(r, d)?;
         r.dc[d] = ptr::null_mut();
         r.found[d] = ptr::null_mut();
@@ -169,7 +169,6 @@ pub fn star_skip_dim(r_u64: *mut sift_abi::PgNode, d: usize) -> Result<(), SiftE
         let _ = star_leaves::star_dim_finish((&raw mut r.dim[d]).cast())?;
         r.have[d] = true;
         r.pass[d].dirty = true;
-        let _ = crate::plan::host::pg::switch(old);
         Ok(())
     }
 }
@@ -393,7 +392,6 @@ fn star_load_radix(
 fn finish_cached_dim_hit(
     r: &mut CSiftAggStarRun,
     d: usize,
-    old: *mut sift_abi::PgNode,
     is_shared: bool,
 ) -> Result<(), SiftError> {
     if !r.keyed_read.is_null() {
@@ -410,7 +408,6 @@ fn finish_cached_dim_hit(
     }
     r.have[d] = true;
     r.pass[d].dirty = false;
-    let _ = crate::plan::host::pg::switch(old);
     Ok(())
 }
 pub fn star_set_pair_empty(

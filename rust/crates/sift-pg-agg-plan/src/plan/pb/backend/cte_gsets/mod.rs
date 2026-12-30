@@ -306,7 +306,7 @@ pub(crate) fn inline_cte(
         && (r_sc != 0 || r_map != 0)
         && rcnt_i <= mc
     {
-        let oc = scan::enter_proof_cx_rs(wk)?;
+        let _oc = scan::enter_proof_cx_rs(wk)?;
         let g0 = snapshot::planner_settings();
         let scope_on = (g0.flags & (1 << 2)) != 0;
         if !(scope_on
@@ -363,14 +363,14 @@ pub(crate) fn inline_cte(
                 })
             }? != 0;
         }
-        let _ = pg::switch(oc);
+        drop(_oc);
         if sh && ns {
             fd_set(wk, FD_CTEWALK_SERIAL_APPEND_NEEDED, 1);
         }
         let _ = pg::free_list(es.cast())?;
     }
     if !sh && r_sc == 0 {
-        let oc = scan::enter_proof_cx_rs(wk)?;
+        let _oc = scan::enter_proof_cx_rs(wk)?;
         let fc = fd_ptr(wk, FD_CTEWALK_FOLDED_CACHE);
         sk = unsafe {
             pg_try_call(|| {
@@ -383,7 +383,6 @@ pub(crate) fn inline_cte(
                 ))
             })
         }? != 0;
-        let _ = pg::switch(oc);
     }
     let mat = w_so == 0
         && !sh
@@ -397,7 +396,7 @@ pub(crate) fn inline_cte(
         && r_rzb == 0
         && pg::ast_volatile(body)? == 0;
     if w_so == 0 && !sh && !sk && !mat && (w_sl != 0 || w_lse == 0) {
-        let oc = scan::enter_proof_cx_rs(wk)?;
+        let _oc = scan::enter_proof_cx_rs(wk)?;
         le = sift_plan_ir::cte::scan_driver::run_lateral_share_eligible(
             &mut crate::plan::bridge::pg_ast::PgCteHost,
             sift_plan_ir::pg_ast::PgPtr::new(cte.cast()),
@@ -406,7 +405,6 @@ pub(crate) fn inline_cte(
             r_rz != 0,
             r_rzb != 0,
         )?;
-        let _ = pg::switch(oc);
     }
     if le {
         fd_set(wk, FD_CTEWALK_LATERAL_SHARE_ELIGIBLE, 1);

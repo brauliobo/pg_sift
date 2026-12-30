@@ -329,7 +329,7 @@ fn push_run(
         let e86 = join_host::structs::tail::executor(estate, 0)?;
         let qcx = e86[0] as usize as *mut sift_abi::PgNode;
         let snap = e86[1] as usize as *mut sift_abi::PgNode;
-        let old = join_host::switch_context(qcx)?[0];
+        let _mcxt_q = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
         let slot = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?[0];
         let desc = join_host::complex::tail::slot_values(slot, 0)?.2;
         let budgets = join_host::ext::budgets(0)?;
@@ -400,8 +400,8 @@ fn push_run(
                 mt.root_cx.cast(),
                 c"sift agg push chunk".as_ptr().cast_mut().cast(),
             )?;
-            join_host::switch_context(chunk_cx)?[0];
             if !use_array {
+                let _mcxt_ch = sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.cast());
                 push_scan(
                     node,
                     st,
@@ -418,26 +418,27 @@ fn push_run(
                     mcxt_reset(chunk_cx.cast())?;
                     let take = chunk.min(n - from);
                     let slice_ptr = v + (from as u64) * (size_of::<i64>() as u64);
-                    push_scan(
-                        node,
-                        st,
-                        estate,
-                        &mut mt,
-                        slice_ptr as usize as *mut sift_abi::PgNode,
-                        take,
-                        true,
-                    )?;
+                    {
+                        let _mcxt_ch = sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.cast());
+                        push_scan(
+                            node,
+                            st,
+                            estate,
+                            &mut mt,
+                            slice_ptr as usize as *mut sift_abi::PgNode,
+                            take,
+                            true,
+                        )?;
+                    }
                     from += chunk;
                 }
             }
             Ok(())
         })();
-        let _ = join_host::switch_context(qcx).map(|v| v[0]);
         sift_mem_end(&raw mut mt);
         if res.is_ok() {
             join_host::ext::tail::group_finish(st.group)?;
         }
-        let _ = join_host::switch_context(old).map(|v| v[0]);
         res
     }
 }
@@ -471,7 +472,7 @@ fn push_next(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftE
         }
         join_host::clear_slot(slot)?;
         let per_tup = join_host::exprcontext_ecxt_per_tuple_memory(ecxt)?;
-        join_host::switch_context(per_tup)?[0];
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(per_tup.cast());
         let has_row = if !st.order.is_null() {
             join_host::ext::order_next(st.order, slot)? != 0
         } else {

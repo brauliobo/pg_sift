@@ -298,14 +298,12 @@ pub fn batch_put_value(
             let val = if typbyval {
                 d
             } else {
-                let old = join_host::switch_context(cx)?[0];
-                let copied = join_host::copy_datum(d, 0, i64::from(typlen) as u64)?;
-                join_host::switch_context(old)?[0];
-                copied
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
+                join_host::copy_datum(d, 0, i64::from(typlen) as u64)?
             };
             core::ptr::write_unaligned(data.cast::<usize>().add(idx), val as usize);
         } else if vtype == SVEC_STRVIEW {
-            let old = join_host::switch_context(cx)?[0];
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             let dt = join_host::complex::tail::packed_bytes(d)?;
             let src = pc_u64::<u8>(dt.0);
             let len = dt.1 as u32;
@@ -336,7 +334,6 @@ pub fn batch_put_value(
                 };
             }
             *data.cast::<CSiftStrView>().add(idx) = sv;
-            join_host::switch_context(old)?[0];
         } else {
             join_host::ext::tail::result_put(u64::from(typid), data, u64::from(r), d)?;
         }
@@ -489,7 +486,7 @@ pub fn pipe_batch_eval_filters(
             let r = (w as u16) * 64 + tz as u16;
             bits &= bits - 1;
             join_host::reset_expr_context(ecxt)?;
-            let old = join_host::switch_context(per_tuple)?[0];
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast()) };
             pipe_batch_slot_cols(b, r, cols, slot)?;
             join_host::set_exprcontext_ecxt_outertuple(ecxt, slot)?;
             for f in filters.iter_mut() {
@@ -498,7 +495,6 @@ pub fn pipe_batch_eval_filters(
                     f.mask[w] |= 1u64 << (r & 63);
                 }
             }
-            join_host::switch_context(old)?[0];
         }
     }
     Ok(())

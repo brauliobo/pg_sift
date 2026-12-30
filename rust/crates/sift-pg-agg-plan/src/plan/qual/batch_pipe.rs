@@ -435,7 +435,7 @@ pub fn bq_open(
     ordered: bool,
 ) -> Result<*mut RustBq, SiftError> {
     unsafe {
-        let old = crate::plan::host::pg::switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let in_copy = crate::plan::host::pg::context_alloc(cx, size_of::<CSiftAggInput>() as u64)?;
         *in_copy.cast::<CSiftAggInput>() = *in_ptr.cast::<CSiftAggInput>();
         let bq_raw = Box::into_raw(Box::new(RustBq {
@@ -477,7 +477,6 @@ pub fn bq_open(
         for i in 0..ncols {
             let ci = crate::plan::s1::qual::pipe_column(in_copy, i as u64, col_fn, arg)?;
             if ci.is_null() {
-                let _ = crate::plan::host::pg::switch(old);
                 return Err(SiftError::invalid(
                     "the scan decodes the columns of its batch quals",
                 ));
@@ -488,9 +487,8 @@ pub fn bq_open(
                 bq.narrow[i] = crate::plan::host::pg::aligned(cx, bytes, 64, 0)?.cast();
             }
         }
-        crate::plan::qual::batch::register_owned_drop(
+        let _ = crate::plan::host::pg::own(
             cx,
-            old,
             bq_raw.cast(),
             (drop_bq as *const ()).cast_mut().cast(),
         )?;

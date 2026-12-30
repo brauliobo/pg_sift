@@ -352,7 +352,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                     fd_set(a.context.cast(), FD_SIFTARRQUERY_HAS_NULL, 1);
                     *a = crate::plan::host::operations::ApStarExec::default().with_u(&[1]);
                 } else {
-                    let old = pg::switch(a.slot.cast());
+                    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(a.slot.cast()) };
                     let kd = fd_get(a.context.cast_const().cast(), FD_SIFTARRQUERY_KIND);
                     let added = if kd == u64::from(SIFT_ARR_TEXT) {
                         let ta = pg::packed_bytes(val)?;
@@ -379,7 +379,6 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                             p3.cast(),
                         )?
                     };
-                    let _ = pg::switch(old);
                     a.action = 1;
                     a.value = u64::from(added == 0);
                 }
@@ -406,7 +405,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
         }
         9 if a.value == 0 => {
             let cx = hybrid_context(c"sift hybrid bound selectivity")?;
-            let old = pg::switch(cx);
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
             let mk = |id: u64| -> Result<*mut sift_abi::PgNode, SiftError> {
                 pg::make_or_copy(id, ptr::null_mut())
             };
@@ -474,7 +473,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                     .to_bits()
                 })
             }?);
-            let _ = pg::switch(old);
+            drop(_mcxt);
             unsafe {
                 pg_try_call(|| {
                     MemoryContextDelete(cx.cast());
@@ -496,7 +495,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                 let nblk = unsafe { pg_try_call(|| (sift_vis_nblocks(p3.cast())) as u64) }?;
                 let nsb = (nblk + sbp - 1) / sbp;
                 let tmp = hybrid_context(c"sift hybrid par dir")?;
-                let old = pg::switch(tmp);
+                let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast()) };
                 let ist = crate::plan::host::invoke::ptr_ptr_ptr(
                     sift_state_open as *mut sift_abi::PgNode,
                     a.slot.cast(),
@@ -545,7 +544,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                         sift_state_close(ist.cast());
                     })
                 }?;
-                let _ = pg::switch(old);
+                drop(_mcxt);
                 unsafe {
                     pg_try_call(|| {
                         MemoryContextDelete(tmp.cast());
@@ -582,7 +581,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
         9 if a.value == 3 => {
             let hp = hybrid_fields(a.state.cast());
             let (owner, eng) = (hp.owner, hp.eng);
-            let old = pg::switch(a.slot.cast());
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(a.slot.cast()) };
             crate::plan::host::invoke::void_ptr_ptr_ptr(
                 sift_agg_par_launched as *mut sift_abi::PgNode,
                 owner.cast(),
@@ -617,7 +616,6 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                 )?)
                 .cast();
             }
-            let _ = pg::switch(old);
             a.output = run;
             Ok(false)
         }

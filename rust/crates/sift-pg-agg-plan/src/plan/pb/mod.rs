@@ -123,10 +123,6 @@ pub fn pg_pstrdup_c(p: *const c_char) -> Result<*mut c_char, SiftError> {
     pg_pstrdup(s)
 }
 #[inline]
-pub fn pg_mcxt_switch(cx: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError> {
-    Ok(pg::switch(cx.cast()).cast())
-}
-#[inline]
 pub fn pg_mcxt_reset(cx: *mut HostMemCtx) -> Result<(), SiftError> {
     crate::plan::host::snapshot::bump_ast_memo_gen();
     pg::reset_context(cx.cast()).map(|_| ())

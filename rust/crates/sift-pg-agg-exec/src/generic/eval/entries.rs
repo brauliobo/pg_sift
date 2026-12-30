@@ -204,7 +204,7 @@ pub fn agg_gen_new_entry(r: &mut S1Io) -> Result<(), SiftError> {
         );
         let spec = &*spec_u64.cast::<CSiftAggSpec>();
         let kb = sort_kb_of(spec)?;
-        let old = crate::host::s1_switch(cx.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let ag_u64 = crate::host::s1_context_zero(cx.cast(), size_of::<CAggGen>() as u64)?;
         let tmp = crate::host::s1_expression_context(core::ptr::null_mut())?;
         let as_ptr = crate::host::s1_fake_agg_state(tmp)? as usize as *mut u8;
@@ -227,7 +227,7 @@ pub fn agg_gen_new_entry(r: &mut S1Io) -> Result<(), SiftError> {
         ag.res = res_cx;
         ag.agg = agg_arr.cast();
         ag.limit = limit;
-        let _ = crate::host::s1_switch(old);
+        drop(_mcxt);
         let (genref, mut at) = ((spec.genref).cast::<sift_abi::PgList>(), 0i64);
         for j in 0..(spec.naggs.max(0) as usize) {
             if is_gen_call(&*spec.agg.add(j)) {
@@ -240,7 +240,7 @@ pub fn agg_gen_new_entry(r: &mut S1Io) -> Result<(), SiftError> {
             }
         }
         if ag.natts > 0 {
-            let old2 = crate::host::s1_switch(cx.cast());
+            let _mcxt2 = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             let desc = crate::host::s1_template_desc(ag.natts as u64 as i64)?;
             for i in 1..=ag.natts {
                 let _ = crate::host::s1_init_attribute(
@@ -293,7 +293,6 @@ pub fn agg_gen_new_entry(r: &mut S1Io) -> Result<(), SiftError> {
             let _ = crate::host::s1_store_virtual(slot)?;
             let _ = crate::host::s1_set_scan_tuple(tmp, slot);
             ag.slot = slot;
-            let _ = crate::host::s1_switch(old2);
         }
         r.out[0] = p_u64(ag_u64);
     }
@@ -344,7 +343,7 @@ pub fn agg_gen_fold_entry(r: &mut S1Io) -> Result<(), SiftError> {
         } else {
             let tmp = ag.tmp;
             let tmp_mem = crate::host::s1_tuple_memory(tmp);
-            let old = crate::host::s1_switch(tmp_mem);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp_mem.cast());
             let mut args = [0u64; FUNC_MAX_ARGS];
             let mut nulls = [false; FUNC_MAX_ARGS];
             for (k, a) in guard::opt_slice(ga.arg, ga.nargs.max(0) as usize)
@@ -417,7 +416,7 @@ pub fn agg_gen_fold_entry(r: &mut S1Io) -> Result<(), SiftError> {
                     sort_p = crate::host::s1_aggregate_properties(ga_u64)?.0;
                 }
             }
-            let _ = crate::host::s1_switch(old);
+            drop(_mcxt);
             if act == 1 {
                 gen_advance(ag_u64.cast(), ga_u64, acc, args.as_ptr(), nulls.as_ptr())?;
             } else if act == 2 {

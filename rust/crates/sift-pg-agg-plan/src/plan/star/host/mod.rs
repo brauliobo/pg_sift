@@ -108,10 +108,10 @@ pub fn add_star_row(
     row: &CSiftStarRow,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let old = crate::plan::host::pg::switch(dim_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(dim_cx.cast());
         let dp = d.cast();
         let row_ptr = (row as *const CSiftStarRow).cast_mut().cast();
-        let res = match star_leaves::star_dim_add(dp, row_ptr) {
+        match star_leaves::star_dim_add(dp, row_ptr) {
             Ok(r) if r != 0 => Ok((*d).nrows),
             Ok(_) => {
                 (*d).shape.budget = ((*d).shape.budget * 2).max((*d).bytes + 65536);
@@ -125,9 +125,7 @@ pub fn add_star_row(
                 }
             }
             Err(e) => Err(e),
-        };
-        let _ = crate::plan::host::pg::switch(old);
-        res
+        }
     }
 }
 pub fn slot_better(
@@ -229,11 +227,10 @@ pub unsafe fn shared_lookup_host(
             && *v.sh_arena_cap + u64::from(*v.sh_cap) * (size_of::<CLazySharedEnt>() as u64)
                 < v.sh_budget;
         let _ = crate::plan::host::pg::reset_context(probe_cx)?;
-        let old = crate::plan::host::pg::switch(probe_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(probe_cx.cast());
         let fetched =
             star_lazy::fetch_row_version(lz, (&raw const ent_ref.tid).cast_mut().cast())? != 0;
         if !fetched {
-            let _ = crate::plan::host::pg::switch(old);
             return Ok(None);
         }
         let mut filled = 0u32;
@@ -250,7 +247,7 @@ pub unsafe fn shared_lookup_host(
             )?;
             filled |= 1u32 << p;
         }
-        let _ = crate::plan::host::pg::switch(old);
+        drop(_mcxt);
         if can_cache {
             for p in 0..(v.npay as usize) {
                 if ((filled >> p) & 1) != 0 {
@@ -348,7 +345,7 @@ pub fn lazy_probe(
             while u < nuncached {
                 let end_excl = sift_rs_lazy_range_end(&view, uncached.as_ptr(), nuncached, u);
                 let _ = crate::plan::host::pg::reset_context(probe_cx)?;
-                let old = crate::plan::host::pg::switch(probe_cx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(probe_cx.cast());
                 if spec.nconst > 0 {
                     sift_pg_base::guard::copy_opt(
                         const_skey,
@@ -510,7 +507,6 @@ pub fn lazy_probe(
                         cur += 1;
                         cur_has_winner = false;
                     }
-                    let _ = crate::plan::host::pg::switch(old);
                     u = end_excl;
                 } else {
                     let slot = uncached[u as usize];
@@ -574,7 +570,6 @@ pub fn lazy_probe(
                         &svals,
                         winner.cast(),
                     )?;
-                    let _ = crate::plan::host::pg::switch(old);
                     (*(*view.memo).add(slot as usize)).row = rid;
                     u += 1;
                 }

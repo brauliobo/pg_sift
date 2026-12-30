@@ -263,15 +263,16 @@ impl LeavesHost for S1LeavesHost<'_> {
             let mut pin = self.l.base_in;
             let cp = ast::copy_list(self.l.pushed)?;
             self.try_list = ast::append(cp, cl.cast())?;
-            let old = pg::switch(self.l.qualcx);
-            comp = crate::plan::s1::qual::split_machine_clause(
-                self.l.qualcx,
-                self.try_list,
-                (&raw mut pin).cast(),
-                ptr::null_mut(),
-                u64::from(self.l.varno),
-            )? != 0;
-            let _ = pg::switch(old);
+            {
+                let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.l.qualcx.cast()) };
+                comp = crate::plan::s1::qual::split_machine_clause(
+                    self.l.qualcx,
+                    self.try_list,
+                    (&raw mut pin).cast(),
+                    ptr::null_mut(),
+                    u64::from(self.l.varno),
+                )? != 0;
+            }
             let _ = pg::reset_context(self.l.qualcx)?;
             mok = comp;
             for m in 0..(pin.nmasks.max(0) as usize) {
@@ -312,19 +313,22 @@ impl LeavesHost for S1LeavesHost<'_> {
                 self.l.active_qual = self.l.qual;
                 let mut vq_ptr = ptr::null_mut::<sift_abi::PgNode>();
                 if !self.l.pushed.is_null() {
-                    let old = pg::switch(self.l.qualcx);
-                    let params = star_leaves::estate_es_param_list_info(self.l.estate)?;
-                    // Allocate a `SiftAggSplitQuals`-sized block? No, `op 30, 4, 3` compiles into a `SiftAggSplitQuals` whose first field IS `SiftAggVexpr`!
-                    let vq_buf = pg::context_zero(self.l.qualcx, 42000)?;
-                    let ok = crate::plan::s1::qual::compile_split_quals(
-                        self.l.qualcx,
-                        self.l.pushed,
-                        (&raw mut self.l.cur_in).cast(),
-                        params,
-                        u64::from(self.l.varno),
-                        vq_buf,
-                    )? != 0;
-                    let _ = pg::switch(old);
+                    let (vq_buf, ok) = {
+                        let _mcxt =
+                            unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.l.qualcx.cast()) };
+                        let params = star_leaves::estate_es_param_list_info(self.l.estate)?;
+                        // Allocate a `SiftAggSplitQuals`-sized block? No, `op 30, 4, 3` compiles into a `SiftAggSplitQuals` whose first field IS `SiftAggVexpr`!
+                        let vq_buf = pg::context_zero(self.l.qualcx, 42000)?;
+                        let ok = crate::plan::s1::qual::compile_split_quals(
+                            self.l.qualcx,
+                            self.l.pushed,
+                            (&raw mut self.l.cur_in).cast(),
+                            params,
+                            u64::from(self.l.varno),
+                            vq_buf,
+                        )? != 0;
+                        (vq_buf, ok)
+                    };
                     if ok {
                         vq_ptr = vq_buf.cast();
                     } else {
@@ -334,9 +338,9 @@ impl LeavesHost for S1LeavesHost<'_> {
                             self.l.estate,
                         )?;
                         if self.l.all_qual.is_null() && !self.l.all_quals.is_null() {
-                            let qo = pg::switch(self.l.cx);
+                            let _mcxt =
+                                unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.l.cx.cast()) };
                             self.l.all_qual = pg::init_qual(self.l.all_quals, self.l.ps)?;
-                            let _ = pg::switch(qo);
                         }
                         self.l.active_qual = self.l.all_qual;
                     }
@@ -376,7 +380,7 @@ impl LeavesHost for S1LeavesHost<'_> {
             let _ = pg::ast_check_stack()?;
             let _ = pg::reset_context(self.l.rowcx)?;
             let _ = executor::reset_expression_context(self.l.econtext)?;
-            let old = pg::switch(self.l.rowcx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.l.rowcx.cast());
             let _ = pg::clear_tuple(self.l.scan)?;
             let _ = executor::set_slot_nulls(self.l.scan)?;
             for c in 0..(self.l.cur_in.ncols as usize) {
@@ -406,7 +410,7 @@ impl LeavesHost for S1LeavesHost<'_> {
                 )?;
             }
             let _ = pg::store_virtual(self.l.scan)?;
-            let _ = pg::switch(old);
+            drop(_mcxt);
             if self.l.active_qual.is_null()
                 || pg::exec_qual(self.l.active_qual, self.l.econtext, ptr::null_mut())? != 0
             {
@@ -423,10 +427,9 @@ pub fn dim_leaves_open(
     ps: *mut sift_abi::PgNode,
     cx: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let old = pg::switch(cx);
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
     let hdr = star_leaves::heap_scan_parts(ps)?;
     if hdr.0.is_null() {
-        let _ = pg::switch(old);
         return Ok(ptr::null_mut());
     }
     let kind = ((hdr.0 as usize as u64) & 0xff) as i64;
@@ -442,7 +445,6 @@ pub fn dim_leaves_open(
     } else if kind == 2 || kind == 3 {
         let head = if kind == 2 {
             if sc.0 == 0 {
-                let _ = pg::switch(old);
                 return Ok(ptr::null_mut());
             }
             if star_leaves::store_ops_for_oid(sc.3, 0)?.0 != 0 {
@@ -452,7 +454,6 @@ pub fn dim_leaves_open(
         } else {
             let mut preds = ptr::null_mut::<sift_abi::PgNode>();
             if !bm_preds(sc.0, varno, unsafe { &mut *(&raw mut preds).cast() })? {
-                let _ = pg::switch(old);
                 return Ok(ptr::null_mut());
             }
             preds.cast()
@@ -464,7 +465,6 @@ pub fn dim_leaves_open(
         quals = ast::concat(head, q1)?;
     } else {
         if sc.0 == 0 {
-            let _ = pg::switch(old);
             return Ok(ptr::null_mut());
         }
         let pqual = star_leaves::planstate_plan_fields(ps)?;
@@ -474,7 +474,6 @@ pub fn dim_leaves_open(
         let rq = ios_rw_list(sc.1, varno, sc.3, &mut ok)?;
         let pq = ios_rw_list(sc.1, varno, pqual, &mut ok)?;
         if !ok {
-            let _ = pg::switch(old);
             return Ok(ptr::null_mut());
         }
         let q2 = ast::concat(rq, pq)?;
@@ -488,7 +487,6 @@ pub fn dim_leaves_open(
     if (native_ast::subplans(tlist.cast_const())? != 0)
         || (native_ast::subplans(quals.cast())? != 0)
     {
-        let _ = pg::switch(old);
         return Ok(ptr::null_mut());
     }
     let atts0 = star_leaves::varattnos(tlist.cast(), u64::from(varno))?;
@@ -555,7 +553,6 @@ pub fn dim_leaves_open(
         is_seq,
     )?
     else {
-        let _ = pg::switch(old);
         return Ok(ptr::null_mut());
     };
     host.l.indexoid = picked;
@@ -577,7 +574,6 @@ pub fn dim_leaves_open(
     l.proj = executor::build_projection(tlist.cast(), l.econtext, l.out_slot, ps, l.scan)?;
     // SAFETY: `cx` is a valid PG MemoryContext.
     let (raw, _) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx.cast(), *rl) }?;
-    let _ = pg::switch(old);
     let _ = size_of::<CStarAggBatch>();
     Ok(raw.cast())
 }

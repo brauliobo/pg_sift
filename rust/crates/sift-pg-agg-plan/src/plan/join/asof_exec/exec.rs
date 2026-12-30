@@ -164,13 +164,12 @@ pub fn cb_dim_retain(ctx: *mut sift_abi::PgNode, tag: u64) -> Result<(), SiftErr
     let f = unsafe { &mut *ctx.cast::<DimFeed>() };
     if f.nvalues > 0 {
         mcxt_reset(f.retained.cast())?;
-        let old = join_host::switch_context(f.retained)?[0];
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(f.retained.cast()) };
         let mut sv = [0u64; SIFT_AGG_MAX_COLS];
         let mut sn = [false; SIFT_AGG_MAX_COLS];
         dim_values(f, tag as u32, &mut sv, &mut sn, true)?;
         f.saved[..f.nvalues].copy_from_slice(&sv[..f.nvalues]);
         f.saved_null[..f.nvalues].copy_from_slice(&sn[..f.nvalues]);
-        join_host::switch_context(old)?[0];
     }
     Ok(())
 }
@@ -308,9 +307,8 @@ fn merge_row(
     if found && st.nfetch > 0 {
         if let Some(ref feed) = st.feed {
             if (hit.1 >> 32) == feed.generation {
-                let old = join_host::switch_context(st.row_cx)?[0];
+                let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx.cast()) };
                 dim_values(feed, hit.1 as u32, &mut st.dvals, &mut st.dnulls, false)?;
-                join_host::switch_context(old)?[0];
             } else {
                 use_saved = true;
             }

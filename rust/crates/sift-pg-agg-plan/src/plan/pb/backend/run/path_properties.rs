@@ -58,7 +58,7 @@ pub(crate) struct RefusalNote {
 }
 impl RefusalNote {
     pub(crate) fn execute(self) -> Result<*mut sift_abi::PgNode, SiftError> {
-        let old = pg::switch(self.context.cast());
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.context.cast()) };
         let nt = pg::alloc_zero(struct_size(SZ_SIFTREFUSALNOTE))?;
         let arm = unsafe {
             pg_try_call(|| {
@@ -106,7 +106,6 @@ impl RefusalNote {
             self.linked_ratio.to_bits(),
         );
         let lst = pg::append(self.list.cast(), nt)?;
-        let _ = pg::switch(old);
         Ok(lst)
     }
 }

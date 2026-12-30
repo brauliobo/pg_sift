@@ -10,7 +10,6 @@ use crate::plan::host::client::{fd_get, list_ptr, node_tags, read};
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{copy_string, pointer_op, scalar_op};
-use crate::plan::host::snapshot;
 use crate::plan::host::{client as ap_host, inspect, operations, pg};
 use core::ptr;
 use sift_host::SiftError;
@@ -220,16 +219,6 @@ pub fn store_virtual(a: *mut sift_abi::PgNode) -> Result<[*mut sift_abi::PgNode;
     let mut out = [ptr::null_mut(); 4];
     out[0] = pg::store_virtual(a)?.cast();
     Ok(out)
-}
-pub fn switch_context(a: *mut sift_abi::PgNode) -> Result<[*mut sift_abi::PgNode; 4], SiftError> {
-    let mut out = [ptr::null_mut(); 4];
-    if !a.is_null() {
-        out[0] = pg::switch(a).cast();
-    } else {
-        let settings = snapshot::planner_settings();
-        out[0] = settings.current_context;
-    }
-    Ok(out.map(|p| p.cast()))
 }
 pub fn resize(
     a: *mut sift_abi::PgNode,

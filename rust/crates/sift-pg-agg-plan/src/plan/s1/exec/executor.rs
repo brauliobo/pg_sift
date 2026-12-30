@@ -8,8 +8,7 @@ use crate::plan::host::inlines;
 pub use crate::plan::host::pg::{
     allocated, append, ast_check_stack, ast_has_vars, ast_var_clause, clear_tuple, context_alloc,
     context_zero, copy_datum, datum_size, delete_context, drop_slot, float8, free, init_expr,
-    list1, list2, own, reset_context, single_slot, small_context, store_virtual, switch,
-    template_desc,
+    list1, list2, own, reset_context, single_slot, small_context, store_virtual, template_desc,
 };
 use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, operations, pg};
@@ -132,10 +131,8 @@ pub fn put_result(
     } else {
         results
     };
-    let old = pg::switch(context);
-    let res = result_put_res(typid as u32, vector.cast(), row as u16, value as usize);
-    let _ = pg::switch(old);
-    res
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(context.cast()) };
+    result_put_res(typid as u32, vector.cast(), row as u16, value as usize)
 }
 pub fn open_step(
     state: *mut sift_abi::PgNode,

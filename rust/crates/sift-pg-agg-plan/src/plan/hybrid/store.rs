@@ -84,7 +84,7 @@ pub fn hybrid_bind(sh: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
                 (*ptr).dir,
             )
         };
-        let old_cx = pg::switch(cxt);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cxt.cast());
         let _ = exec::lock_relation_predicate(sh, heap)?;
         let or_col_empty = !eval_quals(sh, ptr, work_mem_kb)?;
         let empty = or_col_empty && dir != SIFT_HYB_OR;
@@ -106,7 +106,6 @@ pub fn hybrid_bind(sh: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
             let ev = executor::evaluate(qs as usize as *mut sift_abi::PgNode, rt_ec)?;
             if empty || ev.1 != 0 {
                 (*ptr).empty = true;
-                let _ = pg::switch(old_cx);
                 return Ok(false);
             }
             qtexts.push(ev.0);
@@ -207,7 +206,6 @@ pub fn hybrid_bind(sh: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
             let io_out = exec::plan_bind(ist, bq_p.cast(), bq_n, SIFT_BIND_SCORE)?;
             (*ptr).plan = (io_out) as usize as u64;
         }
-        let _ = pg::switch(old_cx);
         Ok(true)
     }
 }

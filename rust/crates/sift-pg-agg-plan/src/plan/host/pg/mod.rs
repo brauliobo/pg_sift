@@ -200,10 +200,6 @@ pub(crate) fn duplicate_n(value: Ptr, bytes: u64) -> Result<Ptr, SiftError> {
     }
     Ok(cp.cast())
 }
-pub fn switch(context: Ptr) -> Ptr {
-    // SAFETY: `context` is a live PG `MemoryContext`.
-    unsafe { mcxt::mcxt_switch(context.cast()).cast() }
-}
 pg_direct!(pub(crate) aligned(context: Ptr, bytes: u64, align: u64, flags: i64) -> Ptr => server::MemoryContextAllocAligned(resolve_mcxt(context), bytes as usize, align as usize, flags as c_int).cast());
 pg_direct!(pub delete_context(context: Ptr) -> Ptr => { externs::MemoryContextDelete(context.cast()); context });
 pg_direct!(pub reset_context(context: Ptr) -> Ptr => { externs::MemoryContextReset(context.cast()); context });
