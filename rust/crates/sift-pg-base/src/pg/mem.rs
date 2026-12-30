@@ -50,8 +50,8 @@ pub fn checked_grow_cap(cur_cap: usize, min_cap: usize, max_cap: usize) -> Resul
             "Reduce requested capacity.",
         ));
     }
-    let doubled = cur_cap.checked_mul(2).unwrap_or(limit).min(limit);
-    Ok(doubled.max(min_cap).max(1))
+    let doubled = cur_cap.saturating_mul(2);
+    Ok(doubled.max(min_cap).max(1).min(limit))
 }
 
 /// Zero-initializes the newly grown tail `old_count..` of `slice`.

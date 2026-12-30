@@ -177,7 +177,7 @@ pub unsafe fn take_raw_box<T: ?Sized>(p: *mut T) -> Option<Box<T>> {
 /// Replaces `*slot` with null and reclaims the `Box<T>` it pointed to, returning `None` if null.
 ///
 /// # Safety
-/// When `*slot` is non-null, it must have been produced by `Box::into_raw` for `T`
+/// When `*slot` is non-null and aligned, it must have been produced by `Box::into_raw` for `T`
 /// and must not have another owning alias.
 #[inline]
 pub unsafe fn take_raw_box_opt<T>(slot: &mut *mut T) -> Option<Box<T>> {
@@ -209,7 +209,7 @@ pub unsafe fn drop_raw_box<T: ?Sized>(p: *mut T) {
 /// making double-free structurally impossible.
 ///
 /// # Safety
-/// When `*slot` is non-null, it must have been produced by `Box::into_raw` for `T`
+/// When `*slot` is non-null and aligned, it must have been produced by `Box::into_raw` for `T`
 /// and must not have another owning alias.
 #[inline]
 pub unsafe fn drop_raw_box_opt<T>(slot: &mut *mut T) {
@@ -233,15 +233,15 @@ pub fn boxed_array<T, const N: usize>(mut init: impl FnMut() -> T) -> Box<[T; N]
     }
 }
 
-/// Writes `val` into `out` if non-null.
+/// Initializes an optional output slot without dropping its previous contents.
 ///
 /// # Safety
-/// `out` must be null or a valid, aligned, writable pointer to `T`.
+/// A non-null, aligned `out` must be writable for one `T`.
 #[inline]
 pub unsafe fn write_opt<T>(out: *mut T, val: T) {
     if !out.is_null() && out.is_aligned() {
         // SAFETY: caller upholds `out` contract.
-        unsafe { *out = val };
+        unsafe { out.write(val) };
     }
 }
 
@@ -413,6 +413,7 @@ fn alloc_overflow_err_buf() -> Box<SiftErrBuf> {
     Box::<SiftErrBuf>::default()
 }
 
+/// For pointer outputs, assign through `*out = ptr` to update the slot.
 #[inline]
 pub fn result_out<T>(
     mut out: T,
@@ -422,6 +423,7 @@ pub fn result_out<T>(
     Ok(out)
 }
 
+/// For pointer outputs, pass `out` directly to a `*mut *mut T` parameter.
 #[inline]
 pub fn host_out<T>(
     mut output: T,
@@ -602,9 +604,9 @@ impl HostErrPool {
     #[cold]
     #[inline(never)]
     unsafe fn release_slow(&self, eb: *mut SiftErrBuf, st: SiftStatus) -> Result<(), SiftError> {
-        let base = self.bufs.as_ptr() as usize;
+        let base = self.bufs.as_ptr().addr();
         let size = core::mem::size_of_val(&self.bufs);
-        let addr = eb as usize;
+        let addr = eb.addr();
         if addr >= base && addr < base + size {
             let idx = (addr - base) / core::mem::size_of::<UnsafeCell<SiftErrBuf>>();
             self.depth.set(idx);
@@ -684,7 +686,8 @@ pub unsafe fn opt_slice<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
 /// misaligned, or exceeding `isize::MAX` bytes).
 ///
 /// # Safety
-/// When `len > 0 && !ptr.is_null()`, `ptr` must be valid for `len` writable `T` elements.
+/// Accepted ranges must contain initialized elements exclusively accessible for `'a`.
+/// Use `MaybeUninit<T>` for uninitialized storage.
 #[inline]
 pub unsafe fn opt_slice_mut<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] {
     if len == 0
@@ -762,9 +765,8 @@ pub unsafe fn opt_cstr_bytes<'a>(ptr: *const c_char) -> &'a [u8] {
 /// are non-null, avoiding Rust's `copy_nonoverlapping(NULL, NULL, 0)` UB.
 ///
 /// # Safety
-/// When `len > 0` and both pointers are non-null, `src` must be valid for
-/// reads of `len` elements, `dst` must be valid for writes of `len` elements,
-/// both must be properly aligned, and the regions must not overlap.
+/// For distinct, non-null, aligned pointers and a byte size within `isize::MAX`,
+/// `src` must be readable and `dst` writable for `len` elements. The regions may overlap.
 #[inline]
 pub unsafe fn copy_opt<T>(src: *const T, dst: *mut T, len: usize) {
     if len == 0
@@ -777,9 +779,8 @@ pub unsafe fn copy_opt<T>(src: *const T, dst: *mut T, len: usize) {
     {
         return;
     }
-    // SAFETY: `src` and `dst` are non-null, distinct, properly aligned, byte size <= `isize::MAX`,
-    // and caller upholds `copy_nonoverlapping` non-overlap and validity contracts.
-    unsafe { core::ptr::copy_nonoverlapping(src, dst, len) };
+    // SAFETY: both ranges are aligned and valid for the requested transfer.
+    unsafe { core::ptr::copy(src, dst, len) };
 }
 
 /// Reads a nullable NUL-terminated C string pointer into `&str`, returning `""`
@@ -830,7 +831,7 @@ pub unsafe fn export_vec_parts(
 /// null/misaligned pointers, zero-capacity dangling pointers, or corrupt metadata.
 ///
 /// # Safety
-/// When `!ptr.is_null() && ptr.is_aligned() && cap > 0 && len <= cap`, `(ptr, len, cap)`
+/// For inputs passing the checks above, `(ptr, len, cap)`
 /// must have been produced by a `Vec<T>` using the global allocator and not yet reclaimed.
 #[inline]
 pub unsafe fn reclaim_vec<T>(ptr: *mut T, len: usize, cap: usize) -> Vec<T> {

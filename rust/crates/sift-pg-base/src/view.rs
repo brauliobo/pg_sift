@@ -25,7 +25,7 @@ fn null_arg_err(what: &'static str) -> SiftError {
 /// Converts a nullable raw const pointer into an optional shared reference.
 ///
 /// # Safety
-/// When non-null, `p` must be properly aligned, initialized, and readable for `'a`.
+/// When non-null and aligned, `p` must be initialized and readable for `'a`.
 #[inline]
 pub unsafe fn opt_ref<'a, T>(p: *const T) -> Option<&'a T> {
     if p.is_null() || !p.is_aligned() {
@@ -38,7 +38,7 @@ pub unsafe fn opt_ref<'a, T>(p: *const T) -> Option<&'a T> {
 /// Converts a nullable raw mut pointer into an optional exclusive reference.
 ///
 /// # Safety
-/// When non-null, `p` must be properly aligned, initialized, and exclusively
+/// When non-null and aligned, `p` must be initialized and exclusively
 /// accessible for `'a`.
 #[inline]
 pub unsafe fn opt_mut<'a, T>(p: *mut T) -> Option<&'a mut T> {
@@ -53,7 +53,7 @@ pub unsafe fn opt_mut<'a, T>(p: *mut T) -> Option<&'a mut T> {
 /// slice, clamping any `n <= 0` to `&[]` to prevent signed-to-unsigned wrap UB.
 ///
 /// # Safety
-/// When `n > 0` and `!p.is_null()`, `p` must be valid for `n as usize` readable
+/// When `n > 0` and `p` is non-null and aligned, `p` must be valid for `n as usize` readable
 /// `T` elements for `'a`.
 #[inline]
 pub unsafe fn slice_i32<'a, T>(p: *const T, n: i32) -> &'a [T] {
@@ -66,7 +66,7 @@ pub unsafe fn slice_i32<'a, T>(p: *const T, n: i32) -> &'a [T] {
 /// slice, clamping any `n <= 0` to `&mut []` to prevent signed-to-unsigned wrap UB.
 ///
 /// # Safety
-/// When `n > 0` and `!p.is_null()`, `p` must be valid for `n as usize` writable
+/// When `n > 0` and `p` is non-null and aligned, `p` must be exclusively accessible for `n as usize` initialized
 /// `T` elements for `'a`.
 #[inline]
 pub unsafe fn slice_i32_mut<'a, T>(p: *mut T, n: i32) -> &'a mut [T] {
@@ -79,7 +79,7 @@ pub unsafe fn slice_i32_mut<'a, T>(p: *mut T, n: i32) -> &'a mut [T] {
 /// `Err(SiftError::invalid(...))` when `p` is null.
 ///
 /// # Safety
-/// When non-null, `p` must be properly aligned, initialized, and readable for `'a`.
+/// When non-null and aligned, `p` must be initialized and readable for `'a`.
 #[inline]
 pub unsafe fn require_ref<'a, T>(p: *const T, what: &'static str) -> Result<&'a T, SiftError> {
     // SAFETY: caller upholds `opt_ref` contract.
@@ -90,7 +90,7 @@ pub unsafe fn require_ref<'a, T>(p: *const T, what: &'static str) -> Result<&'a 
 /// `Err(SiftError::invalid(...))` when `p` is null.
 ///
 /// # Safety
-/// When non-null, `p` must be properly aligned, initialized, and exclusively
+/// When non-null and aligned, `p` must be initialized and exclusively
 /// accessible for `'a`.
 #[inline]
 pub unsafe fn require_mut<'a, T>(p: *mut T, what: &'static str) -> Result<&'a mut T, SiftError> {

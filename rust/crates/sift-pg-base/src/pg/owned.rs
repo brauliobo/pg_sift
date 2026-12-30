@@ -61,13 +61,11 @@ impl<T> PgOwned<T> {
     /// registration that owns `ptr` and no other `PgOwned` may manage `slot`.
     #[inline]
     pub unsafe fn from_raw(ptr: *mut T, slot: *mut SiftRsOwned) -> Option<Self> {
-        (!ptr.is_null() && ptr.is_aligned() && !slot.is_null() && slot.is_aligned()).then_some(
-            Self {
-                ptr,
-                slot,
-                _marker: PhantomData,
-            },
-        )
+        (!ptr.is_null() && ptr.is_aligned() && !slot.is_null() && slot.is_aligned()).then(|| Self {
+            ptr,
+            slot,
+            _marker: PhantomData,
+        })
     }
 
     /// Returns the raw pointer to the owned `T`.

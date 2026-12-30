@@ -4,7 +4,7 @@ use core::mem::MaybeUninit;
 
 /// Types whose all-zero byte pattern is a valid value.
 ///
-/// Zeroing covers padding, so records that are hashed or written byte for byte stay deterministic.
+/// Moves may leave padding uninitialized. Only fields are guaranteed to be zero.
 ///
 /// # Safety
 /// Every field must accept all-zero bytes: no references, function pointers outside `Option`, or
@@ -21,7 +21,7 @@ pub unsafe trait FromZeros: Sized {
 /// Zero-initializes `count` elements of `T` starting at `dst` (no-op if null or zero).
 ///
 /// # Safety
-/// When `!dst.is_null() && count > 0`, `dst` must be writable for `count * size_of::<T>()` bytes.
+/// For a non-null destination and a byte count within `isize::MAX`, the range must be exclusively writable.
 #[inline]
 pub unsafe fn zero_slice<T>(dst: *mut T, count: usize) {
     // SAFETY: caller upholds `fill_bytes` contract.
@@ -31,7 +31,7 @@ pub unsafe fn zero_slice<T>(dst: *mut T, count: usize) {
 /// Fills `count` elements of `T` starting at `dst` with `byte` (no-op if null, zero, or overflow).
 ///
 /// # Safety
-/// When `!dst.is_null() && count > 0`, `dst` must be writable for `count * size_of::<T>()` bytes.
+/// For a non-null destination and a byte count within `isize::MAX`, the range must be exclusively writable.
 #[inline]
 pub unsafe fn fill_bytes<T>(dst: *mut T, byte: u8, count: usize) {
     let Some(bytes) = count.checked_mul(core::mem::size_of::<T>()) else {
