@@ -57,6 +57,7 @@ INSERT INTO dim_c (k1, k2, k3)
 SELECT g % 30, g % 22, 's_' || (g % 16)::text
 FROM generate_series(0, 249) AS g;
 
+SET client_min_messages = warning;
 CREATE INDEX facts_col_idx ON facts USING sift_col (id, k1, k2, k3, val);
 VACUUM (ANALYZE) facts, dim_a, dim_b, dim_c;
 CREATE TABLE hop_a (k1 integer NOT NULL, g integer NOT NULL, h integer NOT NULL);
@@ -72,6 +73,7 @@ INSERT INTO elem_facts
 SELECT g, jsonb_build_object('items', jsonb_build_array(jsonb_build_object('a', g % 10, 'b', g % 2, 'c', g / 3 % 10, 'd', g / 3 % 10 % 2)))
 FROM generate_series(1, 2000) AS g;
 CREATE INDEX elem_facts_col_idx ON elem_facts USING sift_col (id, doc) WITH (paths = 'doc.items[]{a int4, b int4, c int4, d int4}');
+RESET client_min_messages;
 VACUUM (ANALYZE) hop_a, hop_b, low, high, elem_facts;
 
 DO $$
