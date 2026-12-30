@@ -565,14 +565,6 @@ SiftStatus sift_check_filter(uint64 oid, const char *sql, Datum value, bool isnu
 			  sift_agg_vexpr_quals(CurrentMemoryContext, quals, 1, params, (SiftAggInput *)input,
 								   (SiftAggVexpr *)expr);
 	); }
-SiftStatus sift_check_metadata(TupleDesc desc, int att, uint64 *oid, int64 *typmod, int64 *length, bool *byval) {
-	Form_pg_attribute at = TupleDescAttr(desc, att - 1);
-	*oid = at->atttypid;
-	*typmod = at->atttypmod;
-	*length = at->attlen;
-	*byval = at->attbyval;
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_check_upper(int mask, PlannerInfo *root, int64 stage, RelOptInfo *input, RelOptInfo *output, void *extra, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		if (mask & 1)
 			sift_agg_topn_upper_paths(root, (UpperRelationKind)stage, input, output, extra);

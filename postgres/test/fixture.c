@@ -94,18 +94,6 @@ SiftStatus sift_check_output(int oid, Datum value, char **result, SiftErrBuf *er
 SiftStatus sift_check_exists(Datum value, const char *str, bool *result, SiftErrBuf *err) { SIFT_LEAF_TRY(*result = DatumGetBool(DirectFunctionCall2(jsonb_exists, value, CStringGetTextDatum(str)))); }
 SiftStatus sift_check_divide(int64 value, int scale, Datum *result, SiftErrBuf *err) { SIFT_LEAF_TRY(*result = NumericGetDatum(int64_div_fast_to_numeric(value, scale))); }
 
-SiftStatus
-sift_check_scale(Datum value, int scale, int64 *result, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		bool bad = false;
-		int64 p10 = 1;
-		for (int i = 0; i < scale; i++)
-			p10 *= 10;
-		*result = sift_numeric_int8(
-			sift_numeric_mul(DatumGetNumeric((Datum)value), int64_to_numeric(p10), &bad), &bad);
-	); }
-
 SiftStatus sift_check_output_info(int oid, uint64 *result, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		bool varlena;
 		Oid output;

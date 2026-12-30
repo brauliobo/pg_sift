@@ -388,18 +388,6 @@ SiftStatus sift_ca_aggref(bool flag0, Expr *arg0, List *arg1, List *arg2, List *
 					   .location = index0};
 		(*arg4) = ag;
 	); }
-SiftStatus sift_ca_list(bool flag0, bool flag1, bool flag2, void *arg0, void **arg1, List *arg2, int32 index0, int32 index1, uint32 oid1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		(*arg1) = index1 == 1	? (void *)list_make2(arg0, arg2)
-				  : index1 == 2 ? (void *)list_copy_tail((const List *)arg0, index0)
-				  : index1 == 3 ? (void *)list_copy((const List *)arg0)
-				  : index1 == 4 ? (void *)list_concat((List *)arg0, (List *)arg2)
-				  : index1 == 5 ? (list_free((List *)arg0), NULL)
-				  : index1 == 6 ? (bms_free((Bitmapset *)arg0), NULL)
-				  : flag0		? (void *)bms_add_member((Bitmapset *)arg0, index0)
-				  : flag1		? (void *)lappend_oid((List *)arg0, oid1)
-				  : flag2		? (void *)lappend_int((List *)arg0, index0)
-								: (void *)lappend((List *)arg0, arg2);
-	); }
 SiftStatus sift_ca_custom(bool flag0, bool flag1, bool *flag2, bool flag3, bool flag4, void **arg0, void **arg1, void **arg2, void **arg3, void *input_p0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		flag4	? (void)(((CustomScanState *)(*arg0))->custom_ps = (List *)(*arg1))
 		: flag0 ? (void)(((CustomScan *)(*arg0))->custom_scan_tlist = (List *)(*arg1))
