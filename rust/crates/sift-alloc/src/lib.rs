@@ -1,6 +1,12 @@
 #![forbid(unsafe_code)]
 
-//! Budget classes and pressure states of `core/memtrack.h`.
+//! Memory budgets, and the budget classes and pressure states of `core/memtrack.h`.
+
+mod budget;
+mod budget_vec;
+
+pub use budget::{Budget, Charge, Full, SharedBudget, Source};
+pub use budget_vec::BudgetVec;
 
 /// Memory budget class mirroring `SiftBudgetClass` in `src/core/memtrack.h`.
 #[repr(u8)]

@@ -1,4 +1,5 @@
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_alloc::Budget;
 use sift_host::SiftError;
 
 #[test]
@@ -9,6 +10,10 @@ fn error_roundtrips_through_err_buf() {
     assert_eq!(eb.status, SiftStatus::ErrLimit as u32);
     let decoded = SiftError::from_buf_text(SiftStatus::from_u32(eb.status), &eb);
     assert_eq!(decoded, err);
+
+    let full = SiftError::from(Budget::new(10).charge(11).unwrap_err());
+    assert_eq!(full.status(), SiftStatus::ErrLimit);
+    assert_eq!(full.to_string(), "memory budget is full (11 bytes needed, 10 free)");
 
     let arena = SiftError::arena_full(64, 16);
     arena.write_text_to_buf(&mut eb);
