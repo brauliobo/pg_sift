@@ -9,7 +9,7 @@ use core::ops::Range;
 use made::{GEN, PART, damage, noise, put_payload, text};
 use runs::Runs;
 use sift_f2_part::wide::{SiftWideChunkLoc, SiftWideGranIdx, SiftWideNonGranSeg, SiftWideStreamLoc};
-use sift_f2_part::{Codecs, INVALID_BLOCK_NUMBER, Part, SiftWideMeta};
+use sift_f2_part::{Codecs, INVALID_BLOCK_NUMBER, Part, PartAt, SiftWideMeta};
 use sift_f2_wire::page::{SiftPageType, crc32c};
 use sift_f2_wire::tags::{
     SIFT_PART_F21_WIDE, SIFT_PARTHDR_MAGIC, SIFT_PARTHDR_VERSION_2_4, SIFT_SEC_FLAG_INLINE, SiftPartHeaderData,
@@ -31,7 +31,7 @@ fn seal(bytes: &mut [u8], at: usize) {
 }
 
 /// A stream as stored: its header, the directory of its blocks, the blocks.
-fn stream(id: u32, raw: &[u8], compress: bool) -> Result<Vec<u8>, SiftError> {
+fn stream(version: u32, id: u32, raw: &[u8], compress: bool) -> Result<Vec<u8>, SiftError> {
     let blocks = raw.chunks(BLOCK);
     let data = 40 + 24 * blocks.len();
     let (mut dir, mut body) = (Vec::new(), Vec::new());
@@ -50,11 +50,16 @@ fn stream(id: u32, raw: &[u8], compress: bool) -> Result<Vec<u8>, SiftError> {
         body.extend(stored);
     }
     let nblocks = (dir.len() / 24) as u32;
-    let mut out = [0x5346_5753, 3, id, BLOCK as u32, nblocks, 0].map(u32::to_le_bytes).concat();
+    let mut out = [0x5346_5753, version, id, BLOCK as u32, nblocks, 0].map(u32::to_le_bytes).concat();
     out.extend((raw.len() as u64).to_le_bytes());
     out.extend(((data + body.len()) as u64).to_le_bytes());
+    if version == 1 {
+        seal(&mut out, 20);
+    }
     out.extend(dir);
-    seal(&mut out, 20);
+    if version > 1 {
+        seal(&mut out, 20);
+    }
     out.extend(body);
     Ok(out)
 }
@@ -72,8 +77,21 @@ struct Wide {
     streams: Vec<SiftWideStreamLoc>,
 }
 
-/// Two granules of two columns. The first column compresses, the second does not.
+/// Where the bytes of a wide part are.
+struct Index {
+    streams: Vec<SiftWideStreamLoc>,
+    nongran: [SiftWideNonGranSeg; 1],
+    granules: Vec<SiftWideGranIdx>,
+    chunks: Vec<SiftWideChunkLoc>,
+}
+
 fn wide() -> Result<Wide, SiftError> {
+    damaged(3, |_, _| ())
+}
+
+/// Two granules of two columns. The first column compresses, the second does not.
+/// `harm` changes the streams and the index before the checksum of the index is taken.
+fn damaged(version: u16, harm: impl FnOnce(&mut [u8], &mut Index)) -> Result<Wide, SiftError> {
     let dicts = noise(DICTS - 4);
     let mut heads = dicts.clone();
     let mut columns = [Vec::new(), Vec::new()];
@@ -112,23 +130,28 @@ fn wide() -> Result<Wide, SiftError> {
     let mut streams = Vec::new();
     let [first, second] = &columns;
     for (id, raw, compress) in [(u32::MAX, &heads, false), (0, first, true), (1, second, false)] {
-        let stored = stream(id, raw, compress)?;
+        let stored = stream(version.into(), id, raw, compress)?;
         streams.push(SiftWideStreamLoc { phys_off: phys.len() as u64, phys_len: stored.len() as u64 });
         phys.extend(stored);
     }
     let nongran = [SiftWideNonGranSeg { virt_off: 0, len: dicts.len() as u64, hdr_raw_off: 0 }];
-    let mut index = [0x5346_5749, 3, 2, 2, 1, chunks.len() as u32, 0, 0].map(u32::to_le_bytes).concat();
+    let mut at = Index { streams, nongran, granules, chunks };
+    harm(&mut phys, &mut at);
+    let Index { streams, nongran, granules, chunks } = at;
+    let head = [0x5346_5749, version.into(), 2, 2, 1, chunks.len() as u32, 0, 0];
+    let mut index = head.map(u32::to_le_bytes).concat();
     index.extend(encoded(&streams, 16, |s, dst| s.encode(dst)));
     index.extend(encoded(&nongran, 24, |s, dst| s.encode(dst)));
     index.extend(encoded(&granules, 32, |s, dst| s.encode(dst)));
     index.extend(encoded(&chunks, 24, |s, dst| s.encode(dst)));
-    seal(&mut index, 28);
+    let sum = crc32c(&index[if version == 1 { 32 } else { 0 }..]);
+    index[28..32].copy_from_slice(&sum.to_le_bytes());
     let index_at = phys.len();
     phys.extend(&index);
 
     let meta = SiftWideMeta {
         magic: 0x5346_5750,
-        version: 3,
+        version,
         flags: 0,
         nstreams: 2,
         ngranules: 2,
@@ -203,7 +226,7 @@ fn put_header(pages: &MemPages, logical: &[u8], extents: &[Extent], meta: &[u8])
 }
 
 fn open(pages: &MemPages) -> Result<Part<'_, MemPages, Runs>, SiftError> {
-    Part::open(pages, &Runs, HEADER, GEN, PART)
+    Part::open(pages, &Runs, PartAt::new(HEADER, GEN, PART))
 }
 
 fn read(part: &mut Part<'_, MemPages, Runs>, range: Range<usize>) -> Result<Vec<u8>, SiftError> {
@@ -262,4 +285,54 @@ fn neighbouring_reads_decode_a_block_once() {
     let before = wide.pages.misses();
     assert_eq!(read(&mut part, at + 500..at + 900).unwrap(), wide.logical[at + 500..at + 900]);
     assert_eq!(wide.pages.misses(), before);
+}
+
+/// Every read of the part, each of which may fail and none of which may panic.
+fn read_all(wide: &Wide) -> Result<(), SiftError> {
+    let mut part = open(&wide.pages)?;
+    let end = wide.logical.len();
+    for range in [0..1, 0..end, DICTS..DICTS + HEAD, chunk(0, 0), chunk(0, 1), chunk(1, 1), end - 1..end] {
+        read(&mut part, range)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_part_of_the_first_wide_version_reads() {
+    let wide = damaged(1, |_, _| ()).unwrap();
+    let mut part = open(&wide.pages).unwrap();
+    assert!(read(&mut part, 0..wide.logical.len()).unwrap() == wide.logical);
+    part.check().unwrap();
+}
+
+#[test]
+fn an_index_that_overflows_is_refused() {
+    let harms: [fn(&mut Index); 8] = [
+        |at| at.nongran[0].virt_off = u64::MAX - 8,
+        |at| at.nongran[0].len = u64::MAX,
+        |at| at.nongran[0].hdr_raw_off = u64::MAX - 8,
+        |at| at.granules[1].virt_off = u64::MAX - 8,
+        |at| at.granules[1].hdr_raw_off = u64::MAX - 8,
+        |at| at.chunks[1].virt_off = u32::MAX - 8,
+        |at| at.chunks[1].raw_off = u64::MAX - 8,
+        |at| at.streams[1].phys_off = u64::MAX - 8,
+    ];
+    for (i, harm) in harms.into_iter().enumerate() {
+        for version in [1, 3] {
+            let wide = damaged(version, |_, at| harm(at)).unwrap();
+            assert!(read_all(&wide).is_err(), "harm {i} of version {version}");
+        }
+    }
+}
+
+/// The first version keeps no checksum of the blocks of a stream.
+#[test]
+fn a_damaged_block_directory_without_checksum_is_refused() {
+    for (at, bytes) in [(0, u64::MAX - 8), (0, 1 << 40), (8, u64::MAX), (8, 1), (16, u64::MAX), (0, 0)] {
+        let wide = damaged(1, |phys, index| {
+            let from = index.streams[1].phys_off as usize + 40 + at;
+            phys[from..from + 8].copy_from_slice(&bytes.to_le_bytes());
+        });
+        assert!(read_all(&wide.unwrap()).is_err(), "{bytes:#x} at {at}");
+    }
 }

@@ -103,10 +103,20 @@ impl WidePart {
 
         let mut pos = WideIdxHdr::WIRE_SIZE;
         let streams = super::decode_wide_items(&blob, &mut pos, ih.nstreams as usize + 1)?;
-        let nongran = super::decode_wide_items(&blob, &mut pos, ih.n_nongran as usize)?;
-        let granules = super::decode_wide_items(&blob, &mut pos, ih.ngranules as usize)?;
-        let chunks = super::decode_wide_items(&blob, &mut pos, ih.n_chunks as usize)?;
+        let nongran: Vec<SiftWideNonGranSeg> = super::decode_wide_items(&blob, &mut pos, ih.n_nongran as usize)?;
+        let granules: Vec<SiftWideGranIdx> = super::decode_wide_items(&blob, &mut pos, ih.ngranules as usize)?;
+        let chunks: Vec<SiftWideChunkLoc> = super::decode_wide_items(&blob, &mut pos, ih.n_chunks as usize)?;
         let _marks: Vec<SiftWideAdaptiveMark> = super::decode_wide_items(&blob, &mut pos, ih.n_marks as usize)?;
+
+        let ends = |at: u64, len: u64| at.checked_add(len).is_some();
+        let addressable = m.block_size > 0
+            && ends(m.granules_sec_off, m.granules_sec_len)
+            && nongran.iter().all(|s| ends(s.virt_off, s.len) && ends(s.hdr_raw_off, s.len))
+            && granules.iter().all(|g| ends(g.virt_off, g.data_len.into()) && ends(g.hdr_raw_off, g.hdr_len.into()))
+            && chunks.iter().all(|c| c.virt_off.checked_add(c.len).is_some() && ends(c.raw_off, c.len.into()));
+        if !addressable {
+            return Err(corrupt("wide part footer index names bytes past the end of its streams"));
+        }
 
         let dirs = streams.iter().map(|_| None).collect();
         Ok(Self { meta: m, streams, dirs, recent: None, nongran, granules, chunks })
