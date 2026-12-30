@@ -268,16 +268,14 @@ unsafe fn overlay_open_inner(
             _pad: 0,
         };
         sift_pg_meta_map(m_ptr, &mut named)?;
-        for (k, pl) in opt_slice(plan.partlists, plan.npartitions.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
-            let pid = (*plan.partitions.add(k)).part_id;
-            for j in 0..pl.nparts.max(0) as usize {
-                let pd = pl.parts.add(j);
+        let plan_v = crate::f2::preagg::views::PlanSnapshotView::new(plan);
+        let partitions = plan_v.partitions();
+        for (k, pl) in plan_v.partlists().iter().enumerate() {
+            let pid = partitions[k].part_id;
+            for pd in crate::f2::preagg::views::PlanSnapshotView::partlist_parts(pl) {
                 let mut at = 0u32;
-                if !sift_f2s_gen_map_find(&named, (*pd).part_gen, &mut at)
-                    && !sift_pg_w5a_bridge_is_replacement(p_ptr, (*pd).part_gen)
+                if !sift_f2s_gen_map_find(&named, pd.part_gen, &mut at)
+                    && !sift_pg_w5a_bridge_is_replacement(p_ptr, pd.part_gen)
                 {
                     add_unnamed_slot(p_ptr, pd, pid, ptr::null());
                 }

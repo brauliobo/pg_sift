@@ -64,5 +64,6 @@ pub mod sdict;
 #[cfg(feature = "testing")]
 pub mod test_harness;
 pub mod topk;
+pub mod views;
 pub mod wire;
 pub(crate) use common::*;

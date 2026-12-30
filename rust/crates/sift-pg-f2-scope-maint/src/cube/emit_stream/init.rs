@@ -30,34 +30,26 @@ unsafe fn emit_stream_alloc_init(
         } else {
             SIFT_EMIT_STREAM_POOL_CAP
         };
-        let b = {
-            let mut uninit = Box::new(core::mem::MaybeUninit::new(
-                <SiftEmitStreamState as FromZeros>::new_zeroed(),
-            ));
-            let p = uninit.as_mut_ptr();
-            ptr::write(&raw mut (*p).keydir, Vec::new());
-            ptr::write(&raw mut (*p).topk_dir, Vec::new());
-            ptr::write(&raw mut (*p).l1_dayindex, Vec::new());
-            ptr::write(&raw mut (*p).l1_dayindex_src_sec, None);
-            let mut b = Box::from_raw(Box::into_raw(uninit).cast::<SiftEmitStreamState>());
-            b.mcxt = mcxt;
-            b.shard_mode = shard_mode;
-            b.desc_limit = cap;
-            b.wide = wide;
-            b.nrings = nrings;
-            b.has_time = has_time;
-            b.has_excl = has_excl;
-            b
-        };
-        let raw = Box::into_raw(b);
-        let st = crate::status_of(err, sift_f2a_emit_stream_register_reset(mcxt, raw.cast()));
-        if !st.is_ok() {
-            {
-                let _ = Box::from_raw(raw);
+        let mut state = <SiftEmitStreamState as FromZeros>::new_zeroed();
+        state.keydir = Vec::new();
+        state.topk_dir = Vec::new();
+        state.l1_dayindex = Vec::new();
+        state.l1_dayindex_src_sec = None;
+        state.mcxt = mcxt;
+        state.shard_mode = shard_mode;
+        state.desc_limit = cap;
+        state.wide = wide;
+        state.nrings = nrings;
+        state.has_time = has_time;
+        state.has_excl = has_excl;
+        let (raw, _owner) = match sift_pg_base::pg::mcxt::pg_own_box(mcxt, state) {
+            Ok(pair) => pair,
+            Err(e) => {
+                let st = crate::status_of(err, Err(e));
                 sift_f2a_mcxt_delete(mcxt);
+                return Err(st);
             }
-            return Err(st);
-        }
+        };
         let s = &mut *raw;
         let init_list = |items: &mut [(
             *mut SiftScopePoolC,

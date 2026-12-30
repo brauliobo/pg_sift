@@ -311,17 +311,17 @@ pub(crate) unsafe fn sift_rs_f2a_scope_write_months_ex(
         Ok(())
     }
 }
-unsafe fn same_cube_inline(
-    a: *const SiftScopeCubeAccC,
-    b: *const SiftScopeCubeAccC,
+fn same_cube_inline(
+    a: crate::f2::cube::views::CubeAccView<'_>,
+    b: crate::f2::cube::views::CubeAccView<'_>,
     eq_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
+    *eq_out = false;
+    let (ar, br) = (a.raw(), b.raw());
+    if ar.row_count != br.row_count || ar.has_time != br.has_time {
+        return Ok(());
+    }
     unsafe {
-        *eq_out = false;
-        let (ar, br) = (&*a, &*b);
-        if ar.row_count != br.row_count || ar.has_time != br.has_time {
-            return Ok(());
-        }
         let sa_d = palloc(1024, false).cast::<c_char>();
         let sb_d = palloc(1024, false).cast::<c_char>();
         let mut sa = StringInfoDataC {
@@ -336,9 +336,9 @@ unsafe fn same_cube_inline(
             maxlen: 1024,
             cursor: 0,
         };
-        let mut st = sift_rs_f2a_scube_write(ptr::from_mut(&mut sa).cast(), a);
+        let mut st = sift_rs_f2a_scube_write(ptr::from_mut(&mut sa).cast(), ar);
         if st.is_ok() {
-            st = sift_rs_f2a_scube_write(ptr::from_mut(&mut sb).cast(), b);
+            st = sift_rs_f2a_scube_write(ptr::from_mut(&mut sb).cast(), br);
         }
         if st.is_ok() && sa.len == sb.len {
             *eq_out = sift_pg_base::guard::opt_slice(sa.data.cast::<u8>(), sa.len as usize)
@@ -379,7 +379,11 @@ pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
         if mt.n > 0 {
             let mut reuse_all = false;
             if !opt.is_null() && mt.n == 1 {
-                same_cube_inline(all, &(*mt.e).cube, &mut reuse_all)?;
+                same_cube_inline(
+                    crate::f2::cube::views::CubeAccView::new(&*all),
+                    crate::f2::cube::views::CubeAccView::new(&(*mt.e).cube),
+                    &mut reuse_all,
+                )?;
             }
             if reuse_all {
                 let mid = (*mt.e).month_id;

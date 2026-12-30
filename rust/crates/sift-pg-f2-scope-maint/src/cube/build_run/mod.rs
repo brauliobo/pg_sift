@@ -88,6 +88,7 @@ pub struct RawCursors {
 }
 #[derive(Debug)]
 pub struct SiftSbldRawIterState {
+    owner: *mut sift_abi::handles::SiftRsOwned,
     c: RawCursors,
 }
 struct RawRd {

@@ -13,11 +13,10 @@ use crate::f2::cube::abi::{
     SiftScopeL2RootC, SiftScopeNewestC, SiftScopePoolBudgetC, SiftScopePoolC, SiftScopeSecEntryC,
     SiftScopeSectionC, SiftScopeTopKBlock64C, SiftScopeTopKBlockC, SiftScopeWriteC,
     SiftScopeYearCellC, SiftTopKHeapC, StringInfoDataC, sift_f2a_allocset_exact_create,
-    sift_f2a_bytes_read, sift_f2a_emit_stream_register_reset, sift_f2a_mcxt_delete,
-    sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_switch, sift_f2a_scope_write,
-    sift_f2a_scope_write_flat_fn, sift_f2a_scope_write_pad, sift_f2a_scpool_borrow_fn,
-    sift_f2a_scpool_read_fn, sift_f2a_scpool_write_cb_fn, sift_f2a_spill_stream_to_write,
-    sift_f2a_temp_file_limit,
+    sift_f2a_bytes_read, sift_f2a_mcxt_delete, sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_switch,
+    sift_f2a_scope_write, sift_f2a_scope_write_flat_fn, sift_f2a_scope_write_pad,
+    sift_f2a_scpool_borrow_fn, sift_f2a_scpool_read_fn, sift_f2a_scpool_write_cb_fn,
+    sift_f2a_spill_stream_to_write, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::dayblock::{sift_sday_free, sift_syear_free};
 use crate::f2::cube::dayblock_emit::{
@@ -369,21 +368,17 @@ pub unsafe fn sift_emit_stream_set_opt(st: *mut SiftEmitStreamState, opt: *mut S
         unsafe { (*st).opt = opt };
     }
 }
-pub unsafe extern "C" fn sift_rs_f2a_emit_stream_reset_cb(arg: *mut c_void) {
-    unsafe {
-        if arg.is_null() {
+impl Drop for SiftEmitStreamState {
+    fn drop(&mut self) {
+        if self.closed {
             return;
         }
-        let st = arg.cast::<SiftEmitStreamState>();
-        let closed = (*st).closed;
-        if closed {
-            return;
-        }
-        let mut b = Box::from_raw(st);
-        b.closed = true;
-        b.close_all_pools(true);
-        if !b.opt.is_null() {
-            let _ = sift_rs_f2a_opt_writers_close(&mut *b.opt, true);
+        self.closed = true;
+        unsafe {
+            self.close_all_pools(true);
+            if !self.opt.is_null() {
+                let _ = sift_rs_f2a_opt_writers_close(&mut *self.opt, true);
+            }
         }
     }
 }
@@ -392,10 +387,10 @@ unsafe fn stream_close(st: *mut SiftEmitStreamState, unwind: bool) {
         if st.is_null() {
             return;
         }
-        if (*st).closed {
+        let b = &mut *st;
+        if b.closed {
             return;
         }
-        let mut b = Box::from_raw(st);
         b.closed = true;
         if !b.topk_blk.data.is_null() {
             pfree(b.topk_blk.data);
@@ -406,7 +401,8 @@ unsafe fn stream_close(st: *mut SiftEmitStreamState, unwind: bool) {
         if !b.opt.is_null() {
             let _ = sift_rs_f2a_opt_writers_close(&mut *b.opt, unwind);
         }
-        sift_f2a_mcxt_delete(b.mcxt);
+        let mcxt = b.mcxt;
+        sift_f2a_mcxt_delete(mcxt);
     }
 }
 

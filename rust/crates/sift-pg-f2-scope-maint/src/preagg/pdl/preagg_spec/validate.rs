@@ -14,6 +14,7 @@ pub(super) fn preagg_spec(
         let store = (*base).store.cast();
         let mut phys_schema = *(sift_pdl_schema(store) as *const CColSchema);
         phys_schema.ncols = sift_pdl_store_ncols(store) as i32;
+        let schema_v = crate::f2::preagg::views::PreaggSchemaView::new(&phys_schema);
         let schema: *const CColSchema = &phys_schema;
         let mut d = PreaggDecl::default();
         if let Some(why) = read_decl(opt, &mut d)? {
@@ -46,7 +47,9 @@ pub(super) fn preagg_spec(
             let mut att = *indkey.add(i);
             let kind = if att > 0 {
                 let lf = i32::from(*base_leaf.add(att as usize));
-                sift_preagg_dimension_kind((*schema).cols.add(lf as usize).cast()) as i32
+                schema_v.col_i32(lf).map_or(0, |col| {
+                    sift_preagg_dimension_kind(core::ptr::from_ref(col).cast()) as i32
+                })
             } else {
                 let e = list_nth_ptr(exprs.cast(), expr_i);
                 expr_i += 1;
@@ -70,16 +73,14 @@ pub(super) fn preagg_spec(
         for pass in 0..2 {
             for i in 0..(d.paths.ndims as usize) {
                 let lf = paths.dim[i];
-                let is_fact =
-                    lf < phys_schema.ncols && (*phys_schema.cols.add(lf as usize)).parent < 0;
+                let col_opt = schema_v.col_i32(lf);
+                let is_fact = col_opt.is_some_and(|col| col.parent < 0);
                 if is_fact != (pass == 0) {
                     continue;
                 }
-                let kind = if lf < phys_schema.ncols {
-                    sift_preagg_dimension_kind(phys_schema.cols.add(lf as usize).cast()) as u8
-                } else {
-                    PDL_PDIM_DICT32
-                };
+                let kind = col_opt.map_or(PDL_PDIM_DICT32, |col| {
+                    sift_preagg_dimension_kind(core::ptr::from_ref(col).cast()) as u8
+                });
                 if !sift_rs_preagg_spec_add_dim(s, lf, kind) {
                     return Ok(Some("Too many dimensions.".to_owned()));
                 }
@@ -103,7 +104,9 @@ pub(super) fn preagg_spec(
             let mkind = if func == SPM_COUNT_STAR {
                 0
             } else {
-                sift_rs_preagg_spec_measure_kind(phys_schema.cols.add(mleaf as usize))
+                schema_v.col_i32(mleaf).map_or(0, |col| {
+                    sift_rs_preagg_spec_measure_kind(core::ptr::from_ref(col))
+                })
             };
             let mut cp = <SiftPreaggCondPredC as FromZeros>::new_zeroed();
             if paths.group < 0
@@ -158,13 +161,18 @@ pub(super) fn preagg_spec(
             } else {
                 -1
             };
-            if lf < 0
-                || !sift_rs_preagg_spec_add_dim(
+            if let Some(col) = schema_v.col_i32(lf) {
+                if !sift_rs_preagg_spec_add_dim(
                     s,
                     lf,
-                    sift_preagg_filter_kind(phys_schema.cols.add(lf as usize).cast()) as u8,
-                )
-            {
+                    sift_preagg_filter_kind(core::ptr::from_ref(col).cast()) as u8,
+                ) {
+                    return Ok(Some(
+                        "FILTER must read supported base columns that fit in the index dimensions."
+                            .to_owned(),
+                    ));
+                }
+            } else {
                 return Ok(Some(
                     "FILTER must read supported base columns that fit in the index dimensions."
                         .to_owned(),

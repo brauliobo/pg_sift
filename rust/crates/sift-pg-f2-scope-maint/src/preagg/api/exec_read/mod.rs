@@ -748,8 +748,11 @@ unsafe fn encode_dictionaries(
                 nrows
             };
             if bms_is_member(leaf, (*input).local_dicts.cast()) {
+                let schema_v = crate::f2::preagg::views::PreaggSchemaView::new(&*(*store).schema);
                 let strip = !(*store).headerless
-                    && (*(*(*store).schema).cols.add(ul)).r#type == SIFT_COLT_BYTEA;
+                    && schema_v
+                        .col(ul)
+                        .is_some_and(|c| c.r#type == SIFT_COLT_BYTEA);
                 if !sift_preagg_image_codes(
                     images.cast(),
                     leaf,

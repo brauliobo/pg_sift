@@ -463,7 +463,8 @@ pub unsafe fn sift_rs_f2a_sbld_raw_open(
     unsafe {
         let v = bld_view(&mut *b.cast_mut());
         let nruns = *v.nruns;
-        let mut state = Box::new(SiftSbldRawIterState {
+        let mut state = SiftSbldRawIterState {
+            owner: ptr::null_mut(),
             c: RawCursors {
                 sec: crate::f2::cube::empty_section(),
                 off: Vec::new(),
@@ -471,9 +472,11 @@ pub unsafe fn sift_rs_f2a_sbld_raw_open(
                 head: Vec::new(),
                 heap: sift_f2_cube::run_merge::RunMergeHeap::with_capacity(nruns as usize),
             },
-        });
+        };
         cursors_open(&v, 0, nruns, &mut state.c)?;
-        *out = Box::into_raw(state);
+        let (raw, owner) = sift_pg_base::pg::mcxt::pg_own_box(ptr::null_mut(), state)?;
+        (*raw).owner = owner;
+        *out = raw;
         Ok(())
     }
 }
@@ -539,6 +542,11 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
 }
 pub unsafe fn sift_rs_f2a_sbld_raw_close(it: *mut SiftSbldRawIterState) {
     if !it.is_null() {
-        unsafe { drop(Box::from_raw(it)) };
+        unsafe {
+            let owner = (*it).owner;
+            if !owner.is_null() {
+                sift_pg_base::pg::externs::sift_rs_owned_drop(owner);
+            }
+        }
     }
 }

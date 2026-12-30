@@ -74,14 +74,6 @@ pub unsafe extern "C" fn sift_rs_f2a_route_iter_next(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_rs_f2a_route_iter_close(arg: *mut c_void) {
-    unsafe {
-        sift_f2a_phase_visit_pck2(10);
-        if !arg.is_null() {
-            drop(Box::from_raw(arg.cast::<RouteIterState>()));
-        }
-    }
-}
 pub unsafe fn sift_rs_f2a_ent_route_iter_open(
     s: &SiftScopeSectionC,
     out: *mut *mut SiftPairIterC,
@@ -94,19 +86,16 @@ pub unsafe fn sift_rs_f2a_ent_route_iter_open(
         if !ok {
             return Ok(());
         }
-        let st_box = Box::new(RouteIterState {
-            v,
-            m_idx: 0,
-            cur_mem: 0,
-            pos: 0,
-            end: 0,
-        });
-        let raw = Box::into_raw(st_box).cast::<c_void>();
-        let st = sift_f2a_pck2_make_ent_route_iter(raw, out);
-        if !st.is_ok() {
-            drop(Box::from_raw(raw.cast::<RouteIterState>()));
-        }
-        st
+        sift_f2a_pck2_make_ent_route_iter(
+            RouteIterState {
+                v,
+                m_idx: 0,
+                cur_mem: 0,
+                pos: 0,
+                end: 0,
+            },
+            out,
+        )
     }
 }
 pub unsafe fn sift_rs_f2a_scope_member_iter_open(
@@ -183,6 +172,7 @@ pub unsafe fn sift_rs_f2a_pair_iter_diff(
 }
 /* ---- Lazy 1-block-cached SiftScopePairMap view over PairCheckpointV2 ---- */
 pub(crate) struct Pck2ProbeState {
+    owner: *mut sift_abi::handles::SiftRsOwned,
     mcxt: *mut HostMemCtx,
     s: *const SiftScopeSectionC,
     h: SiftPairCkptV2HdrC,
@@ -358,8 +348,8 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_probe_key_at(arg: *mut Pck2ProbeState, pos
 pub(crate) unsafe fn sift_rs_f2a_pck2_probe_close(arg: *mut Pck2ProbeState) {
     unsafe {
         sift_f2a_phase_visit_pck2(20);
-        if !arg.is_null() {
-            drop(Box::from_raw(arg));
+        if !arg.is_null() && !(*arg).owner.is_null() {
+            sift_pg_base::pg::externs::sift_rs_owned_drop((*arg).owner);
         }
     }
 }
@@ -429,7 +419,8 @@ pub unsafe fn sift_rs_f2a_pck2_pairmap(
         keys.sort_unstable();
         let nk = keys.len() as u32;
         let mcxt = sift_host_current_mcxt();
-        let state = Box::new(Pck2ProbeState {
+        let state = Pck2ProbeState {
+            owner: ptr::null_mut(),
             mcxt,
             s,
             h,
@@ -441,12 +432,16 @@ pub unsafe fn sift_rs_f2a_pck2_pairmap(
             cached_off: [0; (SIFT_PAIR_CKPT_V2_BLOCK as usize) + 1],
             cached_ords: Vec::new(),
             raw_buf: Vec::new(),
-        });
-        let raw = Box::into_raw(state).cast::<c_void>();
+        };
+        let (raw, owner) = match sift_pg_base::pg::mcxt::pg_own_box(mcxt, state) {
+            Ok(pair) => pair,
+            Err(e) => return crate::status_of(err, Err(e)),
+        };
+        (*raw).owner = owner;
         let st = crate::status_of(
             err,
             sift_f2a_pck2_init_probe(
-                raw,
+                raw.cast(),
                 h.nmembers as u32,
                 nk,
                 h.npairs,
@@ -458,7 +453,7 @@ pub unsafe fn sift_rs_f2a_pck2_pairmap(
             ),
         );
         if !st.is_ok() {
-            drop(Box::from_raw(raw.cast::<Pck2ProbeState>()));
+            sift_pg_base::pg::externs::sift_rs_owned_drop(owner);
         }
         let _ = sift_f2a_mcxt_switch;
         let _ = palloc;

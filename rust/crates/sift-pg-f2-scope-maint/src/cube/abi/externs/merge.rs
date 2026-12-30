@@ -216,9 +216,7 @@ pub unsafe fn sift_f2a_spill_stream_to_write(
         res
     })
 }
-sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_emit_stream_register_reset(mcxt: *mut HostMemCtx, st_raw: *mut c_void) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { crate::host::sift_host_mcxt_register_cb(mcxt, crate::f2::cube::emit_stream::sift_rs_f2a_emit_stream_reset_cb, st_raw, err,) });
-}
+sift_pg_base::pg_plain_fns! {}
 #[inline]
 pub unsafe fn sift_f2a_join_call_ref_fn(
     fn_ptr: *const c_void,

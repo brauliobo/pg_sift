@@ -36,6 +36,7 @@ pub mod soa_read;
 pub mod spec;
 pub mod trampoline;
 pub mod v2_join;
+pub mod views;
 pub use crate::preagg::derived::check as derived_check_ffi;
 pub use crate::preagg::derived::demand as derived_demand_ffi;
 pub use crate::preagg::derived::io as derived_io_ffi;

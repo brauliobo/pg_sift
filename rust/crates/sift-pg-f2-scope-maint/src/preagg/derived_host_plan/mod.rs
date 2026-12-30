@@ -159,24 +159,24 @@ pub(crate) unsafe fn sift_derived_source_part(
     vis: *mut c_void,
 ) -> SiftDerivedSourcePart {
     unsafe {
-        let pl = plan;
-        let entry = (*pl).partitions.add(i as usize);
-        let tv = (*pl).tails.add(i as usize);
+        let pv = crate::f2::preagg::views::PlanSnapshotView::new(&*plan);
+        let entry = &pv.partitions()[i as usize];
+        let tv = &pv.tails()[i as usize];
         let patched = att_bloom != 0
-            && (*tv).has_col_delta
+            && tv.has_col_delta
             && (crate::host::sift_col_delta_part_att_bloom(
                 base,
-                entry.cast(),
-                tv.cast(),
+                core::ptr::from_ref(entry).cast(),
+                core::ptr::from_ref(tv).cast(),
                 part.cast(),
                 vis.cast(),
-                (*pl).manifest_version,
+                pv.raw().manifest_version,
                 att_bloom,
             ) & att_bloom)
                 != 0;
         SiftDerivedSourcePart {
             part: *part,
-            part_id: (*entry).part_id as u32,
+            part_id: entry.part_id as u32,
             patched,
             reuse: false,
             unchanged: false,
@@ -206,25 +206,23 @@ pub(crate) unsafe fn sift_derived_sources(
         );
         let mut vis = [0u64; 73];
         att_bloom = open_cd_vis(base, att_bloom, vis.as_mut_ptr().cast());
-        let pl = plan;
-        for i in 0..(*pl).npartitions {
-            let list = &*(*pl).partlists.add(i as usize);
-            for j in 0..(list.nparts as usize) {
-                let part = list.parts.add(j);
-                if (*part).level > 0 {
+        let pv = crate::f2::preagg::views::PlanSnapshotView::new(&*plan);
+        for (i, list) in pv.partlists().iter().enumerate() {
+            for part in crate::f2::preagg::views::PlanSnapshotView::partlist_parts(list) {
+                if part.level > 0 {
                     let mut src = sift_derived_source_part(
                         base,
                         plan.cast(),
-                        i,
-                        part.cast(),
+                        i as c_int,
+                        core::ptr::from_ref(part).cast(),
                         att_bloom,
                         vis.as_mut_ptr().cast(),
                     );
                     src.unchanged =
-                        !unchanged.is_null() && sift_u64set_has(unchanged.cast(), (*part).part_gen);
+                        !unchanged.is_null() && sift_u64set_has(unchanged.cast(), part.part_gen);
                     sift_bsort_put_raw(
                         parts.cast(),
-                        (*part).part_gen,
+                        part.part_gen,
                         (&raw const src).cast(),
                         size_of::<SiftDerivedSourcePart>() as u32,
                     );
@@ -657,25 +655,26 @@ pub(crate) unsafe fn sift_host_derived_capture_epochs_pg(
 ) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CAPTURE_EPOCHS);
     unsafe {
-        let (pl, mut cap) = (plan, 0usize);
-        for i in 0..(*pl).npartitions {
-            cap += (*(*pl).partlists.add(i as usize)).nparts as usize;
-        }
-        (*ledger).validated.part_gen = (*pl).manifest_version;
+        let pv = crate::f2::preagg::views::PlanSnapshotView::new(&*plan);
+        let cap: usize = pv
+            .partlists()
+            .iter()
+            .map(|list| list.nparts.max(0) as usize)
+            .sum();
+        (*ledger).validated.part_gen = pv.raw().manifest_version;
         (*ledger).validated.count = 0;
         (*ledger).has_dv = false;
         if cap == 0 {
             return;
         }
         (*ledger).epochs = host_alloc_array::<SiftDerivedEpoch>(cap, false);
-        for i in 0..(*pl).npartitions {
-            let pid = (*(*pl).partitions.add(i as usize)).part_id as u32;
-            let list = &*(*pl).partlists.add(i as usize);
-            for j in 0..(list.nparts as usize) {
-                let part = list.parts.add(j);
-                if (*part).level > 0 {
-                    crate::host::sift_dv_refresh_desc(base_rel.cast(), part.cast_mut().cast());
-                    derived_epoch_add(&mut *ledger, pid, part.cast());
+        for (pe, list) in pv.partitions().iter().zip(pv.partlists().iter()) {
+            let pid = pe.part_id as u32;
+            for part in crate::f2::preagg::views::PlanSnapshotView::partlist_parts(list) {
+                if part.level > 0 {
+                    let p_ptr = core::ptr::from_ref(part);
+                    crate::host::sift_dv_refresh_desc(base_rel.cast(), p_ptr.cast_mut().cast());
+                    derived_epoch_add(&mut *ledger, pid, p_ptr.cast());
                 }
             }
         }

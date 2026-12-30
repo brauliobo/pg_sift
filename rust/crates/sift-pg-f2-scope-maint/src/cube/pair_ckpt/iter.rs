@@ -200,14 +200,6 @@ pub unsafe extern "C" fn sift_rs_f2a_pck2_iter_next(
         }
     }
 }
-pub unsafe fn sift_rs_f2a_pck2_iter_close(arg: *mut c_void) {
-    unsafe {
-        sift_f2a_phase_visit_pck2(7);
-        if !arg.is_null() {
-            drop(Box::from_raw(arg.cast::<Pck2IterState>()));
-        }
-    }
-}
 unsafe fn pck2_iter_open_opt(
     s: *const SiftScopeSectionC,
     start_member: Option<i64>,
@@ -220,7 +212,7 @@ unsafe fn pck2_iter_open_opt(
         }) else {
             return SiftStatus::Ok;
         };
-        let mut st_box = Box::new(Pck2IterState {
+        let mut st_box = Pck2IterState {
             s,
             h,
             blk_idx: 0,
@@ -233,7 +225,7 @@ unsafe fn pck2_iter_open_opt(
             keys_rem: 0,
             key_idx: 0,
             prev_key: 0,
-        });
+        };
         if let Some(start_member) = start_member
             && st_box.h.nblocks > 0
         {
@@ -279,12 +271,7 @@ unsafe fn pck2_iter_open_opt(
                 st_box.save_cur(&c);
             }
         }
-        let raw = Box::into_raw(st_box).cast::<c_void>();
-        let st = crate::status_of(err, sift_f2a_pck2_make_iter(raw, out));
-        if !st.is_ok() {
-            drop(Box::from_raw(raw.cast::<Pck2IterState>()));
-        }
-        st
+        crate::status_of(err, sift_f2a_pck2_make_iter(st_box, out))
     })
 }
 pub unsafe fn sift_rs_f2a_pck2_iter_open(
@@ -364,32 +351,21 @@ pub unsafe extern "C" fn sift_rs_f2a_spm_iter_next(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_rs_f2a_spm_iter_close(arg: *mut c_void) {
-    unsafe {
-        sift_f2a_phase_visit_pck2(10);
-        if !arg.is_null() {
-            drop(Box::from_raw(arg.cast::<SpmIterState>()));
-        }
-    }
-}
 pub unsafe fn sift_rs_f2a_spm_iter_open(
     pm: *const SiftScopePairMapC,
     out: *mut *mut SiftPairIterC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_pck2(11);
-        let st_box = Box::new(SpmIterState {
-            pm,
-            m_idx: 0,
-            span: SiftScopeMemberSpanC::default(),
-            pos: 0,
-        });
-        let raw = Box::into_raw(st_box).cast::<c_void>();
-        let st = sift_f2a_pck2_make_spm_iter(raw, out);
-        if !st.is_ok() {
-            drop(Box::from_raw(raw.cast::<SpmIterState>()));
-        }
-        st
+        sift_f2a_pck2_make_spm_iter(
+            SpmIterState {
+                pm,
+                m_idx: 0,
+                span: SiftScopeMemberSpanC::default(),
+                pos: 0,
+            },
+            out,
+        )
     }
 }
 pub unsafe fn sift_rs_f2a_spm_iter_open_from(
@@ -401,18 +377,15 @@ pub unsafe fn sift_rs_f2a_spm_iter_open_from(
         sift_f2a_phase_visit_pck2(11);
         let mut lb = 0u32;
         spm_member_lower_bound_res(&*pm, start_member, &mut lb)?;
-        let st_box = Box::new(SpmIterState {
-            pm,
-            m_idx: lb,
-            span: SiftScopeMemberSpanC::default(),
-            pos: 0,
-        });
-        let raw = Box::into_raw(st_box).cast::<c_void>();
-        let st = sift_f2a_pck2_make_spm_iter(raw, out);
-        if !st.is_ok() {
-            drop(Box::from_raw(raw.cast::<SpmIterState>()));
-        }
-        st
+        sift_f2a_pck2_make_spm_iter(
+            SpmIterState {
+                pm,
+                m_idx: lb,
+                span: SiftScopeMemberSpanC::default(),
+                pos: 0,
+            },
+            out,
+        )
     }
 }
 pub(super) struct RouteIterState {

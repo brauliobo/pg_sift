@@ -11,7 +11,8 @@ pub(crate) unsafe fn plan_col_delta_parts(
     plan: *const CPlanSnapshot,
 ) -> ColDeltaParts {
     unsafe {
-        let nparts = (*plan).npartitions;
+        let pv = crate::f2::preagg::views::PlanSnapshotView::new(&*plan);
+        let nparts = pv.raw().npartitions;
         if !sift_derived_track_col_delta(ops.cast()) {
             return ColDeltaParts {
                 nparts,
@@ -21,12 +22,12 @@ pub(crate) unsafe fn plan_col_delta_parts(
         }
         let mut cd_parts: *mut u32 = ptr::null_mut();
         let mut ncd: c_int = 0;
-        for i in 0..nparts {
-            if (*(*plan).tails.add(i as usize)).has_col_delta {
+        for (pe, tv) in pv.partitions().iter().zip(pv.tails().iter()) {
+            if tv.has_col_delta {
                 if cd_parts.is_null() {
                     cd_parts = host_alloc_array::<u32>(nparts.max(1) as usize, false);
                 }
-                *cd_parts.add(ncd as usize) = (*(*plan).partitions.add(i as usize)).part_id as u32;
+                *cd_parts.add(ncd as usize) = pe.part_id as u32;
                 ncd += 1;
             }
         }
@@ -64,13 +65,12 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
         let base_rel = (*base).rel;
         let mut vis = [0u64; 73];
         bloom = open_cd_vis(base_rel.cast(), bloom, vis.as_mut_ptr().cast());
-        let pl = plan;
+        let pv = crate::f2::preagg::views::PlanSnapshotView::new(&*plan);
         let mut count: c_int = 0;
-        for i in 0..(*pl).npartitions {
-            let list = &*(*pl).partlists.add(i as usize);
-            for j in 0..(list.nparts as usize) {
-                let part = list.parts.add(j);
-                if (*part).level == 0 {
+        for (i, list) in pv.partlists().iter().enumerate() {
+            let i = i as c_int;
+            for part in crate::f2::preagg::views::PlanSnapshotView::partlist_parts(list) {
+                if part.level == 0 {
                     continue;
                 }
                 #[cfg(feature = "testing")]
@@ -78,10 +78,10 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
                     sift_test_derived_l1_parts_walked += 1;
                 }
                 count += 1;
-                if !unchanged.is_null() && sift_u64set_has(unchanged.cast(), (*part).part_gen) {
+                if !unchanged.is_null() && sift_u64set_has(unchanged.cast(), part.part_gen) {
                     continue;
                 }
-                let old = sift_derived_record(ledger, (*part).part_gen);
+                let old = sift_derived_record(ledger, part.part_gen);
                 if old.is_null() {
                     return false;
                 }
@@ -89,7 +89,7 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
                     base_rel.cast(),
                     plan.cast(),
                     i,
-                    part.cast(),
+                    core::ptr::from_ref(part).cast(),
                     bloom,
                     vis.as_mut_ptr().cast(),
                 );

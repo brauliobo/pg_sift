@@ -23,6 +23,7 @@ use super::pg_leaf::{
 use super::twohop_rt::sift_f2s_join_via_step;
 #[derive(Debug)]
 pub struct ScopeSpool {
+    owner: *mut sift_abi::handles::SiftRsOwned,
     mem: *mut c_void,
     root_cx: *mut HostMemCtx,
     keys: Option<Box<ScopeSpool>>,
@@ -232,6 +233,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_new(
         let run_limit = bytes.max((budget / 4).min(MAX_ALLOC_SIZE));
         let keys = indexed.then(|| {
             Box::new(ScopeSpool {
+                owner: ptr::null_mut(),
                 mem: mem.cast(),
                 root_cx,
                 keys: None,
@@ -250,7 +252,8 @@ pub(crate) unsafe fn sift_rs_f2b_spool_new(
             })
         });
         sift_f2b_hook_mem_used(mem);
-        let boxed = Box::new(ScopeSpool {
+        let spool = ScopeSpool {
+            owner: ptr::null_mut(),
             mem: mem.cast(),
             root_cx,
             keys,
@@ -266,8 +269,10 @@ pub(crate) unsafe fn sift_rs_f2b_spool_new(
             comparisons: 0,
             run_limit,
             rows: rows_ptr.cast::<CSiftScopeMemberKey>(),
-        });
-        *spool_out = Box::into_raw(boxed);
+        };
+        let (raw, owner) = sift_pg_base::pg::mcxt::pg_own_box(root_cx, spool)?;
+        (*raw).owner = owner;
+        *spool_out = raw;
         Ok(())
     }
 }
@@ -378,7 +383,7 @@ pub(crate) unsafe fn sift_scope_spool_free(s_ptr: *mut ScopeSpool) {
         if s_ptr.is_null() {
             return;
         }
-        let mut s = Box::from_raw(s_ptr);
+        let s = &mut *s_ptr;
         sift_f2b_hook_log_pair_sort(
             s.total,
             s.passes,
@@ -400,11 +405,17 @@ pub(crate) unsafe fn sift_scope_spool_free(s_ptr: *mut ScopeSpool) {
         }
         if !s.file.is_null() {
             sift_host_buffile_close(s.file);
+            s.file = ptr::null_mut();
         }
         if !s.rows.is_null() {
             host_pfree(s.rows);
+            s.rows = ptr::null_mut();
         }
         let _ = s.root_cx;
+        let owner = s.owner;
+        if !owner.is_null() {
+            sift_pg_base::pg::externs::sift_rs_owned_drop(owner);
+        }
     }
 }
 struct SpoolRef(*mut ScopeSpool);

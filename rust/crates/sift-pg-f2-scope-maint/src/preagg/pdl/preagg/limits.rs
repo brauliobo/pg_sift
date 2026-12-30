@@ -134,19 +134,18 @@ pub(crate) unsafe fn sift_host_preagg_cd_load_part(
         if plan.is_null() || att_bloom == 0 {
             return Ok(ptr::null_mut());
         }
-        let p = unsafe { &*plan };
-        if p.tails.is_null() {
+        let Some(pv) = (unsafe { crate::f2::preagg::views::PlanSnapshotView::from_ptr(plan) })
+        else {
+            return Ok(ptr::null_mut());
+        };
+        let tails = pv.tails();
+        if tails.is_empty() {
             return Ok(ptr::null_mut());
         }
-        for (i, pe) in
-            unsafe { sift_pg_base::guard::opt_slice(p.partitions, p.npartitions as usize) }
-                .iter()
-                .enumerate()
-        {
+        for (pe, tv) in pv.partitions().iter().zip(tails.iter()) {
             if (pe.part_id as u32) != part_id {
                 continue;
             }
-            let tv = unsafe { &*p.tails.add(i) };
             if !tv.has_col_delta {
                 return Ok(ptr::null_mut());
             }
@@ -162,7 +161,7 @@ pub(crate) unsafe fn sift_host_preagg_cd_load_part(
                 part_gen,
                 att_bloom,
                 u64::from(ngranules),
-                p.manifest_version,
+                pv.raw().manifest_version,
             )?;
             return Ok(a);
         }

@@ -62,47 +62,48 @@ enum KeyDispatch {
     Stored(Option<SiftScopeL2RootC>),
 }
 
-unsafe fn classify_key_read(
+fn classify_key_read(
     mr: &SiftScopeMetaC,
     key_ord: u32,
     prefetched_root: Option<&SiftScopeL2RootC>,
 ) -> Result<KeyDispatch, SiftError> {
-    unsafe {
-        let has_overlay = !mr.delta_overlay.is_null();
-        let check_v3 = is_native_v3(mr) && key_ord < mr.hdr.nkeys;
-        if !has_overlay && !check_v3 {
-            return Ok(KeyDispatch::Stored(prefetched_root.copied()));
+    let mv = MetaView::new(mr);
+    let overlay = mv.delta_overlay();
+    let check_v3 = mv.is_native_v3() && key_ord < mv.hdr().nkeys;
+    if overlay.is_none() && !check_v3 {
+        return Ok(KeyDispatch::Stored(prefetched_root.copied()));
+    }
+    let r = match prefetched_root {
+        Some(r) => *r,
+        None => {
+            let mut scratch = SiftScopeL2RootC::default();
+            unsafe { *root_at(mr, key_ord, &mut scratch)? }
         }
-        let r = match prefetched_root {
-            Some(r) => *r,
-            None => {
-                let mut scratch = SiftScopeL2RootC::default();
-                *root_at(mr, key_ord, &mut scratch)?
-            }
-        };
-        if has_overlay {
-            let mut dord = u32::MAX;
-            let mut ov = ptr::null();
+    };
+    if let Some(ov_meta) = overlay {
+        let mut dord = u32::MAX;
+        let mut ov = ptr::null();
+        unsafe {
             sift_rs_f2a_scope_l2_find_ord(
-                &*mr.delta_overlay,
+                ov_meta,
                 r.scope_key,
                 ptr::null_mut(),
                 &mut dord,
                 &mut ov,
             )?;
-            if !ov.is_null() {
-                return Ok(KeyDispatch::Overlay(dord));
-            }
         }
-        if check_v3 && (r.flags & SIFT_L2_PART_LOCAL) != 0 {
-            return Ok(KeyDispatch::PartLocal(r));
+        if !ov.is_null() {
+            return Ok(KeyDispatch::Overlay(dord));
         }
-        Ok(KeyDispatch::Stored(Some(r)))
     }
+    if check_v3 && (r.flags & SIFT_L2_PART_LOCAL) != 0 {
+        return Ok(KeyDispatch::PartLocal(r));
+    }
+    Ok(KeyDispatch::Stored(Some(r)))
 }
 
 #[inline]
-unsafe fn dispatch_key_read<O>(
+fn dispatch_key_read<O>(
     mr: &SiftScopeMetaC,
     key_ord: u32,
     prefetched_root: Option<&SiftScopeL2RootC>,
@@ -111,14 +112,14 @@ unsafe fn dispatch_key_read<O>(
     on_part_local: impl FnOnce(&SiftScopeL2RootC, O) -> Result<(), SiftError>,
     on_stored: impl FnOnce(Option<SiftScopeL2RootC>, O) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    match unsafe { classify_key_read(mr, key_ord, prefetched_root) }? {
+    match classify_key_read(mr, key_ord, prefetched_root)? {
         KeyDispatch::Overlay(dord) => on_overlay(mr.delta_overlay, dord, ok_out),
         KeyDispatch::PartLocal(r) => on_part_local(&r, ok_out),
         KeyDispatch::Stored(r_opt) => on_stored(r_opt, ok_out),
     }
 }
 
-unsafe fn footer_count_off(
+fn footer_count_off(
     sec: &SiftScopeSectionC,
     meta_epoch: u64,
     rec_sz: u64,

@@ -82,6 +82,7 @@ struct PartSubEntry {
     st: SiftKeySubStateC,
 }
 pub(crate) struct PartSubCtx {
+    owner: *mut sift_abi::handles::SiftRsOwned,
     old: *const SiftScopeMetaC,
     blob_sec: *const SiftScopeSectionC,
     dir_off: u64,
@@ -93,6 +94,16 @@ pub(crate) struct PartSubCtx {
     dual_excl: bool,
     null_filt: bool,
     parts: Vec<PartSubEntry>,
+}
+impl Drop for PartSubCtx {
+    fn drop(&mut self) {
+        for e in &mut self.parts {
+            if e.loaded {
+                e.loaded = false;
+                unsafe { sift_scope_sub_state_free(&mut e.st) };
+            }
+        }
+    }
 }
 pub unsafe fn sift_rs_f2a_psub_begin(
     old: *const SiftScopeMetaC,
@@ -114,7 +125,8 @@ pub unsafe fn sift_rs_f2a_psub_begin(
                 Ok(v) => v,
                 Err(st) => return st,
             };
-        let ctx = Box::new(PartSubCtx {
+        let ctx = PartSubCtx {
+            owner: ptr::null_mut(),
             old,
             blob_sec,
             dir_off,
@@ -126,8 +138,13 @@ pub unsafe fn sift_rs_f2a_psub_begin(
             dual_excl: l2r.dual_excl,
             null_filt: l2r.null_filt,
             parts: Vec::new(),
-        });
-        *out = Box::into_raw(ctx).cast::<c_void>();
+        };
+        let (raw, owner) = match sift_pg_base::pg::mcxt::pg_own_box(ptr::null_mut(), ctx) {
+            Ok(pair) => pair,
+            Err(e) => return crate::status_of(err, Err(e)),
+        };
+        (*raw).owner = owner;
+        *out = raw.cast::<c_void>();
         SiftStatus::Ok
     })
 }
@@ -505,11 +522,9 @@ pub(crate) unsafe fn sift_psub_free(ctx_v: *mut PartSubCtx) {
         if ctx_v.is_null() {
             return;
         }
-        let mut ctx = Box::from_raw(ctx_v);
-        for e in &mut ctx.parts {
-            if e.loaded {
-                sift_scope_sub_state_free(&mut e.st);
-            }
+        let owner = (*ctx_v).owner;
+        if !owner.is_null() {
+            sift_pg_base::pg::externs::sift_rs_owned_drop(owner);
         }
     }
 }

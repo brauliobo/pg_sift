@@ -80,6 +80,7 @@ impl CowBlockBuf {
 }
 #[derive(Debug)]
 pub struct CowOverlayState {
+    owner: *mut sift_abi::handles::SiftRsOwned,
     mcxt: *mut HostMemCtx,
     sec: SiftScopeSectionC,
     h: SiftPairCkptV2HdrC,
@@ -92,6 +93,21 @@ pub struct CowOverlayState {
     mat_pool: [u64; 184],
     mat_sec: SiftScopeSectionC,
     has_mat: bool,
+}
+impl Drop for CowOverlayState {
+    fn drop(&mut self) {
+        unsafe {
+            if self.has_mat {
+                self.has_mat = false;
+                let _ = sift_f2a_scpool_close(self.mat_pool.as_mut_ptr().cast(), false);
+            }
+            if !self.edits.is_null() {
+                let edits = self.edits;
+                self.edits = ptr::null_mut();
+                let _ = sift_rs_f2a_spm_free(edits);
+            }
+        }
+    }
 }
 unsafe fn cow_decode_block(
     s: *const SiftScopeSectionC,

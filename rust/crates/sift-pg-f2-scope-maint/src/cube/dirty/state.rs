@@ -1,4 +1,5 @@
 use super::*;
+use crate::f2::cube::views::{CubeAccView, CubeAccViewMut};
 use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_scope_fold_repair(
     repair: &mut SiftScopeCubeAccC,
@@ -10,26 +11,20 @@ pub unsafe fn sift_scope_fold_repair(
     unsafe {
         let (rr, sr, ar, lr, seen_r) = (repair, &mut *src, &mut *all, loss, &mut *seen);
         let nmeas = u32::from(ar.shape.nmeas);
-        for m in 0..nmeas {
-            let leaf = &mut *rr.leaf.add(m as usize);
-            let sleaf = &*sr.leaf.add(m as usize);
+        let src_row_count = sr.row_count;
+        let ash = ar.shape;
+        CubeAccViewMut::new(rr).for_each_measure_pair(CubeAccView::new(sr), |m, leaf, sleaf| {
             if mm_test(lr.leaves, m)
-                && sr.row_count > sleaf.nnull
+                && src_row_count > sleaf.nnull
                 && (sleaf.zflags & SIFT_SLA_SKIP) == 0
             {
-                crate::f2::cube::extrema::ext_merge_leaf(
-                    &ar.shape,
-                    m,
-                    mm_test(*seen_r, m),
-                    leaf,
-                    sleaf,
-                );
+                crate::f2::cube::extrema::ext_merge_leaf(&ash, m, mm_test(*seen_r, m), leaf, sleaf);
                 mm_set(seen_r, m);
             }
             if mm_test(lr.float_leaves, m) && (sleaf.zflags & SIFT_SLA_SKIP) == 0 {
                 scube_leaf_add_f(leaf, sleaf.sum_f);
             }
-        }
+        });
         if mm_any(mm_or(lr.groups, lr.float_groups)) {
             let total_d = u32::from(ar.shape.ndims) + u32::from(ar.shape.nrollups);
             for d in 0..total_d {
@@ -69,13 +64,15 @@ pub unsafe fn sift_scope_fold_repair(
             }
         }
         for d in 0..u32::from(ar.shape.ndsets) {
-            if ((lr.dsets >> d) & 1) != 0 && !sr.dset[d as usize].is_null() {
-                let mut n = 0u32;
-                let ids = sift_scube_dset_ids(sr, d, &mut n);
-                if (*sr.dset[d as usize]).overflow {
-                    sift_scube_dset_append(rr, d, ptr::null(), 1);
-                } else {
-                    sift_scube_dset_append(rr, d, ids, n);
+            if ((lr.dsets >> d) & 1) != 0 {
+                if let Some(ds) = CubeAccView::new(sr).dset(d as usize) {
+                    let mut n = 0u32;
+                    let ids = sift_scube_dset_ids(sr, d, &mut n);
+                    if ds.overflow {
+                        sift_scube_dset_append(rr, d, ptr::null(), 1);
+                    } else {
+                        sift_scube_dset_append(rr, d, ids, n);
+                    }
                 }
             }
         }
@@ -90,8 +87,7 @@ pub unsafe fn sift_scope_apply_repair(
     unsafe {
         let (ar, rr, lr) = (&mut *all, repair, loss);
         let nmeas = u32::from(ar.shape.nmeas);
-        for m in 0..nmeas {
-            let (al, rl) = (&mut *ar.leaf.add(m as usize), &*rr.leaf.add(m as usize));
+        CubeAccViewMut::new(ar).for_each_measure_pair(CubeAccView::new(rr), |m, al, rl| {
             if mm_test(lr.float_leaves, m) {
                 al.sum_f = rl.sum_f;
                 al.zflags |= rl.zflags & SIFT_SLA_SKIP;
@@ -102,7 +98,7 @@ pub unsafe fn sift_scope_apply_repair(
                 al.min_cnt = rl.min_cnt;
                 al.max_cnt = rl.max_cnt;
             }
-        }
+        });
         if mm_any(mm_or(lr.groups, lr.float_groups)) {
             let total_d = u32::from(ar.shape.ndims) + u32::from(ar.shape.nrollups);
             let (ash, rsh) = (ar.shape, rr.shape);

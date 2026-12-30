@@ -1,6 +1,7 @@
 use super::*;
 use crate::f2::cube::abi::SiftScopeWriteC;
 use crate::f2::cube::emit_stream::sift_emit_stream_abort;
+use crate::f2::cube::views::MetaView;
 use crate::f2::cube::wire::si_append;
 use sift_f2_scope_store::delta_journal::{BoundedDeltaBuf, dj_max_raw_bytes, dj_should_compact};
 use sift_pg_base::zero::FromZeros;
@@ -38,8 +39,8 @@ pub(super) unsafe fn refresh_try_delta_journal(
     unsafe {
         *used_out = false;
         let (oldr, freshr) = (&*old, &*fresh);
-        let ov = oldr.delta_overlay;
-        let ov_nkeys = if !ov.is_null() { (*ov).hdr.nkeys } else { 0 };
+        let ov = MetaView::new(oldr).delta_overlay();
+        let ov_nkeys = ov.map_or(0, |m| m.hdr.nkeys);
         let max_keys = ((u64::from(oldr.hdr.nkeys) * 15) / 100) as u32;
         if !track_pcontrib
             || !sinfo.delta_journal_ok
@@ -62,22 +63,25 @@ pub(super) unsafe fn refresh_try_delta_journal(
         {
             return Ok(());
         }
-        for i in 0..snap.nplans {
-            let pl = &*snap.plans.add(i as usize);
+        let plans = sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize);
+        for (i, pl) in plans.iter().enumerate() {
             if pl.old.is_null() || pl.from_overlay || pl.old_ord >= oldr.hdr.nkeys {
                 return Ok(());
             }
-            if i > 0 {
-                let prev = &*snap.plans.add((i - 1) as usize);
-                if pl.old_ord <= prev.old_ord {
-                    return Ok(());
-                }
+            if i > 0 && pl.old_ord <= plans[i - 1].old_ord {
+                return Ok(());
             }
-            if !ov.is_null() {
+            if let Some(ov_meta) = ov {
                 let mut tmp_r = SiftScopeL2RootC::default();
                 let mut tmp_o = 0u32;
                 let mut found_p = ptr::null();
-                sift_rs_f2a_scope_l2_find_ord(&*ov, pl.key, &mut tmp_r, &mut tmp_o, &mut found_p)?;
+                sift_rs_f2a_scope_l2_find_ord(
+                    ov_meta,
+                    pl.key,
+                    &mut tmp_r,
+                    &mut tmp_o,
+                    &mut found_p,
+                )?;
                 if !found_p.is_null() {
                     return Ok(());
                 }
@@ -112,8 +116,9 @@ pub(super) unsafe fn refresh_try_delta_journal(
         let mut ov_pcur: SiftPcontribCursorC = FromZeros::new_zeroed();
         let mut old_pcur: SiftPcontribCursorC = FromZeros::new_zeroed();
         let mut fresh_pcur: SiftPcontribCursorC = FromZeros::new_zeroed();
-        if !ov.is_null() {
-            sift_rs_f2a_pcontrib_cursor_init(&raw mut ov_pcur, ov)?;
+        let ov_ptr = ov.map_or(ptr::null(), ptr::from_ref);
+        if let Some(ov_meta) = ov {
+            sift_rs_f2a_pcontrib_cursor_init(&raw mut ov_pcur, ov_meta)?;
         }
         sift_rs_f2a_pcontrib_cursor_init(&raw mut old_pcur, old)?;
         sift_rs_f2a_pcontrib_cursor_init(&raw mut fresh_pcur, fresh)?;
@@ -141,18 +146,19 @@ pub(super) unsafe fn refresh_try_delta_journal(
         let mut res: Result<(), sift_host::SiftError> = Ok(());
         while res.is_ok() && !dj_state.exceeded() && (ovi < ov_nkeys || ip < snap.nplans) {
             let mut ovbuf = SiftScopeL2RootC::default();
-            let (_, step) = match peek_merge_step(ov, ovi, ov_nkeys, &mut ovbuf, ip, snap, key_cx) {
-                Ok(v) => v,
-                Err(e) => {
-                    res = Err(e);
-                    break;
-                }
-            };
+            let (_, step) =
+                match peek_merge_step(ov_ptr, ovi, ov_nkeys, &mut ovbuf, ip, snap, key_cx) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        res = Err(e);
+                        break;
+                    }
+                };
             let prev_cx = step.prev_cx;
             res = step.res.and_then(|()| {
                 if step.take_left {
                     let pcw_opt = Some((ptr::from_mut(delta_pcw), out_keys, &raw mut ov_pcur));
-                    copy_key_and_pcontrib(dst, (ov, ovi, &ovbuf), None, pcw_opt)?;
+                    copy_key_and_pcontrib(dst, (ov_ptr, ovi, &ovbuf), None, pcw_opt)?;
                     out_keys += 1;
                     ovi += 1;
                 } else {

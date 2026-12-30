@@ -226,11 +226,16 @@ pub(super) fn detect_dual_excl_leaf(
 ) -> i16 {
     unsafe {
         let mut cands = Vec::<CDualExclCand>::with_capacity(store.ncols.max(1) as usize);
-        let cols = (*store.schema).cols;
+        let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*store.schema);
         let direct_fn = shapes.direct.unwrap();
         let shape_fn = shapes.shape.unwrap();
-        for i in 0..store.ncols.max(0) {
-            let d = &*cols.add(i as usize);
+        for (idx, d) in schema
+            .cols()
+            .iter()
+            .take(store.ncols.max(0) as usize)
+            .enumerate()
+        {
+            let i = idx as i32;
             let is_ts = d.r#type == SIFT_COLT_TIMESTAMPTZ
                 || d.r#type == SIFT_COLT_TIMESTAMP
                 || d.r#type == SIFT_COLT_DATE;
@@ -269,11 +274,12 @@ pub(super) fn pick_rings(
             return;
         }
         let mut cand = Vec::<SiftScopeRingCandC>::with_capacity(store.ncols.max(1) as usize);
-        let cols = (*store.schema).cols;
+        let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*store.schema);
+        let cols = schema.cols();
         let direct_fn = shapes.direct.unwrap();
         let shape_fn = shapes.shape.unwrap();
-        for i in 0..store.ncols.max(0) {
-            let d = &*cols.add(i as usize);
+        for (idx, d) in cols.iter().take(store.ncols.max(0) as usize).enumerate() {
+            let i = idx as i32;
             let kind = sift_f2s_ring_kind(core::ptr::from_ref(d).cast());
             if kind == 0
                 || i == cfg.member_leaf
@@ -306,7 +312,7 @@ pub(super) fn pick_rings(
         )) as i32;
         for q in 1..cfg.nrings.clamp(0, 4) as usize {
             cfg.ring_leaf[q - 1] = i32::from(spec.extra_leaf[q - 1]);
-            let col = &*cols.add(cfg.ring_leaf[q - 1] as usize);
+            let col = &cols[cfg.ring_leaf[q - 1] as usize];
             cfg.ring_unit[q - 1] = if col.r#type == SIFT_COLT_DATE {
                 USECS_PER_DAY
             } else {
@@ -367,10 +373,11 @@ pub(super) fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpec) {
             )
             .cast();
         }
-        let stats = scan.stats.cast::<CScopeLeafStats>();
-        let cols = (*store.schema).cols;
-        for l in 0..store.ncols.max(0) {
-            let d = &*cols.add(l as usize);
+        let ncols = store.ncols.max(0) as usize;
+        let stats = sift_pg_base::guard::opt_slice_mut(scan.stats.cast::<CScopeLeafStats>(), ncols);
+        let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*store.schema);
+        for (idx, (d, st)) in schema.cols().iter().zip(stats.iter_mut()).enumerate() {
+            let l = idx as i32;
             let ring = cfg.time_leaf >= 0
                 && !cfg.explicit_rings
                 && sift_f2s_ring_kind(core::ptr::from_ref(d).cast()) != 0;
@@ -380,7 +387,6 @@ pub(super) fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpec) {
                     || d.r#type == SIFT_COLT_TIMESTAMP
                     || d.r#type == SIFT_COLT_DATE
                     || d.r#type == SIFT_COLT_BOOL);
-            let st = &mut *stats.add(l as usize);
             st.dimension = sift_f2s_dim_zones(store, cfg, l);
             st.shape_needed = st.dimension
                 || ((ring || excl)
@@ -392,14 +398,14 @@ pub(super) fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpec) {
         for i in 0..nparts {
             let p = sift_f2s_cursor_part(core::ptr::from_mut(scan).cast(), i);
             let s = (*p).s.cast::<CScopeSlotFull>();
-            for l in 0..store.ncols.max(0) {
-                (*stats.add(l as usize)).inexact |= !sift_f2s_dim_leaf_exact_all(p, l);
+            for (idx, st) in stats.iter_mut().enumerate() {
+                st.inexact |= !sift_f2s_dim_leaf_exact_all(p, idx as i32);
             }
             let ng = (*s).ng;
             for g in 0..ng {
                 let rows = u32::from((*sift_f2s_slot_gdesc(p, s.cast(), g)).nrows);
-                for l in 0..store.ncols.max(0) {
-                    let st = &mut *stats.add(l as usize);
+                for (idx, st) in stats.iter_mut().enumerate() {
+                    let l = idx as i32;
                     if !st.shape_needed {
                         continue;
                     }

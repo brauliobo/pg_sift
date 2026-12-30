@@ -264,9 +264,15 @@ unsafe fn em_slot_to_cube(
         dr.time_min_cnt = u64::from(h.time_min_cnt);
         dr.time_max_cnt = u64::from(h.time_max_cnt);
         dr.has_time = slot_has_time(h);
-        for m in 0..u32::from(a.shape.nmeas) {
-            let mi = m as usize;
-            let (l, elm) = (&mut *dr.leaf.add(mi), &*el.add(mi));
+        let el_slice = sift_pg_base::guard::opt_slice(el, usize::from(a.shape.nmeas));
+        let mut dr_view = crate::f2::cube::views::CubeAccViewMut::new(dr);
+        for (mi, (l, elm)) in dr_view
+            .measures_mut()
+            .iter_mut()
+            .zip(el_slice.iter())
+            .enumerate()
+        {
+            let m = mi as u32;
             let fl = mm_test(a.shape.float_meas, m);
             l.zflags = (if fl { SIFT_SLA_FLOAT } else { 0 })
                 | (if mm_test(h.skip_mask, m) {
@@ -291,20 +297,22 @@ unsafe fn em_slot_to_cube(
             }
             if mm_test(h.bin_mask, m) {
                 let bn = em_slot_bins(a, slot.cast_mut(), a.bin_slot[mi]);
-                ptr::copy_nonoverlapping(bn, l.bin_n.as_mut_ptr(), 5);
+                l.bin_n
+                    .copy_from_slice(sift_pg_base::guard::opt_slice(bn, 5));
             }
         }
         if !a.slot_dims.is_null() {
             let sd = em_slot_dims(a, slot_dim_slot(h));
-            for i in 0..(a.ndim_all as usize) {
-                sift_sdim_sort(&a.shape, sd.add(i));
+            let sd_slice = sift_pg_base::guard::opt_slice_mut(sd, a.ndim_all as usize);
+            for dim in sd_slice.iter_mut() {
+                sift_sdim_sort(&a.shape, dim);
             }
-            for d in 0..usize::from(a.shape.ndims) {
-                dr.dim[d] = *sd.add(d);
-            }
-            for r in 0..usize::from(a.shape.nrollups) {
-                dr.rollup[r] = *sd.add(usize::from(a.shape.ndims) + r);
-            }
+            let ndims = usize::from(a.shape.ndims);
+            let nrollups = usize::from(a.shape.nrollups);
+            dr_view.dims_mut().copy_from_slice(&sd_slice[..ndims]);
+            dr_view
+                .rollups_mut()
+                .copy_from_slice(&sd_slice[ndims..ndims + nrollups]);
         }
         Ok(())
     }

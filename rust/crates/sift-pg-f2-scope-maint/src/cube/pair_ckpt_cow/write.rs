@@ -210,15 +210,8 @@ pub unsafe fn sift_rs_f2a_cow_materialize(
 }
 pub(crate) unsafe fn sift_rs_f2a_cow_close(arg: *mut CowOverlayState) {
     unsafe {
-        if arg.is_null() {
-            return;
-        }
-        let mut p = Box::from_raw(arg);
-        if p.has_mat {
-            let _ = sift_f2a_scpool_close(p.mat_pool.as_mut_ptr().cast(), false);
-        }
-        if !p.edits.is_null() {
-            let _ = sift_rs_f2a_spm_free(p.edits);
+        if !arg.is_null() && !(*arg).owner.is_null() {
+            sift_pg_base::pg::externs::sift_rs_owned_drop((*arg).owner);
         }
     }
 }
@@ -248,7 +241,8 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
         let repeat =
             (h.flags & SIFT_PCK2_MULT) != 0 || (!edits.is_null() && { sift_spm_has_repeat(edits) });
         let nkeys = hint_nkeys + if !edits.is_null() { (*edits).nkeys } else { 0 };
-        let state = Box::new(CowOverlayState {
+        let state = CowOverlayState {
+            owner: ptr::null_mut(),
             mcxt,
             sec: *s,
             h,
@@ -261,11 +255,13 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
             mat_pool: [0u64; 184],
             mat_sec: crate::f2::cube::empty_section(),
             has_mat: false,
-        });
-        let raw = Box::into_raw(state).cast();
-        let st = sift_f2a_cow_init_probe(raw, h.nmembers as u32, nkeys, h.npairs, repeat, out);
+        };
+        let (raw, owner) = sift_pg_base::pg::mcxt::pg_own_box(mcxt, state)?;
+        (*raw).owner = owner;
+        let st =
+            sift_f2a_cow_init_probe(raw.cast(), h.nmembers as u32, nkeys, h.npairs, repeat, out);
         if !st.is_ok() {
-            drop(Box::from_raw(raw.cast::<CowOverlayState>()));
+            sift_pg_base::pg::externs::sift_rs_owned_drop(owner);
         }
         st
     }

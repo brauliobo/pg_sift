@@ -9,30 +9,35 @@ pub unsafe fn sift_rs_f2a_scope_gidx_part(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mr = &*m;
-        if is_native_v3(mr) {
+        let mv = MetaView::new(mr);
+        if mv.is_native_v3() {
             return sift_rs_f2a_v3_gidx_part(m, u64::from(gidx), part_gen, granule_id, found_out);
         }
-        let (mut lo, mut hi) = (0u32, mr.hdr.nparts);
-        let mut entry = SiftScopePartMapEntryC::default();
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let part = match part_at(mr, mid, &mut entry) {
-                Ok(p) => &*p,
-                Err(e) => return Err(e),
-            };
-            if part.base_granule_idx + part.ngranules <= gidx {
-                lo = mid + 1;
-            } else {
-                hi = mid;
+        let part_entry = if !mv.parts().is_empty() {
+            let parts = mv.parts();
+            let lo = parts.partition_point(|p| p.base_granule_idx + p.ngranules <= gidx);
+            parts.get(lo).copied()
+        } else {
+            let (mut lo, mut hi) = (0u32, mv.hdr().nparts);
+            let mut entry = SiftScopePartMapEntryC::default();
+            while lo < hi {
+                let mid = lo + (hi - lo) / 2;
+                let part = &*part_at(mr, mid, &mut entry)?;
+                if part.base_granule_idx + part.ngranules <= gidx {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
             }
-        }
-        if lo == mr.hdr.nparts {
+            if lo == mv.hdr().nparts {
+                None
+            } else {
+                Some(*part_at(mr, lo, &mut entry)?)
+            }
+        };
+        let Some(part) = part_entry else {
             *found_out = false;
             return Ok(());
-        }
-        let part = match part_at(mr, lo, &mut entry) {
-            Ok(p) => &*p,
-            Err(e) => return Err(e),
         };
         if part.base_granule_idx > gidx || part.part_gen == 0 {
             *found_out = false;
@@ -88,26 +93,20 @@ pub unsafe fn sift_rs_f2a_scope_node_refs(
         Ok(())
     }
 }
-pub(super) unsafe fn find_overlay_root(
+pub(super) fn find_overlay_root(
     mr: &SiftScopeMetaC,
     scope_key: i64,
     scratch: &mut SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> Result<Option<*const SiftScopeL2RootC>, SiftStatus> {
-    if mr.delta_overlay.is_null() {
+    let Some(ov_meta) = MetaView::new(mr).delta_overlay() else {
         return Ok(None);
-    }
+    };
     let mut ov = ptr::null();
     crate::check_status(unsafe {
         crate::status_of(
             err,
-            sift_rs_f2a_scope_l2_find_ord(
-                &*mr.delta_overlay,
-                scope_key,
-                scratch,
-                ptr::null_mut(),
-                &mut ov,
-            ),
+            sift_rs_f2a_scope_l2_find_ord(ov_meta, scope_key, scratch, ptr::null_mut(), &mut ov),
         )
     })?;
     Ok((!ov.is_null()).then_some(ov))

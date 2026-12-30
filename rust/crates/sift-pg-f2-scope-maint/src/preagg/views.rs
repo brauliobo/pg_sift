@@ -1,0 +1,115 @@
+//! Borrowed boundary views over `CColSchema` (`SiftColSchema`) and `CPlanSnapshot`.
+//!
+//! Centralizes FFI pointer+length slice construction so preagg and scope-store
+//! callers use safe slice indexing/iterators instead of `.add(i)` pointer math.
+
+use crate::shared::CPlanSnapshot;
+use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_f2_storage::host::CColSchema;
+use sift_pg_table::types::{CColDef, CSiftPartTailView, CSiftPartitionEntry, CStorePlanPartList};
+
+/// Borrowed view over a `CColSchema` (`SiftColSchema`) column table.
+#[derive(Copy, Clone, Debug)]
+pub struct PreaggSchemaView<'a>(&'a CColSchema);
+
+impl<'a> PreaggSchemaView<'a> {
+    #[inline]
+    pub const fn new(raw: &'a CColSchema) -> Self {
+        Self(raw)
+    }
+
+    /// Borrows `ptr` as a `PreaggSchemaView` if non-null.
+    ///
+    /// # Safety
+    /// If non-null, `ptr` must point to a valid, initialized `CColSchema`
+    /// whose `cols` array outlives `'a`.
+    #[inline]
+    pub unsafe fn from_ptr(ptr: *const CColSchema) -> Option<Self> {
+        if ptr.is_null() {
+            None
+        } else {
+            Some(Self(unsafe { &*ptr }))
+        }
+    }
+
+    #[inline]
+    pub const fn raw(&self) -> &'a CColSchema {
+        self.0
+    }
+
+    #[inline]
+    pub fn ncols(&self) -> usize {
+        self.0.ncols.max(0) as usize
+    }
+
+    #[inline]
+    pub fn cols(&self) -> &'a [CColDef] {
+        unsafe { opt_slice(self.0.cols, self.ncols()) }
+    }
+
+    #[inline]
+    pub fn col(&self, idx: usize) -> Option<&'a CColDef> {
+        self.cols().get(idx)
+    }
+
+    #[inline]
+    pub fn col_i32(&self, idx: i32) -> Option<&'a CColDef> {
+        usize::try_from(idx).ok().and_then(|i| self.col(i))
+    }
+}
+
+/// Borrowed view over a `CPlanSnapshot` partition/partlist/tail table.
+#[derive(Copy, Clone, Debug)]
+pub struct PlanSnapshotView<'a>(&'a CPlanSnapshot);
+
+impl<'a> PlanSnapshotView<'a> {
+    #[inline]
+    pub const fn new(raw: &'a CPlanSnapshot) -> Self {
+        Self(raw)
+    }
+
+    /// Borrows `ptr` as a `PlanSnapshotView` if non-null.
+    ///
+    /// # Safety
+    /// If non-null, `ptr` must point to a valid, initialized `CPlanSnapshot`
+    /// whose partition arrays outlive `'a`.
+    #[inline]
+    pub unsafe fn from_ptr(ptr: *const CPlanSnapshot) -> Option<Self> {
+        if ptr.is_null() {
+            None
+        } else {
+            Some(Self(unsafe { &*ptr }))
+        }
+    }
+
+    #[inline]
+    pub const fn raw(&self) -> &'a CPlanSnapshot {
+        self.0
+    }
+
+    #[inline]
+    pub fn npartitions(&self) -> usize {
+        self.0.npartitions.max(0) as usize
+    }
+
+    #[inline]
+    pub fn partitions(&self) -> &'a [CSiftPartitionEntry] {
+        unsafe { opt_slice(self.0.partitions, self.npartitions()) }
+    }
+
+    #[inline]
+    pub fn partlists(&self) -> &'a [CStorePlanPartList] {
+        unsafe { opt_slice(self.0.partlists, self.npartitions()) }
+    }
+
+    #[inline]
+    pub fn tails(&self) -> &'a [CSiftPartTailView] {
+        unsafe { opt_slice(self.0.tails, self.npartitions()) }
+    }
+
+    #[inline]
+    pub fn partlist_parts(list: &'a CStorePlanPartList) -> &'a [CSiftPartDesc] {
+        unsafe { opt_slice(list.parts, list.nparts.max(0) as usize) }
+    }
+}

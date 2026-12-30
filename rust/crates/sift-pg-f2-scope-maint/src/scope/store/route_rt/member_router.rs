@@ -77,33 +77,40 @@ pub(super) unsafe fn router_of(
             SiftStatus::Ok
         });
         let r = &mut *r_ptr;
-        for e in 0..m.hdr.nparts {
+        let mv = crate::f2::cube::views::MetaView::new(m);
+        let route_parts = opt_slice_mut(r.parts, mv.hdr().nparts as usize);
+        let direct_parts = mv.parts();
+        for e in 0..mv.hdr().nparts {
             let mut pe = SiftScopePartMapEntryC::default();
-            let pp = sift_scope_part_at(m, e, &mut pe);
-            if (*pp).part_gen != 0 {
+            let pp = if let Some(entry) = direct_parts.get(e as usize) {
+                entry
+            } else {
+                &*sift_scope_part_at(m, e, &mut pe)
+            };
+            if pp.part_gen != 0 {
                 let idx = r.nparts as usize;
                 r.nparts += 1;
-                *r.parts.add(idx) = CSiftScopeRoutePart {
-                    part_gen: (*pp).part_gen,
-                    base_granule_idx: (*pp).base_granule_idx,
+                route_parts[idx] = CSiftScopeRoutePart {
+                    part_gen: pp.part_gen,
+                    base_granule_idx: pp.base_granule_idx,
                     phys_first: sift_v3_part_phys_first_at(m, e),
-                    ngranules: (*pp).ngranules,
-                    wanted: sift_rmask_want_span(mask, (*pp).base_granule_idx, (*pp).ngranules),
+                    ngranules: pp.ngranules,
+                    wanted: sift_rmask_want_span(mask, pp.base_granule_idx, pp.ngranules),
                     pad: [0; 3],
                 };
             }
         }
         sift_rs_f2b_route_sort_parts(r.parts, r.nparts);
-        for (i, list) in opt_slice(plan.partlists, plan.npartitions.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
-            if sift_pg_w5b_part_l0_head(rel, plan.partitions.add(i).cast()) != INVALID_BLOCK_NUMBER
+        let plan_v = crate::f2::preagg::views::PlanSnapshotView::new(plan);
+        let partitions = plan_v.partitions();
+        for (i, list) in plan_v.partlists().iter().enumerate() {
+            if sift_pg_w5b_part_l0_head(rel, core::ptr::from_ref(&partitions[i]).cast())
+                != INVALID_BLOCK_NUMBER
             {
                 r.parts_touched += 1;
             }
-            for p in 0..list.nparts.max(0) as usize {
-                if sift_scope_router_wants_part(r_ptr.cast(), (*list.parts.add(p)).part_gen) {
+            for pd in crate::f2::preagg::views::PlanSnapshotView::partlist_parts(list) {
+                if sift_scope_router_wants_part(r_ptr.cast(), pd.part_gen) {
                     r.parts_touched += 1;
                 }
             }
@@ -210,23 +217,18 @@ pub unsafe fn sift_f2_scope_build_router_storage(
                             } else {
                                 SIFT_PARTENTRY_HAS_TIME1
                             };
-                            let np = (*plan).npartitions.max(0) as usize;
+                            let plan_v = crate::f2::preagg::views::PlanSnapshotView::new(&*plan);
+                            let parts = plan_v.partitions();
+                            let np = parts.len();
                             let mut has = Vec::with_capacity(np.max(1));
                             let mut mins = Vec::with_capacity(np.max(1));
                             let mut maxs = Vec::with_capacity(np.max(1));
-                            for j in 0..np {
-                                let e = &*(*plan).partitions.add(j);
+                            for e in parts {
                                 has.push((e.flags & flag) != 0);
                                 mins.push(e.time_min[slot as usize]);
                                 maxs.push(e.time_max[slot as usize]);
                             }
-                            sift_rs_f2b_route_time_safe(
-                                unit,
-                                opt_slice(has.as_ptr(), (np as u32) as usize),
-                                opt_slice(mins.as_ptr(), (np as u32) as usize),
-                                opt_slice(maxs.as_ptr(), (np as u32) as usize),
-                                np as u32,
-                            )
+                            sift_rs_f2b_route_time_safe(unit, &has, &mins, &maxs, np as u32)
                         }
                     } else {
                         false
@@ -259,9 +261,11 @@ pub unsafe fn sift_f2_scope_build_router_storage(
                     sift_scope_rmask_build(m, keys, nkeys, ptr::null(), 0, ptr::null(), span, mask);
                 } else {
                     let mut heap = ptr::null_mut();
-                    if sift_f2s_mem_leaf(
-                        (*(*store).schema).cols.add(cfg.member_leaf as usize).cast(),
-                    ) {
+                    let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*(*store).schema);
+                    if schema
+                        .col_i32(cfg.member_leaf)
+                        .is_some_and(|col| sift_f2s_mem_leaf(core::ptr::from_ref(col).cast()))
+                    {
                         return false;
                     }
                     let p = named_parts_open(rel.cast(), store, plan, m, &cfg, snap, &mut heap);
@@ -432,9 +436,11 @@ pub unsafe fn sift_f2_scope_probe_members(
                 }
                 let mut edits: *mut SiftScopePairMapC = ptr::null_mut();
                 if nchanged > 0 {
-                    if sift_f2s_mem_leaf(
-                        (*(*store).schema).cols.add(cfg.member_leaf as usize).cast(),
-                    ) {
+                    let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*(*store).schema);
+                    if schema
+                        .col_i32(cfg.member_leaf)
+                        .is_some_and(|col| sift_f2s_mem_leaf(core::ptr::from_ref(col).cast()))
+                    {
                         return;
                     }
                     let mut heap = ptr::null_mut();
@@ -553,10 +559,12 @@ pub unsafe fn sift_f2_scope_build_member_router_storage(
                 let rel = (*st).base;
                 let mut cfg = CScopeCfgFull::default();
                 sift_f2s_storage_cfg(st, store, ord, &mut cfg);
+                let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*(*store).schema);
                 if ((*m).pair_ckpt_v2.len == 0 && (*m).member_keys.len == 0)
                     || ((*m).hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_CODED_MEM)) != 0
-                    || (*(*(*store).schema).cols.add(cfg.member_leaf as usize)).store
-                        != SIFT_COLS_INT
+                    || schema
+                        .col_i32(cfg.member_leaf)
+                        .is_none_or(|col| col.store != SIFT_COLS_INT)
                     || !sift_f2s_route_deltas_clear(
                         rel.cast(),
                         store,

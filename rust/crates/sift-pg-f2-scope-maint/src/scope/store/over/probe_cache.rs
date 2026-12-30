@@ -1,8 +1,8 @@
 use crate::c::sift_host_alloc;
 use crate::host::{
-    mcxt_register_cb, sift_pin_cache_bytes, sift_pin_cache_claim, sift_pin_cache_drop_all,
-    sift_pin_cache_evict_one, sift_pin_cache_fill, sift_pin_cache_oldest, sift_pin_cache_touch,
-    sift_snap_vis_bytes, sift_snap_vis_copy, sift_snap_vis_equal,
+    sift_pin_cache_bytes, sift_pin_cache_claim, sift_pin_cache_drop_all, sift_pin_cache_evict_one,
+    sift_pin_cache_fill, sift_pin_cache_oldest, sift_pin_cache_touch, sift_snap_vis_bytes,
+    sift_snap_vis_copy, sift_snap_vis_equal,
 };
 use crate::scope::store::caches::{
     CGonePartsKey, CProbeEnv, CSiftScopeSpan, CacheCounts, CacheKind, GONE_SLOTS,
@@ -14,7 +14,7 @@ use crate::scope::store::caches::{
 use crate::scope::store::hot_cache::CSiftScopeNeedMask;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use crate::scope::store::{CRelFileLocator, host_palloc};
-use crate::shared::{PgMemCtxCallback, SiftCacheSlot, SiftPinCache};
+use crate::shared::{SiftCacheSlot, SiftPinCache};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -69,6 +69,7 @@ struct GoneCacheSlot {
     path_meas: [u64; 2],
     need: CSiftScopeNeedMask,
     cubes: *mut HashMap<GoneKey, GoneEntry>,
+    cubes_owner: *mut sift_abi::handles::SiftRsOwned,
 }
 sift_pg_base::from_zeros!(GoneCacheSlot);
 struct GoneProbeCacheState {
@@ -84,8 +85,9 @@ unsafe extern "C" fn gone_release_slot(s: *mut SiftCacheSlot) {
                 return;
             }
             let g = &mut *(s.cast::<GoneCacheSlot>());
-            if !g.cubes.is_null() {
-                let _ = Box::from_raw(g.cubes);
+            if !g.cubes_owner.is_null() {
+                sift_pg_base::pg::externs::sift_rs_owned_drop(g.cubes_owner);
+                g.cubes_owner = ptr::null_mut();
                 g.cubes = ptr::null_mut();
             }
             let cx = g.slot.cx;
@@ -99,34 +101,13 @@ unsafe extern "C" fn gone_release_slot(s: *mut SiftCacheSlot) {
 impl Drop for GoneProbeCacheState {
     fn drop(&mut self) {
         for s in self.slots.iter_mut() {
-            if !s.cubes.is_null() {
-                let _ = unsafe { Box::from_raw(s.cubes) };
+            if !s.cubes_owner.is_null() {
+                unsafe { sift_pg_base::pg::externs::sift_rs_owned_drop(s.cubes_owner) };
+                s.cubes_owner = ptr::null_mut();
                 s.cubes = ptr::null_mut();
             }
         }
     }
-}
-unsafe extern "C" fn gone_mcxt_drop_cubes(arg: *mut c_void) {
-    crate::ffi_catch_or!((), {
-        if arg.is_null() {
-            return;
-        }
-        let target_cx = arg.cast::<HostMemCtx>();
-        let _ = GONE.try_with(|cell| {
-            let Ok(mut g) = cell.try_borrow_mut() else {
-                return;
-            };
-            let Some(st) = g.as_mut() else {
-                return;
-            };
-            for s in st.slots.iter_mut() {
-                if s.slot.cx == target_cx && !s.cubes.is_null() {
-                    let _ = unsafe { Box::from_raw(s.cubes) };
-                    s.cubes = ptr::null_mut();
-                }
-            }
-        });
-    });
 }
 impl GoneProbeCacheState {
     fn new() -> Self {
@@ -295,20 +276,14 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
             } else {
                 ptr::null_mut()
             };
-            let drop_cb = sift_host_alloc(
-                cx,
-                ptr::null_mut(),
-                size_of::<PgMemCtxCallback>(),
-                8,
-                true,
-                &mut eb,
-            )
-            .cast::<PgMemCtxCallback>();
-            if drop_cb.is_null() {
-                sift_cache_delete_context(cx);
-                return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
-            }
-            mcxt_register_cb(cx, drop_cb, gone_mcxt_drop_cubes, cx.cast());
+            let (cubes_raw, cubes_owner) =
+                match sift_pg_base::pg::mcxt::pg_own_box(cx, HashMap::new()) {
+                    Ok(pair) => pair,
+                    Err(err) => {
+                        sift_cache_delete_context(cx);
+                        return Err(err);
+                    }
+                };
             let vis = sift_snap_vis_copy(pk.snap, xids);
             sift_cache_adopt(cx);
             let claimed = with_gone(|st| {
@@ -327,7 +302,8 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
                 (*c).leaf = pk.leaf;
                 (*c).path_meas = pk.path_meas;
                 (*c).need = pk.need;
-                (*c).cubes = Box::into_raw(Box::new(HashMap::new()));
+                (*c).cubes = cubes_raw;
+                (*c).cubes_owner = cubes_owner;
                 Some((c, cx))
             });
             let Some(pair) = claimed else {

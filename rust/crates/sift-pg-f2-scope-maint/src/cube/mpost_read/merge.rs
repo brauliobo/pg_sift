@@ -119,18 +119,20 @@ unsafe fn read_part_table(
     }
 }
 
-unsafe fn build_meta_layout_index(m: *const SiftScopeMetaC) -> Result<MpostLayoutIndex, SiftError> {
-    // SAFETY: caller guarantees `m` points to a valid `SiftScopeMetaC`.
+fn build_meta_layout_index(
+    mv: crate::f2::cube::views::MetaView<'_>,
+) -> Result<MpostLayoutIndex, SiftError> {
+    let nparts = mv.hdr().nparts;
+    let mut mp = vec![SiftScopePartMapEntryC::default(); nparts as usize];
+    let mut pids = vec![0u64; nparts as usize];
     unsafe {
-        let mr = &*m;
-        let mut mp = vec![SiftScopePartMapEntryC::default(); mr.hdr.nparts as usize];
-        let mut pids = vec![0u64; mr.hdr.nparts as usize];
-        sift_f2a_v3_copy_parts(m, mp.as_mut_ptr(), pids.as_mut_ptr(), ptr::null_mut())?;
-        Ok(build_layout_index(
-            mp.as_ptr(),
-            pids.as_ptr(),
-            mr.hdr.nparts,
-        ))
+        sift_f2a_v3_copy_parts(
+            mv.raw(),
+            mp.as_mut_ptr(),
+            pids.as_mut_ptr(),
+            ptr::null_mut(),
+        )?;
+        Ok(build_layout_index(mp.as_ptr(), pids.as_ptr(), nparts))
     }
 }
 
@@ -164,7 +166,9 @@ unsafe fn decode_meta_part_cached(
     unsafe {
         sift_f2a_phase_visit_mpost_read(7);
         if layout_cache.is_none() {
-            *layout_cache = Some(build_meta_layout_index(m)?);
+            *layout_cache = Some(build_meta_layout_index(
+                crate::f2::cube::views::MetaView::new(&*m),
+            )?);
         }
         let Some(ref idx) = *layout_cache else {
             return Ok(true);
@@ -328,7 +332,9 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                             if !wk.parts.iter().any(|sp| merge_pids.contains(&sp.part_id)) {
                                 continue;
                             }
-                            let src_layout = build_meta_layout_index(wk.meta)?;
+                            let src_layout = build_meta_layout_index(
+                                crate::f2::cube::views::MetaView::new(&*wk.meta),
+                            )?;
                             let mr = &*wk.meta;
                             for sp in &wk.parts {
                                 if !ok {

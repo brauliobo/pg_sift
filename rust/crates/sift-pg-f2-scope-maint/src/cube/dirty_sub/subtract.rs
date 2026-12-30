@@ -78,18 +78,16 @@ unsafe fn repair_l2_from_slices(
         let mut seen = mm_zero();
         let mut exact = true;
         let (l1_first, l1_count) = ((*p.old).l1_first, (*p.old).l1_count);
+        let dirty_nodes = sift_pg_base::guard::opt_slice(p.dirty_node, l1_count as usize);
+        let dirty_refs = sift_pg_base::guard::opt_slice(p.dirty_refs, l1_count as usize);
         for i in 0..l1_count {
             if !exact {
                 break;
             }
-            if *p.dirty_node.add(i as usize) {
+            if dirty_nodes.get(i as usize).copied().unwrap_or(false) {
                 continue;
             }
-            let mask = if !p.dirty_refs.is_null() {
-                *p.dirty_refs.add(i as usize)
-            } else {
-                0
-            };
+            let mask = dirty_refs.get(i as usize).copied().unwrap_or(0);
             let mut node = SiftScopeL1NodeC::default();
             sift_f2a_scope_node_at(old, l1_first + i, &mut node)?;
             let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];

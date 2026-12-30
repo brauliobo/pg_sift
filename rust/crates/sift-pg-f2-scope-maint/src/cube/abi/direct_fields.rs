@@ -396,6 +396,7 @@ pub(crate) fn sift_f2a_ring_offset(r: &SiftScopeL2RootC) -> u64 {
 struct F2aIterBox {
     base: SiftPairIterC,
     rs_state: *mut c_void,
+    owner: *mut sift_abi::handles::SiftRsOwned,
 }
 #[inline]
 unsafe fn iter_box_next(
@@ -416,10 +417,14 @@ unsafe fn iter_box_next(
     has
 }
 #[inline]
-unsafe fn iter_box_close(arg: *mut F2aIterBox, close: unsafe fn(*mut c_void)) {
+unsafe fn iter_box_close(arg: *mut F2aIterBox, phase: u32) {
     let b = arg;
     unsafe {
-        close((*b).rs_state);
+        crate::f2::cube::abi::sift_f2a_phase_visit_pck2(phase);
+        if !(*b).owner.is_null() {
+            sift_pg_base::pg::externs::sift_rs_owned_drop((*b).owner);
+            (*b).owner = ptr::null_mut();
+        }
         crate::f2::cube::pfree(b);
     }
 }
@@ -433,12 +438,7 @@ unsafe extern "C" fn pck2_it_next(arg: *mut c_void, out: *mut SiftPairRunC) -> b
     }
 }
 unsafe extern "C" fn pck2_it_close(arg: *mut c_void) {
-    unsafe {
-        iter_box_close(
-            arg.cast(),
-            crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_pck2_iter_close,
-        )
-    }
+    unsafe { iter_box_close(arg.cast(), 7) }
 }
 unsafe extern "C" fn spm_it_next(arg: *mut c_void, out: *mut SiftPairRunC) -> bool {
     unsafe {
@@ -450,12 +450,7 @@ unsafe extern "C" fn spm_it_next(arg: *mut c_void, out: *mut SiftPairRunC) -> bo
     }
 }
 unsafe extern "C" fn spm_it_close(arg: *mut c_void) {
-    unsafe {
-        iter_box_close(
-            arg.cast(),
-            crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_spm_iter_close,
-        )
-    }
+    unsafe { iter_box_close(arg.cast(), 10) }
 }
 unsafe extern "C" fn route_it_next(arg: *mut c_void, out: *mut SiftPairRunC) -> bool {
     unsafe {
@@ -467,22 +462,19 @@ unsafe extern "C" fn route_it_next(arg: *mut c_void, out: *mut SiftPairRunC) -> 
     }
 }
 unsafe extern "C" fn route_it_close(arg: *mut c_void) {
-    unsafe {
-        iter_box_close(
-            arg.cast(),
-            crate::f2::cube::pair_ckpt::view::sift_rs_f2a_route_iter_close,
-        )
-    }
+    unsafe { iter_box_close(arg.cast(), 10) }
 }
-unsafe fn iter_box_alloc(
-    state: *mut c_void,
+unsafe fn iter_box_alloc<T>(
+    state: T,
     next_fn: unsafe extern "C" fn(*mut c_void, *mut SiftPairRunC) -> bool,
     close_fn: unsafe extern "C" fn(*mut c_void),
     out: *mut *mut SiftPairIterC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let (raw, owner) = sift_pg_base::pg::mcxt::pg_own_box(ptr::null_mut(), state)?;
         let p = crate::f2::cube::palloc(core::mem::size_of::<F2aIterBox>(), true);
         if p.is_null() {
+            sift_pg_base::pg::externs::sift_rs_owned_drop(owner);
             return Err(crate::err_of(SiftStatus::ErrOom, "palloc failed"));
         }
         let b = p.cast::<F2aIterBox>();
@@ -490,29 +482,30 @@ unsafe fn iter_box_alloc(
             (*b).base.next = (next_fn as *const u8).cast();
             (*b).base.close = (close_fn as *const u8).cast();
             (*b).base.arg = b.cast();
-            (*b).rs_state = state;
+            (*b).rs_state = raw.cast();
+            (*b).owner = owner;
             *out = ptr::addr_of_mut!((*b).base);
         }
         Ok(())
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_pck2_make_iter(
-    state: *mut c_void,
+pub(crate) unsafe fn sift_f2a_pck2_make_iter<T>(
+    state: T,
     out: *mut *mut SiftPairIterC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { iter_box_alloc(state, pck2_it_next, pck2_it_close, out) }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_pck2_make_spm_iter(
-    state: *mut c_void,
+pub(crate) unsafe fn sift_f2a_pck2_make_spm_iter<T>(
+    state: T,
     out: *mut *mut SiftPairIterC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { iter_box_alloc(state, spm_it_next, spm_it_close, out) }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_pck2_make_ent_route_iter(
-    state: *mut c_void,
+pub(crate) unsafe fn sift_f2a_pck2_make_ent_route_iter<T>(
+    state: T,
     out: *mut *mut SiftPairIterC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { iter_box_alloc(state, route_it_next, route_it_close, out) }

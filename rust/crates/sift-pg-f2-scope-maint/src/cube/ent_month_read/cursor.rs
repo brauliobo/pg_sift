@@ -1,8 +1,9 @@
 use super::*;
+use crate::f2::cube::views::MetaView;
 use sift_host::SiftError;
 
-unsafe fn em_next_entry(
-    m: &SiftScopeMetaC,
+fn em_next_entry(
+    mv: MetaView<'_>,
     hdr: &SiftScopeEntityMonthHeaderC,
     at: &mut u32,
     entity_id: i64,
@@ -18,7 +19,7 @@ unsafe fn em_next_entry(
     while *at < hdr.nentries {
         unsafe {
             sift_f2a_bytes_read(
-                ptr::from_ref(&m.entity_month),
+                ptr::from_ref(&mv.raw().entity_month),
                 hdr.entries_off + u64::from(*at) * esz,
                 esz,
                 ptr::from_mut(e).cast(),
@@ -232,20 +233,18 @@ unsafe fn for_each_em_entry(
     let mut e = SiftScopeEntityMonthEntryC::default();
     loop {
         let mut found = false;
-        unsafe {
-            em_next_entry(
-                mr,
-                &hdr,
-                &mut at,
-                entity_id,
-                include_live,
-                include_excl,
-                month_lo,
-                month_hi,
-                &mut e,
-                &mut found,
-            )
-        }?;
+        em_next_entry(
+            MetaView::new(mr),
+            &hdr,
+            &mut at,
+            entity_id,
+            include_live,
+            include_excl,
+            month_lo,
+            month_hi,
+            &mut e,
+            &mut found,
+        )?;
         if !found || !on_entry(&hdr, &e)? {
             break;
         }

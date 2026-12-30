@@ -10,25 +10,25 @@ use crate::f2::cube::abi::{
     SEC_SCOPE_PART_OWNER, SEC_SCOPE_TOPK, SIFT_L1_CELL_REL, SIFT_L1_HAS_BLOOM,
     SIFT_L1_MONTHS_FROM_DAYS, SIFT_L1_REL_OFF, SIFT_L2_CELL_REL, SIFT_L2_PART_LOCAL,
     SIFT_L2_REL_OFF, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_KEY_BLOCK, SIFT_SCOPE_MEAS_CAP,
-    SIFT_SCOPE_META_VER, SIFT_SCOPE_META_VER_V3, SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_ROLLUPS_CAP,
-    SIFT_SCOPE_SECTIONS_CAP, SIFT_SCOPE_TOPK_CAP, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SEC_FOOTER_OFF64,
-    SIFT_SEC_LZ4, SIFT_SEC_TOPK_BLOCKS, SIFT_SEC_TOPK_BLOCKS64, SIFT_SMETA_CLUSTERED_PP,
-    SIFT_SMETA_DSETS, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_L0_OFF64, SIFT_SMETA_L1_OFF64,
-    SIFT_SMETA_LIST_MEAS, SIFT_SMETA_MAP_MEAS, SIFT_SMETA_META_MAGIC, SIFT_SMETA_MULTI_TOPK,
-    SIFT_SMETA_NATIVE_V3, SIFT_SMETA_NULL_FILTERED, SIFT_SMETA_OPEN_LAZY_TOPK,
-    SIFT_SMETA_TOPK_DELTA, SIFT_SMETA_TOPK_WIDE, SIFT_SMETA_VAR_TOPK, SIFT_TOPK_COMPACT_GRANS,
-    SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDayBlockEntryC, SiftScopeDayTableC,
-    SiftScopeDimDescC, SiftScopeDimsMetaHdrC, SiftScopeGranRefC, SiftScopeL0SliceEntryC,
-    SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopeMonthCellC,
-    SiftScopeMonthTableC, SiftScopeNeedMaskC, SiftScopePartMapEntryC, SiftScopeRollupDefC,
-    SiftScopeSecEntryC, SiftScopeSectionC, SiftScopeTopKDescC, SiftScopeTopKEntryWideC,
-    SiftScopeTrailerC, SiftScopeYearCellC, sift_f2a_base_bins_read, sift_f2a_bytes_read,
-    sift_f2a_bytes_view, sift_f2a_call_void_cb, sift_f2a_colz_require_lz4,
-    sift_f2a_l2_month_dir_off, sift_f2a_list_meas_read, sift_f2a_map_meas_read,
-    sift_f2a_mcxt_delete, sift_f2a_mcxt_switch, sift_f2a_member_hash, sift_f2a_mpost_check,
-    sift_f2a_pck2_check, sift_f2a_scope_key_cube_mask, sift_f2a_scope_key_year_cube_mask,
-    sift_f2a_scope_node_cube_needs, sift_f2a_scope_slice_cube_needs, sift_f2a_topk_read_blocks_fn,
-    sift_f2a_v3_key_cube_needs, sift_f2a_v3_key_year_cube,
+    SIFT_SCOPE_META_VER, SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_ROLLUPS_CAP, SIFT_SCOPE_SECTIONS_CAP,
+    SIFT_SCOPE_TOPK_CAP, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SEC_FOOTER_OFF64, SIFT_SEC_LZ4,
+    SIFT_SEC_TOPK_BLOCKS, SIFT_SEC_TOPK_BLOCKS64, SIFT_SMETA_CLUSTERED_PP, SIFT_SMETA_DSETS,
+    SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_L0_OFF64, SIFT_SMETA_L1_OFF64, SIFT_SMETA_LIST_MEAS,
+    SIFT_SMETA_MAP_MEAS, SIFT_SMETA_META_MAGIC, SIFT_SMETA_MULTI_TOPK, SIFT_SMETA_NULL_FILTERED,
+    SIFT_SMETA_OPEN_LAZY_TOPK, SIFT_SMETA_TOPK_DELTA, SIFT_SMETA_TOPK_WIDE, SIFT_SMETA_VAR_TOPK,
+    SIFT_TOPK_COMPACT_GRANS, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDayBlockEntryC,
+    SiftScopeDayTableC, SiftScopeDimDescC, SiftScopeDimsMetaHdrC, SiftScopeGranRefC,
+    SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC,
+    SiftScopeMetaHeaderC, SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopeNeedMaskC,
+    SiftScopePartMapEntryC, SiftScopeRollupDefC, SiftScopeSecEntryC, SiftScopeSectionC,
+    SiftScopeTopKDescC, SiftScopeTopKEntryWideC, SiftScopeTrailerC, SiftScopeYearCellC,
+    sift_f2a_base_bins_read, sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_call_void_cb,
+    sift_f2a_colz_require_lz4, sift_f2a_l2_month_dir_off, sift_f2a_list_meas_read,
+    sift_f2a_map_meas_read, sift_f2a_mcxt_delete, sift_f2a_mcxt_switch, sift_f2a_member_hash,
+    sift_f2a_mpost_check, sift_f2a_pck2_check, sift_f2a_scope_key_cube_mask,
+    sift_f2a_scope_key_year_cube_mask, sift_f2a_scope_node_cube_needs,
+    sift_f2a_scope_slice_cube_needs, sift_f2a_topk_read_blocks_fn, sift_f2a_v3_key_cube_needs,
+    sift_f2a_v3_key_year_cube,
 };
 use crate::f2::cube::cube::{scope_month_of, sift_smonth_free, sift_smonth_init};
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_read_ext, sift_rs_f2a_scube_read_needs};
@@ -103,16 +103,17 @@ const fn legacy_need(distinct: bool, dim_bins: bool) -> SiftScopeNeedMaskC {
     }
 }
 use crate::f2::cube::emit::bytes_fit;
+use crate::f2::cube::views::MetaView;
 #[inline]
 const fn l2_base(r: &SiftScopeL2RootC) -> u64 {
     ((r.reserved1[1] >> 32) << 32) | (r.all_cube_off as u64)
 }
 #[inline]
 fn is_native_v3(m: &SiftScopeMetaC) -> bool {
-    m.hdr.version == SIFT_SCOPE_META_VER_V3 && (m.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0
+    MetaView::new(m).is_native_v3()
 }
-unsafe fn table_entry_at<T: Copy>(
-    table: *const T,
+fn table_entry_at<T: Copy>(
+    table: &[T],
     sec: &SiftScopeSectionC,
     base_off: u64,
     count: u32,
@@ -120,78 +121,85 @@ unsafe fn table_entry_at<T: Copy>(
     scratch: *mut T,
     copy_if_direct: bool,
 ) -> Result<*const T, sift_host::SiftError> {
+    if idx >= count {
+        return Err(crate::err_of(
+            SiftStatus::ErrCorruptOtherData,
+            "corrupt scope object: index out of range",
+        ));
+    }
+    if let Some(entry) = table.get(idx as usize) {
+        if copy_if_direct && !scratch.is_null() {
+            unsafe { *scratch = *entry };
+        }
+        return Ok(ptr::from_ref(entry));
+    }
     unsafe {
-        if idx >= count {
-            return Err(crate::err_of(
-                SiftStatus::ErrCorruptOtherData,
-                "corrupt scope object: index out of range",
-            ));
-        }
-        if !table.is_null() {
-            let p = table.add(idx as usize);
-            if copy_if_direct && !scratch.is_null() {
-                *scratch = *p;
-            }
-            return Ok(p);
-        }
         sift_f2a_bytes_read(
             ptr::from_ref(sec),
             base_off + u64::from(idx) * (size_of::<T>() as u64),
             size_of::<T>() as u64,
             scratch.cast(),
         )?;
-        Ok(scratch.cast_const())
     }
+    Ok(scratch.cast_const())
 }
-unsafe fn root_at(
+fn root_at(
     m: &SiftScopeMetaC,
     ord: u32,
     scratch: *mut SiftScopeL2RootC,
 ) -> Result<*const SiftScopeL2RootC, sift_host::SiftError> {
-    unsafe { table_entry_at(m.roots, &m.l2, m.roots_off, m.hdr.nkeys, ord, scratch, true) }
+    let mv = MetaView::new(m);
+    table_entry_at(
+        mv.roots(),
+        &m.l2,
+        m.roots_off,
+        m.hdr.nkeys,
+        ord,
+        scratch,
+        true,
+    )
 }
-unsafe fn node_at(
+fn node_at(
     m: &SiftScopeMetaC,
     idx: u32,
     scratch: &mut SiftScopeL1NodeC,
 ) -> Result<*const SiftScopeL1NodeC, sift_host::SiftError> {
-    unsafe {
-        table_entry_at(
-            m.nodes,
-            &m.l1,
-            m.nodes_off,
-            m.hdr.nl1_nodes,
-            idx,
-            scratch,
-            false,
-        )
-    }
+    let mv = MetaView::new(m);
+    table_entry_at(
+        mv.nodes(),
+        &m.l1,
+        m.nodes_off,
+        m.hdr.nl1_nodes,
+        idx,
+        scratch,
+        false,
+    )
 }
-unsafe fn slice_at(
+fn slice_at(
     m: &SiftScopeMetaC,
     idx: u32,
     scratch: &mut SiftScopeL0SliceEntryC,
 ) -> Result<*const SiftScopeL0SliceEntryC, sift_host::SiftError> {
-    unsafe {
-        table_entry_at(
-            m.slices,
-            &m.l0,
-            m.slices_off,
-            m.hdr.nl0_slices,
-            idx,
-            scratch,
-            false,
-        )
-    }
+    let mv = MetaView::new(m);
+    table_entry_at(
+        mv.slices(),
+        &m.l0,
+        m.slices_off,
+        m.hdr.nl0_slices,
+        idx,
+        scratch,
+        false,
+    )
 }
-unsafe fn part_at(
+fn part_at(
     m: &SiftScopeMetaC,
     idx: u32,
     scratch: &mut SiftScopePartMapEntryC,
 ) -> Result<*const SiftScopePartMapEntryC, sift_host::SiftError> {
-    unsafe { table_entry_at(m.parts, &m.partmap, 0, m.hdr.nparts, idx, scratch, false) }
+    let mv = MetaView::new(m);
+    table_entry_at(mv.parts(), &m.partmap, 0, m.hdr.nparts, idx, scratch, false)
 }
-unsafe fn resolve_off64(
+fn resolve_off64(
     sec: &SiftScopeSectionC,
     table_off: u64,
     count: u32,
