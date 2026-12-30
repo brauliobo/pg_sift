@@ -135,12 +135,13 @@ See the [table examples](TABLES.md#8-derived-projections-using-sift_proj--sift_p
 | `sketches` | `''` | Sketch declarations | Store HLL distinct or KLL percentile sketches ([ANALYTICS.md](ANALYTICS.md)) |
 | `unnest` | `''` | A shredded path | Summarize elements from the selected map or list ([ANALYTICS.md](ANALYTICS.md#derived-list-keys-list_lookup)) |
 
-### Scope Index (`sift_scope`) — 14 Reloptions
+### Scope Index (`sift_scope`) — 15 Reloptions
 
 | Option | Default | Values | Purpose |
 |---|---|---|---|
 | `base` | `'auto'` | `auto` or a covering index name | Choose the columnar base that supplies compressed parts ([SCOPES.md](SCOPES.md)) |
 | `dims` | `'auto'` | `auto` or a column list | Select the dimensions of the summary ([SCOPES.md](SCOPES.md)) |
+| `list_lookup` | `''` | A list lookup declaration | Store per-fact list dimensions resolved through two journaled tables ([SCOPES.md](SCOPES.md)) |
 | `maintenance_cost_delay` | `-1` | `-1`, `0..100` ms | Override the background pacing delay ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `maintenance_enabled` | `true` | `on`, `off` | Enable background work on this index. Manual maintenance remains available ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `maintenance_wal_rate` | `-1` | `-1`, `0..1048576` kB/s | Override the WAL rate for background work ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |

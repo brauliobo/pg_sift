@@ -136,6 +136,7 @@ sift_scope(dims)	sift_scope	`auto` or a column list	Select the dimensions of the
 sift_scope(measures)	sift_scope	`auto` or a measure list	Select the measures and optional bucket boundaries of the summary	SCOPES.md	6.0	
 sift_scope(topk)	sift_scope	integer	Cap the number of rows stored for each key and order column	SCOPES.md	6.0	
 sift_scope(ring_cols)	sift_scope	`auto` or a column list	Select the additional columns for ordered reads	SCOPES.md	6.0	
+sift_scope(list_lookup)	sift_scope	A list lookup declaration	Store per-fact list dimensions resolved through two journaled tables	SCOPES.md	6.0	
 sift.derived_refresh_delay	all	ms	Coalesce derived refresh requests for this interval	OPERATIONS.md#2-disk-compression-and-wal-sizing	6.0
 sift.derived_refresh_threshold	all	rows	Dirty rows required for early refresh before adding the scaled live row count	OPERATIONS.md#2-disk-compression-and-wal-sizing	6.0
 sift.derived_refresh_scale_factor	all	`0..1`	Fraction of live rows added to the refresh threshold	OPERATIONS.md#2-disk-compression-and-wal-sizing	6.0
