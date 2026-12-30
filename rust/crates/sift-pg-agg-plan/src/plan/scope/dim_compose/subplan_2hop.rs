@@ -148,19 +148,11 @@ fn is_member_lateral_unnest(
     if d_ji != 0 || bms_count(d_lat)? != 1 || !bms_is_member(p_id as i32, d_lat)? {
         return Ok(false);
     }
-    let rte = rte_fetch(root, d_id)?;
-    let re0 = scope_pg::range_entry(rte)?;
-    let re2 = scope_pg::range_details(rte)?;
-    if (re0.0 & 0xF) != 4
-        || (re2.0 & 4) != 0
-        || (re0.0 & 32) != 0
-        || list_len(re2.1)? != 1
-    {
+    let Some((_, ri)) = crate::plan::scope::lookup_map::map_each::single_func_rte(root, d_id)?
+    else {
         return Ok(false);
-    }
-    let rtf = list_nth(re2.1, 0)? as usize as *mut PgNode;
-    let ri = nodes::rangetblfunction_funcexpr_fields(rtf)?;
-    if ri.0 == 0 || tag(ri.0)? != 4 || ri.2 != 0 {
+    };
+    if ri.2 != 0 {
         return Ok(false);
     }
     let fe = nodes::func_expr_fields(ri.0)?;

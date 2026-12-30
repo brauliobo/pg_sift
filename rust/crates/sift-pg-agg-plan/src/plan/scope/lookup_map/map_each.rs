@@ -7,6 +7,24 @@ use core::ffi::c_void;
 use core::mem;
 use sift_pg_base::pg::ast::list_iter_oid;
 /* ---- Map-each engine (`agg_plan_scope_map_each.c`) ---- */
+pub(crate) fn single_func_rte(
+    root: *mut sift_abi::PgNode,
+    rel_id: u32,
+) -> Result<Option<(*mut sift_abi::PgNode, (u64, u64, u64))>, SiftError> {
+    let rte = rte_fetch(root, rel_id)?;
+    let re0 = scope_pg::range_entry(rte)?;
+    let re2 = scope_pg::range_details(rte)?;
+    if (re0.0 & 0xF) != 4 || (re2.0 & 4) != 0 || (re0.0 & 32) != 0 || list_len(re2.1)? != 1 {
+        return Ok(None);
+    }
+    let rtf = list_nth(re2.1, 0)? as usize as *mut sift_abi::PgNode;
+    let ri = nodes::rangetblfunction_funcexpr_fields(rtf)?;
+    if ri.0 == 0 || tag(ri.0)? != 4 {
+        return Ok(None);
+    }
+    Ok(Some((rtf, ri)))
+}
+
 pub fn fn_rel_path(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const sift_abi::PgNode,
@@ -30,17 +48,9 @@ pub fn fn_rel_path(
     {
         return Ok(false);
     }
-    let rte = rte_fetch(root.cast(), r0.0 as u32)?;
-    let re0 = scope_pg::range_entry(rte)?;
-    let re2 = scope_pg::range_details(rte)?;
-    if (re0.0 & 0xF) != 4 || (re2.0 & 4) != 0 || (re0.0 & 32) != 0 || list_len(re2.1)? != 1 {
+    let Some((rtf, ri)) = single_func_rte(root.cast(), r0.0 as u32)? else {
         return Ok(false);
-    }
-    let rtf = list_nth(re2.1, 0)? as usize as *mut sift_abi::PgNode;
-    let ri = nodes::rangetblfunction_funcexpr_fields(rtf)?;
-    if ri.0 == 0 || tag(ri.0)? != 4 {
-        return Ok(false);
-    }
+    };
     if want_recordset {
         if ri.1 == 0 || ri.2 == 0 {
             return Ok(false);

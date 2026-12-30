@@ -626,10 +626,51 @@ pub fn window_extract_bound(
     }
     Ok(out)
 }
+fn bound_expr_day(
+    exprs: *const sift_pg_sys::List,
+    idx: usize,
+    strat: i32,
+    is_hi: bool,
+) -> Result<Option<i64>, SiftError> {
+    use sift_scope_plan::window::{BOUND_UTC_ONLY, OID_TIMESTAMPTZ, USECS_PER_DAY};
+    let Some(e) = (unsafe { sift_pg_base::pg::ast::list_nth::<sift_abi::PgNode>(exprs, idx) })
+    else {
+        return Ok(None);
+    };
+    let b = window_extract_bound(e.cast_const(), strat)?;
+    if !b.is_const || b.is_null {
+        return Ok(None);
+    }
+    let base = b.strat & !BOUND_UTC_ONLY;
+    let bump = i64::from(if is_hi { base == 2 } else { base == 5 });
+    let d = match b.btype {
+        OID_DATE => {
+            if b.val == i64::from(i32::MIN) || b.val == i64::from(i32::MAX) {
+                return Ok(None);
+            }
+            let Some(d) = b.val.checked_add(bump) else {
+                return Ok(None);
+            };
+            d
+        }
+        OID_TIMESTAMP | OID_TIMESTAMPTZ => {
+            if b.val == i64::MIN || b.val == i64::MAX {
+                return Ok(None);
+            }
+            let Some(t) = b.val.checked_add(bump) else {
+                return Ok(None);
+            };
+            t.div_euclid(USECS_PER_DAY)
+                + i64::from(is_hi && t.rem_euclid(USECS_PER_DAY) != 0)
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(d))
+}
+
 pub fn window_grain_buckets(p: &CScopePlan) -> Result<Option<f64>, SiftError> {
     use sift_scope_plan::window::{
-        BOUND_UTC_ONLY, GRAIN_DAY, GRAIN_MONTH, GRAIN_QUARTER, GRAIN_WEEK, GRAIN_YEAR,
-        OID_TIMESTAMPTZ, USECS_PER_DAY, pg_days_to_ymd,
+        GRAIN_DAY, GRAIN_MONTH, GRAIN_QUARTER, GRAIN_WEEK, GRAIN_YEAR, pg_days_to_ymd,
     };
     if !p.spec.by_month || p.month_expr.is_null() || !p.spec.ranged {
         return Ok(None);
@@ -647,70 +688,15 @@ pub fn window_grain_buckets(p: &CScopePlan) -> Result<Option<f64>, SiftError> {
         let mut lo_day = i64::MIN;
         let mut hi_day = i64::MAX;
         for (i, &st) in strats.iter().enumerate().take(nlo) {
-            let Some(e) =
-                (unsafe { sift_pg_base::pg::ast::list_nth::<sift_abi::PgNode>(p.lo_exprs.cast(), pi * nlo + i) })
-            else {
+            let Some(d) = bound_expr_day(p.lo_exprs.cast(), pi * nlo + i, st, false)? else {
                 return Ok(None);
-            };
-            let b = window_extract_bound(e.cast_const(), st)?;
-            if !b.is_const || b.is_null {
-                return Ok(None);
-            }
-            let base = b.strat & !BOUND_UTC_ONLY;
-            let d = match b.btype {
-                OID_DATE => {
-                    if b.val == i64::from(i32::MIN) || b.val == i64::from(i32::MAX) {
-                        return Ok(None);
-                    }
-                    let Some(d) = b.val.checked_add(i64::from(base == 5)) else {
-                        return Ok(None);
-                    };
-                    d
-                }
-                OID_TIMESTAMP | OID_TIMESTAMPTZ => {
-                    if b.val == i64::MIN || b.val == i64::MAX {
-                        return Ok(None);
-                    }
-                    b.val
-                        .checked_add(i64::from(base == 5))
-                        .map(|t| t.div_euclid(USECS_PER_DAY))
-                        .unwrap_or(i64::MAX)
-                }
-                _ => return Ok(None),
             };
             lo_day = lo_day.max(d);
         }
         for i in 0..nhi {
-            let Some(e) =
-                (unsafe { sift_pg_base::pg::ast::list_nth::<sift_abi::PgNode>(p.hi_exprs.cast(), pi * nhi + i) })
+            let Some(d) = bound_expr_day(p.hi_exprs.cast(), pi * nhi + i, strats[nlo + i], true)?
             else {
                 return Ok(None);
-            };
-            let b = window_extract_bound(e.cast_const(), strats[nlo + i])?;
-            if !b.is_const || b.is_null {
-                return Ok(None);
-            }
-            let base = b.strat & !BOUND_UTC_ONLY;
-            let d = match b.btype {
-                OID_DATE => {
-                    if b.val == i64::from(i32::MIN) || b.val == i64::from(i32::MAX) {
-                        return Ok(None);
-                    }
-                    let Some(d) = b.val.checked_add(i64::from(base == 2)) else {
-                        return Ok(None);
-                    };
-                    d
-                }
-                OID_TIMESTAMP | OID_TIMESTAMPTZ => {
-                    if b.val == i64::MIN || b.val == i64::MAX {
-                        return Ok(None);
-                    }
-                    let Some(t) = b.val.checked_add(i64::from(base == 2)) else {
-                        return Ok(None);
-                    };
-                    t.div_euclid(USECS_PER_DAY) + i64::from(t.rem_euclid(USECS_PER_DAY) != 0)
-                }
-                _ => return Ok(None),
             };
             hi_day = hi_day.min(d);
         }
