@@ -606,73 +606,34 @@ pub fn repatch_granule_cells(
     true
 }
 
-/// Computes sorted newly-dead row ordinals (`cur \ prior`) for one granule
-/// (`sift_preagg_dv_granule_newly_dead` in `build_read.c`).
-/// Returns `None` if `prior` is not a subset of `cur`, or if newly-dead rows exceed `cap` / `delta_ok`.
-pub fn dv_granule_newly_dead(
-    prior: &[u16],
-    cur: &[u16],
-    nrows: u16,
-    dead_max: usize,
-    dead_pct: u32,
-) -> Option<Vec<u16>> {
-    let delta_ok =
-        |nd: usize| -> bool { nd <= dead_max && (nd as u64) * 100 <= u64::from(nrows) * u64::from(dead_pct) };
-    if cur.is_empty() {
-        return prior.is_empty().then(Vec::new);
-    }
-    if prior.is_empty() {
-        return delta_ok(cur.len()).then(|| cur.to_vec());
-    }
-    if cur == prior {
-        return Some(Vec::new());
-    }
-    let mut diff = Vec::new();
-    let (mut rc, mut rp) = (cur, prior);
-    while let Some((&cv, ctail)) = rc.split_first() {
-        if let Some((&pv, ptail)) = rp.split_first() {
-            match cv.cmp(&pv) {
-                core::cmp::Ordering::Greater => return None,
-                core::cmp::Ordering::Equal => {
-                    rc = ctail;
-                    rp = ptail;
-                    continue;
-                }
-                core::cmp::Ordering::Less => {}
-            }
-        }
-        if diff.len() >= dead_max {
-            return None;
-        }
-        diff.push(cv);
-        rc = ctail;
-    }
-    if !rp.is_empty() {
-        return None;
-    }
-    if !diff.is_empty() && !delta_ok(diff.len()) {
-        return None;
-    }
-    Some(diff)
-}
-
-/// Maps logical `want[..ncols]` flags to physical column flags via optional `remap`
-/// (`sift_preagg_physical_columns` in `build_read.c`).
-pub fn map_physical_columns(want: &[bool], remap: Option<&[i16]>, part_ncols: usize) -> Vec<bool> {
-    let mut phys_want = vec![false; part_ncols];
-    for (leaf, &w) in want.iter().enumerate() {
-        if !w {
+/// Writes the rows that `cur` deletes and `prior` does not to `out` and returns their number.
+/// Returns `None` if `prior` has a row that `cur` lacks, or if there are more new rows than `out` holds
+/// or than `dead_pct` percent of the granule.
+pub fn dv_granule_newly_dead(prior: &[u16], cur: &[u16], nrows: u16, dead_pct: u32, out: &mut [u16]) -> Option<usize> {
+    let mut prior = prior.iter().peekable();
+    let mut new = 0;
+    for &row in cur {
+        if prior.next_if_eq(&&row).is_some() {
             continue;
         }
-        let phys = match remap {
-            Some(rm) => rm.get(leaf).copied().unwrap_or(-1),
-            None => leaf as i16,
-        };
-        if phys >= 0 && (phys as usize) < part_ncols {
-            phys_want[phys as usize] = true;
+        if prior.peek().is_some_and(|&&p| p < row) {
+            return None;
+        }
+        *out.get_mut(new)? = row;
+        new += 1;
+    }
+    let within_share = new as u64 * 100 <= u64::from(nrows) * u64::from(dead_pct);
+    (prior.next().is_none() && within_share).then_some(new)
+}
+
+/// Marks in `out` the physical columns of a part that store the wanted leaves.
+pub fn map_physical_columns(want: &[bool], remap: Option<&[i16]>, out: &mut [bool]) {
+    for leaf in (0..want.len()).filter(|&leaf| want[leaf]) {
+        let phys = remap.map_or(leaf as i16, |remap| remap.get(leaf).copied().unwrap_or(-1));
+        if let Some(slot) = usize::try_from(phys).ok().and_then(|phys| out.get_mut(phys)) {
+            *slot = true;
         }
     }
-    phys_want
 }
 
 const MONTH_DAY_MIN: i64 = -2_451_000;

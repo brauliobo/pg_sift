@@ -18,7 +18,6 @@ pub mod distinct_write;
 pub mod elem;
 pub mod elem_map;
 pub mod fold;
-pub mod fresh;
 pub mod lookup;
 pub mod merge;
 pub mod meta;
@@ -52,10 +51,8 @@ pub use distinct_write as preagg_distinct_write;
 pub use elem as preagg_elem;
 pub use elem_map as preagg_elem_map;
 pub use fold as preagg_fold_ffi;
-pub use fresh as preagg_fresh_ffi;
 pub use merge as preagg_merge_ffi;
 pub use meta as preagg_meta;
-pub use ops as preagg_ops;
 pub use overlay as preagg_overlay_ffi;
 pub use path as preagg_path;
 pub use plan as preagg_plan;
@@ -63,7 +60,6 @@ pub use range_finish_api as preagg_range_finish_api;
 pub use sketch as preagg_sketch;
 pub use soa_pack as preagg_soa_pack;
 pub use soa_read as preagg_soa_read;
-pub use spec as preagg_spec_ffi;
 pub use v2_join as preagg_v2_join;
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_scope_preagg: sift_pg_base::FnTable<20> = sift_pg_base::FnTable([

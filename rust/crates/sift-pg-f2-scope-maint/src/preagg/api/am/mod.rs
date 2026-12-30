@@ -9,7 +9,7 @@ use crate::f2::preagg::pdl::preagg::{
     sift_preagg_index_granularity,
 };
 use sift_abi::handles::{SiftDerivedBase, SiftJournalVerdict, SiftPart, SiftPreaggCellCounts};
-use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::guard::opt_slice;
 #[inline]
 pub unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
     crate::f2::preagg::pdl::preagg::sift_f2c_current_mem_ctx()
@@ -50,7 +50,6 @@ use crate::preagg::derived::abi::{
 use crate::preagg::derived_ledger_api::dir::sift_derived_ledger_first;
 use crate::preagg::derived_ledger_api::{record_granule_span, record_is_slice, record_slice_offset, sift_derived_get};
 use crate::preagg::distinct::{SiftDictEnc, sift_preagg_dist_decode};
-use crate::preagg::fresh::{sift_rs_preagg_packed_dv_check, sift_rs_preagg_record_reusable};
 use crate::preagg::lookup::deps::SiftDerivedListPart;
 use crate::preagg::lookup::read_api::{sift_derived_list_close, sift_derived_list_open};
 use crate::preagg::meta::{
@@ -73,6 +72,7 @@ use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_DV_SETTLED};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_derived::record::is_synthetic_gen;
+use sift_f2_preagg::freshness::{PackedDv, PartState, RecordSource, check_packed_dv, record_reusable};
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
 unsafe extern "C" {
     static sift_format_write_ceiling: c_int;
@@ -85,6 +85,10 @@ pub(crate) unsafe fn sift_col_meta_read(rel: *mut HostRel) -> crate::preagg::api
     unsafe { crate::f2::preagg::common::pod_cast(crate::host::sift_col_meta_read(rel)) }
 }
 /* ---- 1. AM freshness & DV helpers (formerly col/f2/preagg/am.c) ---- */
+const fn record_source(record: &SiftDerivedRecord) -> RecordSource {
+    let link = &record.link;
+    RecordSource { flags: link.flags, src_gen: link.src_gen, src_dv_gen: link.src_dv_gen, src_ndead: link.src_ndead }
+}
 pub unsafe extern "C" fn sift_preagg_reuse_part(
     index: *mut HostRel,
     source: *const SiftDerivedSourcePart,
@@ -93,27 +97,18 @@ pub unsafe extern "C" fn sift_preagg_reuse_part(
     if old.is_null() {
         return false;
     }
-    let mut reusable = false;
     unsafe {
-        let old = &*old;
         let source = &*source;
         let part = &source.part;
-        pg_global::result(|| {
-            sift_rs_preagg_record_reusable(
-                old.link.flags,
-                old.link.src_dv_gen,
-                old.link.src_ndead,
-                part.dv_blk != INVALID_BLOCK_NUMBER,
-                (part.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0,
-                part.dv_gen,
-                part.ndead as u32,
-                source.patched,
-                sift_preagg_index_granularity(index) == SIFT_PREAGG_GLOBAL,
-                &mut reusable,
-            )
-        });
+        let state = PartState {
+            has_dv: part.dv_blk != INVALID_BLOCK_NUMBER,
+            dv_settled: (part.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0,
+            dv_gen: part.dv_gen,
+            ndead: part.ndead as u32,
+            patched: source.patched,
+        };
+        record_reusable(record_source(&*old), state, sift_preagg_index_granularity(index) == SIFT_PREAGG_GLOBAL)
     }
-    reusable
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_packed_dv(
@@ -128,37 +123,16 @@ pub unsafe extern "C" fn sift_preagg_packed_dv(
         let record = &*record;
         let mut len = 0u64;
         let hdr = sift_part_read_section(index, part, sift_f2_wire::tags::SiftSectionTag::SecDelvec as u16, &mut len);
-        let mut verdict: c_int = 0;
-        pg_global::result(|| {
-            sift_rs_preagg_packed_dv_check(
-                record.link.flags,
-                record.link.src_gen,
-                record.link.src_dv_gen,
-                record.link.src_ndead,
-                record_is_slice(&*record),
-                hdr.cast(),
-                len,
-                ng,
-                rows,
-                &mut verdict,
-            )
-        });
-        if verdict == 2 {
-            sift_host_derived_seg_corrupt(
-                index,
-                (*part.cast::<crate::preagg::api::abi::CPart>()).hdr.part_gen,
-                c"The packed pre-aggregate stores an unsettled deletion vector.".as_ptr(),
-            );
-        }
-        if verdict == 3 {
-            sift_host_derived_seg_corrupt(
-                index,
-                (*part.cast::<crate::preagg::api::abi::CPart>()).hdr.part_gen,
-                c"The packed pre-aggregate has an invalid deletion vector header.".as_ptr(),
-            );
-        }
-        if verdict == 0 {
-            return ptr::null_mut();
+        let stored = (!hdr.is_null()).then(|| opt_slice(hdr.cast::<u8>(), len as usize));
+        let corrupt = match check_packed_dv(record_source(record), record_is_slice(record), stored, ng, rows) {
+            PackedDv::Absent => return ptr::null_mut(),
+            PackedDv::Present => None,
+            PackedDv::UnsettledStored => Some(c"The packed pre-aggregate stores an unsettled deletion vector."),
+            PackedDv::InvalidHeader => Some(c"The packed pre-aggregate has an invalid deletion vector header."),
+        };
+        if let Some(message) = corrupt {
+            let part_gen = (*part.cast::<crate::preagg::api::abi::CPart>()).hdr.part_gen;
+            sift_host_derived_seg_corrupt(index, part_gen, message.as_ptr());
         }
         let dv = sift_host_preagg_packed_dv_deser(index, part.cast(), hdr.cast(), len, rows, dir.cast());
         sift_host_free(hdr);

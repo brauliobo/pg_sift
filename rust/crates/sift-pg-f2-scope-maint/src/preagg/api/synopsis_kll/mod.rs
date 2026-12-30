@@ -1,7 +1,4 @@
-use super::super::corr::{
-    SiftPreaggCostSynopsisC, SiftPreaggCostSynopsisHdrC, sift_rs_preagg_synopsis_cube_wire_size,
-    sift_rs_preagg_synopsis_from_family_meta, sift_rs_preagg_synopsis_to_family_meta,
-};
+use super::super::corr::{SiftPreaggCostSynopsisC, SiftPreaggCostSynopsisCubeC, SiftPreaggCostSynopsisHdrC};
 use super::super::derived_ledger_api::dir::{sift_derived_dir_read, sift_derived_ledger_read};
 use super::super::derived_ledger_api::{
     CDerivedOutput, record_granule_span, record_is_slice, sift_derived_get, sift_derived_granule_record,
@@ -53,9 +50,9 @@ use core::ptr;
 use sift_abi::handles::{SiftColMetaPageData, SiftKll};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_derived::record::SIFT_DERIVED_GLOBAL_GEN;
+use sift_f2_preagg::corr_apply::synopsis_cube_wire_size;
 use sift_f2_preagg::spec_parse::{SynopsisMayCarryForwardArgs, synopsis_may_carry_forward};
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
-use sift_pg_base::pg::frame::global as pg_global;
 const SYNOPSIS_SAMPLE_PARTS: usize = 4;
 use crate::f2::consts::SIFT_PAG_WIRE_SOA;
 const SIFT_PREAGG_SYNOPSIS_MAGIC: u32 = 1_346_589_529;
@@ -421,7 +418,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                 sift_preagg_family_meta_scale(&mut fm, f64::from(total_parts) / f64::from(fm_sampled));
             }
             if has_fm {
-                pg_global::result(|| sift_rs_preagg_synopsis_from_family_meta(&fm, is_global, out));
+                out.set_family_meta(&fm, is_global);
             }
         }
         drop(_mcxt);
@@ -441,7 +438,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_apply(
             && usize::from((*syn).hdr.ncubes) <= SIFT_PREAGG_MAX_CUBES;
         let syn_bytes = if valid {
             size_of::<SiftPreaggCostSynopsisHdrC>()
-                + usize::from((*syn).hdr.ncubes) * size_of::<super::super::corr::SiftPreaggCostSynopsisCubeC>()
+                + usize::from((*syn).hdr.ncubes) * size_of::<SiftPreaggCostSynopsisCubeC>()
         } else {
             0
         };
@@ -496,8 +493,15 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_decode(
         {
             return false;
         }
-        let mut cube_size = 0usize;
-        pg_global::result(|| sift_rs_preagg_synopsis_cube_wire_size(hdr.version, hdr.ncubes, tail_len, &mut cube_size));
+        let cube_size = synopsis_cube_wire_size(
+            hdr.version,
+            hdr.ncubes,
+            tail_len,
+            size_of::<SiftPreaggCostSynopsisHdrC>(),
+            40,
+            48,
+            size_of::<SiftPreaggCostSynopsisCubeC>(),
+        );
         let crc_from = offset_of!(SiftPreaggCostSynopsisHdrC, derived_link_gen);
         let links_ok = hdr.derived_link_gen == m.derived_link_gen
             && hdr.derived_link_blk == m.derived_link_blk
@@ -544,7 +548,8 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_to_family_meta(
     out: *mut SiftPreaggFamilyMeta,
 ) {
     unsafe {
-        pg_global::result(|| sift_rs_preagg_synopsis_to_family_meta(syn, out));
+        *out =
+            syn.as_ref().map_or_else(sift_pg_base::zero::FromZeros::new_zeroed, SiftPreaggCostSynopsisC::family_meta);
     }
 }
 /* ---- 2. Quantile KLL sketch folding replacing col/f2/preagg/quantile.c ---- */

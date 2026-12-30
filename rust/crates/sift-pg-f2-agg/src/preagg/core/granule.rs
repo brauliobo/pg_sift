@@ -40,13 +40,14 @@ use sift_abi::format::SIFT_PART_EXT_PREAGG;
 use sift_f2_agg::preagg::core_bind::{
     ASRC_DIST, hybrid_range_pred_ok, preagg_excl_subtractable, preagg_part_cube_better,
 };
+use sift_f2_preagg::delta_exec::mark_subtract_cols;
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_agg_exec::misc::sift_agg_exact_float;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::error::pg_try;
-use sift_pg_f2_scope::preagg::delta::sift_rs_preagg_v2_subtract_cols;
+use sift_pg_f2_scope::preagg::delta::SiftPreaggReadsC;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_excl_rows;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::meta::{
@@ -408,11 +409,8 @@ unsafe fn correct_cells(
         let cd = &(*pb.pp).cube[pb.cube as usize];
         let (ncols, _) = part_hdr_dims(offer.part().cast());
         let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
-        sift_rs_preagg_v2_subtract_cols(
-            ptr::from_ref(cd),
-            ptr::addr_of!(pb.reads).cast(),
-            opt_slice_mut(want, (ncols as c_int).max(0) as usize),
-        )?;
+        let reads = &*ptr::addr_of!(pb.reads).cast::<SiftPreaggReadsC>();
+        mark_subtract_cols(cd, &reads.into(), opt_slice_mut(want, ncols as usize));
         if pb.map_dim >= 0
             && let Some(schema) = offer.schema()
         {

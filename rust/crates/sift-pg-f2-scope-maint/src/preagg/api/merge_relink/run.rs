@@ -136,29 +136,20 @@ unsafe fn rewrite_granule_run(
                     reject_dv: run.apply_dv && (run.rec.link.flags & SIFT_DERIVED_BATCH_CD) != 0,
                     _pad0: 0,
                 };
-                let mut corr_pa = ptr::null_mut();
-                let mut corr_len = 0u64;
-                if !dlp.is_null()
-                    || !sift_preagg_apply_corrections(
-                        index.cast(),
-                        spec.cast(),
-                        pa,
-                        pa_len,
-                        dicts.base,
-                        spec_ref.plan.ncols,
-                        run.span,
-                        true,
-                        corrs.cast(),
-                        &flt,
-                        1,
-                        &mut corr_pa,
-                        &mut corr_len,
-                    )
-                {
+                if !dlp.is_null() {
                     break 'work;
                 }
-                pa = corr_pa;
-                pa_len = corr_len;
+                let corrected = sift_preagg_apply_corrections(
+                    &*spec.cast(),
+                    (pa, pa_len),
+                    dicts.base,
+                    run.span,
+                    true,
+                    corrs.cast(),
+                    &[flt],
+                );
+                let Some(corrected) = corrected else { break 'work };
+                (pa, pa_len) = corrected;
             }
             let mut sec = [CSecInput::default(); 3];
             sec[0].tag = if !dlp.is_null() {

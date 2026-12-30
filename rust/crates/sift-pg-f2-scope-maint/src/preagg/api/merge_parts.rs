@@ -1,4 +1,3 @@
-use super::super::corr::sift_rs_preagg_combine_cell;
 use super::super::derived_ledger_api::{sift_derived_get, sift_derived_record};
 use super::super::dict::merge_part_dicts;
 use super::super::distinct::SiftDictEnc;
@@ -24,9 +23,11 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PCUBE_NULL_GROUPS;
+use sift_f2_preagg::merge::merge_cell;
 use sift_f2_preagg::merge_exec::MergeGroupsState;
+use sift_f2_preagg::wire::{PreaggCell, WireLayout};
 use sift_f2_preagg::wire::{PreaggSketchSpec, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES};
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::SiftPartDictC;
@@ -106,11 +107,24 @@ pub(crate) unsafe fn sift_preagg_union_part_dicts(
     }
 }
 pub unsafe fn sift_preagg_cell_merge(cd: *const SiftPreaggCubeDesc, out: *mut c_void, inp: *const c_void) -> bool {
-    let mut ok = false;
     unsafe {
-        pg_global::result(|| sift_rs_preagg_combine_cell(&*cd, out.cast(), inp.cast(), false, &mut ok));
+        let cd = &*cd;
+        let out = opt_slice_mut(out.cast::<u8>(), cd.cell_size());
+        crate::pg_result_val(ptr::null_mut(), || {
+            let mut cell = PreaggCell::decode_aos(cd, WireLayout::LegacyRc8, out)?;
+            let other = PreaggCell::decode_aos(cd, WireLayout::LegacyRc8, opt_slice(inp.cast::<u8>(), cd.cell_size()))?;
+            let mut enc = Vec::with_capacity(out.len());
+            if !merge_cell(cd, &mut cell, &other) {
+                return Ok(false);
+            }
+            cell.encode_aos_into(cd, WireLayout::LegacyRc8, &mut enc);
+            let fits = enc.len() == out.len();
+            if fits {
+                out.copy_from_slice(&enc);
+            }
+            Ok(fits)
+        })
     }
-    ok
 }
 pub(crate) unsafe fn sift_preagg_section_open(
     opener: *const CPreaggSectionOpener,

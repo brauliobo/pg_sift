@@ -1,7 +1,6 @@
 use super::*;
 use crate::f2::preagg::common::host_alloc_array;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::frame::global as pg_global;
 pub(super) unsafe fn read_rows(
     cd: *const SiftPreaggCubeDesc,
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -27,17 +26,9 @@ pub(super) unsafe fn read_rows(
                 if !read_int_points(&ctx, leaf, edim[d], cap, &raw mut (*rv).dim[d], &raw mut (*rv).dnull[d]) {
                     return false;
                 }
-                let mut ok = false;
-                pg_global::result(|| {
-                    sift_rs_preagg_normalize_dim(
-                        cdr.dim_kind[d],
-                        (*rv).dim[d].cast_mut(),
-                        (*rv).dnull[d].cast_mut(),
-                        n,
-                        &mut ok,
-                    )
-                });
-                if !ok {
+                let vals = opt_slice_mut((*rv).dim[d].cast_mut(), n as usize);
+                let nulls = opt_slice_mut((*rv).dnull[d].cast_mut(), n as usize);
+                if DimKind::from_u8(cdr.dim_kind[d]).is_some_and(|kind| !normalize_dim_values(kind, vals, nulls)) {
                     return false;
                 }
             } else {
@@ -213,15 +204,14 @@ pub(crate) unsafe fn sift_preagg_contrib_patch_parts(
                 break 'done;
             };
             _mcxt.take();
-            pg_global::result(|| {
-                sift_rs_preagg_contrib_patch_sections(
+            (result, *out_len) = crate::pg_result_val(ptr::null_mut(), || {
+                patched_contrib_section(
                     &prior_in,
-                    opt_slice(added_in, nadded.max(0) as usize),
-                    opt_slice(retired_in, nretired.max(0) as usize),
-                    &mut result,
-                    out_len,
+                    opt_slice(added_in, added.len()),
+                    opt_slice(retired_in, retired.len()),
                 )
-            });
+            })
+            .unwrap_or((ptr::null_mut(), 0));
         }
         _mcxt.take();
         MemoryContextDelete(cx.cast());

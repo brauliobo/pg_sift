@@ -540,7 +540,6 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
     }
 }
 pub(crate) unsafe fn patch_cd_section_exec(
-    index: *mut sift_abi::HostRel,
     spec: *const CPreaggIndexSpec,
     in_data: *const c_void,
     in_len: u64,
@@ -575,21 +574,17 @@ pub(crate) unsafe fn patch_cd_section_exec(
                 reject_dv: false,
                 _pad0: 0,
             };
-            return sift_preagg_apply_corrections(
-                index.cast(),
-                spec.cast(),
-                in_data,
-                in_len,
+            let corrected = sift_preagg_apply_corrections(
+                &*spec.cast(),
+                (in_data.cast(), in_len),
                 ptr::null(),
-                (*spec).plan.ncols,
                 ngranules,
                 by_granule,
                 (&raw const corrs).cast(),
-                &flt,
-                1,
-                out_data,
-                out_len,
+                &[flt],
             );
+            (*out_data, *out_len) = corrected.unwrap_or((ptr::null_mut(), 0));
+            return corrected.is_some();
         }
         *out_data = in_data.cast_mut();
         *out_len = in_len;

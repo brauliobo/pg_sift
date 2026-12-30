@@ -16,7 +16,6 @@ use super::merge_parts::{sift_preagg_merge_parts, sift_preagg_union_part_dicts};
 use super::stream_img::{
     sift_preagg_image_add_dict, sift_preagg_image_intern, sift_preagg_images_begin, sift_preagg_images_finish,
 };
-use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
 use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::api::build_cube::sift_part_view_section;
@@ -197,11 +196,9 @@ unsafe fn extend_dicts_with_corrs(
     corrs: *const CTransformPreaggCorrs,
 ) -> bool {
     unsafe {
-        let spec_ref = &*spec;
         if corrs.is_null() || (*corrs).ncorrs == 0 {
             return true;
         }
-        let ncols = spec_ref.plan.ncols as usize;
         let mut ctx = CorrDictExtendCtx {
             spec,
             dicts,
@@ -368,27 +365,24 @@ pub(super) unsafe fn merge_opened_parts(
         }
         const _: () = assert!(core::mem::offset_of!(PreaggSecHdr, ngranules) == 8);
         pin.ngranules = core::ptr::read_unaligned(&raw const (*sec[0].data.cast::<PreaggSecHdr>()).ngranules);
-        if ncorr_filters > 0 && !corrs.is_null() {
-            let (mut corr_pa, mut corr_len) = (ptr::null_mut(), 0u64);
-            if !sift_preagg_apply_corrections(
-                index.cast(),
-                spec.cast(),
-                sec[0].data.cast(),
-                sec[0].len,
+        let correct = |section, ngranules, by_granule| {
+            let filters = opt_slice(corr_filters, ncorr_filters.max(0) as usize);
+            sift_preagg_apply_corrections(
+                &*spec.cast(),
+                section,
                 dictionaries.base,
-                spec_ref.plan.ncols,
-                pin.ngranules,
-                false,
+                ngranules,
+                by_granule,
                 corrs.cast(),
-                corr_filters,
-                ncorr_filters,
-                &mut corr_pa,
-                &mut corr_len,
-            ) {
+                filters,
+            )
+        };
+        if ncorr_filters > 0 && !corrs.is_null() {
+            let section = (sec[0].data.cast(), sec[0].len);
+            let Some((data, len)) = correct(section, pin.ngranules, false) else {
                 return false;
-            }
-            sec[0].data = corr_pa.cast();
-            sec[0].len = corr_len;
+            };
+            (sec[0].data, sec[0].len) = (data.cast(), len);
         }
         if !rollup_tags.is_null() {
             let rparts = host_alloc_array::<CPreaggMergePart>(nu, false);
@@ -406,27 +400,11 @@ pub(super) unsafe fn merge_opened_parts(
                 return false;
             }
             if ncorr_filters > 0 && !corrs.is_null() {
-                let (mut cr, mut cl) = (ptr::null_mut(), 0u64);
                 let rng = core::ptr::read_unaligned(&raw const (*rdata.cast::<PreaggSecHdr>()).ngranules);
-                if !sift_preagg_apply_corrections(
-                    index.cast(),
-                    spec.cast(),
-                    rdata,
-                    rlen,
-                    dictionaries.base,
-                    spec_ref.plan.ncols,
-                    rng,
-                    true,
-                    corrs.cast(),
-                    corr_filters,
-                    ncorr_filters,
-                    &mut cr,
-                    &mut cl,
-                ) {
+                let Some(corrected) = correct((rdata, rlen), rng, true) else {
                     return false;
-                }
-                rdata = cr;
-                rlen = cl;
+                };
+                (rdata, rlen) = corrected;
             }
             let ridx = pin.nsections as usize;
             sec[ridx] = CSecInput {
