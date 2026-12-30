@@ -239,7 +239,8 @@ unsafe fn as_func_call(n: *const c_void, fid: u32, nargs: c_int) -> Option<*cons
     }
     let mut ni = CUNodeInfo::default();
     unsafe { u_pg_node_unpack(n, false, &mut ni) };
-    (ni.kind == UN_NODE_FUNCEXPR && ni.oid == fid && ni.i1 == nargs).then_some(ni.p1)
+    (ni.kind == UN_NODE_FUNCEXPR && ni.oid == fid && ni.i1 == nargs && !ni.p1.is_null())
+        .then_some(ni.p1)
 }
 unsafe fn date_range_safe(
     dim: *const CSiftStarDim,

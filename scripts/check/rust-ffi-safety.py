@@ -20,6 +20,8 @@ Hard ratchet gates (default mode exits 1 on any violation):
             and #![forbid(unsafe_code)] crate floor.
   (ao)-(ap) Zero raw `* sizeof` in C palloc/repalloc/MemoryContextAlloc* calls and zero banned
             unsafe C APIs (alloca/scanf/sscanf/atoi/atol/strncpy/strncat/vsprintf) in postgres/ & include/.
+  (aq)-(ar) Zero Option<*ptr> .then_some(...) without is_null() guard and zero host_out/result_out
+            closure auto-deref `<out>.cast()` on `&mut *mut T` initialized to NULL.
 
 Usage: python3 -I scripts/check/rust-ffi-safety.py [--audit|--json|--selftest|--update-cvoid-baseline|--update-unsafe-baseline]
 """
@@ -130,6 +132,8 @@ def print_audit(gates, audit, elapsed):
         ("res_sift_status", "(an) internal Result<_, SiftStatus> instead of SiftError"),
         ("c_raw_mul_alloc", "(ao) raw * sizeof in C palloc/repalloc/MemoryContextAlloc"),
         ("c_banned_unsafe_api", "(ap) banned unsafe C APIs (alloca/scanf/atoi/strncpy/vsprintf)"),
+        ("option_raw_ptr_some_null", "(aq) Option<*ptr> .then_some(...) without is_null() guard"),
+        ("host_out_ptr_autoderef_cast", "(ar) host_out/result_out(null, |out| out.cast()) auto-deref"),
     ]
     for key, label in ms_labels:
         items = audit[key]
@@ -501,7 +505,47 @@ def run_selftest():
         assert len(audit["c_raw_mul_alloc"]) == 6, f"expected 6 c_raw_mul_alloc, got {audit['c_raw_mul_alloc']}"
         assert len(audit["c_banned_unsafe_api"]) == 7, f"expected 7 c_banned_unsafe_api, got {audit['c_banned_unsafe_api']}"
 
-    print("rust-ffi-safety: selftest passed (gates a-ap)")
+        # (aq)-(ar) negative (allowed) and positive (caught) cases
+        (root / "rust/crates/sift-core/src/lib.rs").write_text(
+            "pub unsafe fn ok_aq_1(ok: bool, p: *const u8) -> Option<*const u8> {\n"
+            "    (ok && !p.is_null()).then_some(p)\n"
+            "}\n"
+            "pub unsafe fn ok_aq_2(ok: bool, p: *mut u8) -> Result<Option<*mut u8>, ()> {\n"
+            "    if p.is_null() { return Ok(None); }\n"
+            "    Ok(ok.then_some(p))\n"
+            "}\n"
+            "pub fn ok_aq_non_ptr(ok: bool, v: usize) -> Option<usize> { ok.then_some(v) }\n"
+            "pub unsafe fn ok_ar(k: *mut u8) -> Result<*mut u8, ()> {\n"
+            "    host_out(ptr::null_mut(), |out, eb| ffi_call(k.cast(), ptr::from_mut(out).cast(), eb))\n"
+            "}\n"
+            "pub unsafe fn ok_ar_res(rel: *mut u8, k: *mut u8) -> *const u8 {\n"
+            "    result_out(rel, ptr::null(), |go| ffi_call2(k.cast(), core::ptr::from_mut(go).cast()))\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        _, audit = scan_rust_safety(root)
+        for k in ("option_raw_ptr_some_null", "host_out_ptr_autoderef_cast"):
+            assert not audit[k], f"false positive in {k}: {audit[k]}"
+        (root / "rust/crates/sift-core/src/lib.rs").write_text(
+            "pub unsafe fn bad_aq_1(ok: bool, p: *const u8) -> Option<*const u8> {\n"
+            "    ok.then_some(p)\n"
+            "}\n"
+            "pub unsafe fn bad_aq_2(ok: bool, p: *mut u8) -> Result<Option<*mut u8>, ()> {\n"
+            "    Ok(ok.then_some(p.cast()))\n"
+            "}\n"
+            "pub unsafe fn bad_ar_1() -> Result<*mut u8, ()> {\n"
+            "    host_out(ptr::null_mut(), |out, eb| ffi_call(out.cast(), eb))\n"
+            "}\n"
+            "pub unsafe fn bad_ar_2() -> *mut u8 {\n"
+            "    result_out(ptr::null_mut(), |o| ffi_call2(o.cast::<u8>()))\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        _, audit = scan_rust_safety(root)
+        assert len(audit["option_raw_ptr_some_null"]) == 2, f"expected 2 option_raw_ptr_some_null, got {audit['option_raw_ptr_some_null']}"
+        assert len(audit["host_out_ptr_autoderef_cast"]) == 2, f"expected 2 host_out_ptr_autoderef_cast, got {audit['host_out_ptr_autoderef_cast']}"
+
+    print("rust-ffi-safety: selftest passed (gates a-ar)")
     return 0
 
 
@@ -570,6 +614,7 @@ def main():
             ("try_status_macro", "ai_try_st"), ("pg_op_dispatch", "aj_pg_op"), ("status_of_calls", "ak_st_of"),
             ("while_idx_loop", "al_while_idx"), ("req_macro", "am_req"), ("res_sift_status", "an_res_st"),
             ("c_raw_mul_alloc", "ao_c_mul"), ("c_banned_unsafe_api", "ap_c_api"),
+            ("option_raw_ptr_some_null", "aq_opt_null"), ("host_out_ptr_autoderef_cast", "ar_host_out"),
         )]
     )
     print(f"rust-ffi-safety: {total + len(ratchet_errs)} violation(s) ({summary}, {elapsed:.2f}s)")

@@ -201,7 +201,7 @@ pub(crate) fn values_rows(
             (&raw mut vl).cast(),
         )
     };
-    ok.then_some(vl)
+    (ok && !vl.is_null()).then_some(vl)
 }
 pub(crate) fn values_relation(
     copy: *mut sift_abi::PgNode,

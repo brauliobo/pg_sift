@@ -392,7 +392,7 @@ pub fn vx_text_const(expr: *const sift_abi::PgNode) -> Result<Option<*const c_ch
             (&raw mut res).cast(),
         ))?;
     }
-    Ok(ok.then_some(res.cast::<c_char>().cast_const()))
+    Ok((ok && !res.is_null()).then_some(res.cast::<c_char>().cast_const()))
 }
 #[inline]
 pub unsafe fn cstr_opt<'a>(p: *const c_char) -> Option<&'a str> {

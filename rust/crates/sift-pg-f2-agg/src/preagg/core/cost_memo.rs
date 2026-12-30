@@ -689,7 +689,7 @@ pub(crate) unsafe fn lookup_ready_inner(
     unsafe {
         let mut local = PreaggCostMemo::default();
         let facts = cost_facts(heap, index, base, &mut local)?;
-        Ok((facts.ready && facts.definition != 0)
-            .then_some(facts.definition as *const CSiftPreaggIndexSpec))
+        let def = facts.definition as *const CSiftPreaggIndexSpec;
+        Ok((facts.ready && !def.is_null()).then_some(def))
     }
 }

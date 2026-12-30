@@ -402,7 +402,7 @@ pub(crate) fn sorted_by_score(
         return Ok(None);
     }
     let pk = list_ptr_at(qpk, 0);
-    Ok(is_score_key(pk, rel)?.then_some(pk))
+    Ok((!pk.is_null() && is_score_key(pk, rel)?).then_some(pk))
 }
 pub(crate) fn query_limit(root: *mut sift_abi::HostPlannerInfo) -> Result<i64, SiftError> {
     let lt = crate::planner_maintenance::plan::ast::root_info(root).limit;

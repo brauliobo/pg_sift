@@ -226,7 +226,7 @@ pub unsafe fn sift_r3_first_tstore_get(
             )
         })?;
     }
-    Ok((has_row != 0).then_some(tuple_slot.cast()))
+    Ok((has_row != 0 && !tuple_slot.is_null()).then_some(tuple_slot.cast()))
 }
 pub unsafe fn sift_r3_first_tstore_end(tstore: *mut sift_abi::handles::Tuplestorestate) {
     unsafe { crate::shared::externs::tuplestore_end(tstore) };

@@ -163,7 +163,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_hll(
         i32s_3: leaf,
         ..unit_req(5, rd, src, u)
     };
-    unsafe { run_rd(r, |r| r.b0.then_some(r.p3.cast_const().cast())) }
+    unsafe { run_rd(r, |r| (r.b0 && !r.p3.is_null()).then_some(r.p3.cast_const().cast())) }
 }
 
 pub(crate) unsafe fn sift_cpg_f1rd_unit_except(

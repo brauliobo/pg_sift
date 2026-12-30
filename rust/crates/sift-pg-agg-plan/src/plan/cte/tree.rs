@@ -617,7 +617,7 @@ pub fn remap_reader_expr(
         }
         Ok(None)
     })?;
-    Ok(ok.then_some(out))
+    Ok((ok && !out.is_null()).then_some(out))
 }
 
 pub fn postagg_raises(
@@ -779,7 +779,7 @@ pub fn series_subst_mutator(
         }
         Ok(None)
     })?;
-    Ok(ok.then_some(out))
+    Ok((ok && !out.is_null()).then_some(out))
 }
 
 pub fn fold_values_expr(n: *mut PgNode) -> Result<Option<*mut PgNode>, SiftError> {

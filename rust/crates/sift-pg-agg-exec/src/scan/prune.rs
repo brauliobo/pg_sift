@@ -358,7 +358,7 @@ unsafe fn part_prune_keep_all_rs(
                 }
             }
         }
-        Ok(ran.then_some(keep))
+        Ok((ran && !keep.is_null()).then_some(keep))
     }
 }
 pub unsafe extern "C" fn sift_agg_part_prune_exec(

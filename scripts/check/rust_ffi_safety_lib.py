@@ -68,6 +68,8 @@ RATCHET_CEILINGS = {
     "res_sift_status": 0,
     "c_raw_mul_alloc": 0,
     "c_banned_unsafe_api": 0,
+    "option_raw_ptr_some_null": 0,
+    "host_out_ptr_autoderef_cast": 0,
 }
 
 GET_UNCHECKED_RE = re.compile(r"\bget_unchecked(?:_mut)?\s*\(")
@@ -530,6 +532,8 @@ def scan_rust_safety(root):
         "res_sift_status": [],
         "c_raw_mul_alloc": c_raw_mul_alloc,
         "c_banned_unsafe_api": c_banned_unsafe_api,
+        "option_raw_ptr_some_null": [],
+        "host_out_ptr_autoderef_cast": [],
     }
     imported_c_syms = defaultdict(set)
 

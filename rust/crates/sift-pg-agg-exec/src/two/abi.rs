@@ -343,7 +343,7 @@ pub unsafe fn pg_exec_proc_node(arm: *mut u8) -> Result<Option<*mut u8>, SiftErr
     crate::guard::call_host(|eb| unsafe {
         pg::sift_two_pg_next(&mut has_row, arm.cast(), &mut tuple_slot, eb)
     })?;
-    Ok(has_row.then_some(tuple_slot.cast()))
+    Ok((has_row && !tuple_slot.is_null()).then_some(tuple_slot.cast()))
 }
 pub(super) fn output<T>(
     f: impl FnOnce(&mut *mut T, *mut SiftErrBuf) -> SiftStatus,

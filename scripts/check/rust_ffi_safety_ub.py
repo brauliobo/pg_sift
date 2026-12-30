@@ -1,4 +1,4 @@
-"""Additional avoidable-unsafe & memory-safety UB gates (aa)-(ap) for rust-ffi-safety.py."""
+"""Additional avoidable-unsafe & memory-safety UB gates (aa)-(ar) for rust-ffi-safety.py."""
 
 import re
 
@@ -40,6 +40,38 @@ C_RAW_MUL_SIZEOF_RE = re.compile(
 C_BANNED_UNSAFE_API_RE = re.compile(
     r"\b(?:alloca|v?[fs]?scanf|ato(?:i|l|ll|f)|strncpy|strncat|vsprintf)\s*\("
 )
+FN_HEADER_UB_RE = re.compile(r"\bfn\s+([A-Za-z_]\w*)\s*(?:<|\()")
+OPT_PTR_RET_RE = re.compile(r"\bOption\s*<\s*\*(?:const|mut)\b")
+THEN_SOME_RE = re.compile(r"\.then_some\s*\(")
+HOST_OUT_NULL_RE = re.compile(r"\b(?:host_out|(?:pg_)?result_out)\s*\(")
+NULL_CLOSURE_RE = re.compile(
+    r"\bptr::null(?:_mut)?\s*\(\s*\)\s*,\s*(?:move\s+)?\|\s*([A-Za-z_]\w*)\b[^|]*\|"
+)
+
+
+def _fn_body_span_ub(text, m):
+    n = len(text)
+    if text[m.end() - 1] == "<":
+        gt = _find_balanced(text, m.end() - 1, "<", ">")
+        if gt < 0:
+            return -1, -1
+        lp = gt + 1
+        while lp < n and text[lp].isspace():
+            lp += 1
+        if lp >= n or text[lp] != "(":
+            return -1, -1
+    else:
+        lp = m.end() - 1
+    cp = _find_balanced(text, lp, "(", ")")
+    if cp < 0:
+        return -1, -1
+    i = cp + 1
+    while i < n and text[i] not in "{;":
+        i += 1
+    if i >= n or text[i] != "{":
+        return -1, -1
+    eb = _find_balanced(text, i, "{", "}")
+    return (i, eb) if eb > 0 else (-1, -1)
 
 
 def _find_balanced(text, open_idx, op="{", cl="}"):
@@ -120,6 +152,40 @@ def scan_rs_extra_ub(prod, rel, crate, line_of, audit):
             audit[key].append({
                 "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
             })
+
+    if ".then_some" in prod and "Option" in prod:
+        prod_lines = prod.splitlines()
+        for m in FN_HEADER_UB_RE.finditer(prod):
+            b, eb = _fn_body_span_ub(prod, m)
+            if eb < 0 or not OPT_PTR_RET_RE.search(prod[m.start():b]):
+                continue
+            body = prod[b + 1:eb]
+            for tm in THEN_SOME_RE.finditer(body):
+                ln = line_of(b + 1 + tm.start())
+                prev_stmt = re.split(r"[;{}]", body[:tm.start()])[-1]
+                prev_line = prod_lines[ln - 2] if ln >= 2 else ""
+                if "is_null()" not in prev_stmt and "is_null()" not in prev_line:
+                    audit["option_raw_ptr_some_null"].append({
+                        "file": rel, "crate": crate, "line": ln,
+                        "detail": f"fn {m.group(1)} returns Option<*ptr> via .then_some(...) without is_null() guard",
+                    })
+
+    if "null" in prod and ".cast" in prod:
+        for m in HOST_OUT_NULL_RE.finditer(prod):
+            end = _find_balanced(prod, m.end() - 1, "(", ")")
+            if end < 0:
+                continue
+            args = prod[m.end():end]
+            cm = NULL_CLOSURE_RE.search(args)
+            if not cm:
+                continue
+            var = cm.group(1)
+            cbody = args[cm.end():]
+            if re.search(rf"(?<![.\w]){re.escape(var)}\s*\.cast\s*(?:::<[^>]*>)?\s*\(", cbody):
+                audit["host_out_ptr_autoderef_cast"].append({
+                    "file": rel, "crate": crate, "line": line_of(m.start()),
+                    "detail": f"`{var}.cast()` auto-derefs `&mut *mut T` (NULL); use `ptr::from_mut({var}).cast()`",
+                })
 
 
 def scan_c_stats_hook_uninit(pg_dir, root, strip_c, line_index):
