@@ -9,6 +9,8 @@ pub const SCOPE_LAYOUT_LIST_CUBES: usize = 4;
 pub const SCOPE_LAYOUT_LC_STR: usize = 3;
 pub const SCOPE_LAYOUT_LC_VAL: usize = 2;
 pub const SCOPE_MAX_BIN_BANDS_C: usize = 6;
+pub const SCOPE_GSET_BAND_ROLLUP: u8 = 1;
+pub const SCOPE_GSET_GRAND_TOTAL: u8 = 2;
 pub const SCOPE_MAX_LC_FILTERS_C: usize = 16;
 pub const SCOPE_MAX_LC_COLS_C: usize = 32;
 pub const SCOPE_LOOKUP_MAX_KEYS_C: usize = 8;
@@ -213,6 +215,7 @@ pub struct CScopeSpec {
     pub once: bool,
     pub by_member: bool,
     pub member_rollup: bool,
+    pub gset_flags: u8,
     pub by_month: bool,
     pub month_utc: bool,
     pub month_zoned: bool,

@@ -4,6 +4,7 @@ pub mod cube;
 pub mod dim_fetch;
 pub mod exec;
 pub mod execution;
+pub mod gsets;
 pub mod list_cube_overlay;
 pub mod lookup;
 pub mod member_read;
@@ -534,6 +535,7 @@ unsafe fn scope_run_impl(
             ptr::null()
         };
         let res = (|| -> Result<(), SiftError> {
+            let _grand_guard = gsets::GrandGsetGuard::enter(spec.gset_flags, open_cx);
             start_memory_tracking(st_ptr)?;
             if st.row_cx.is_null() {
                 st.row_cx = pg_mcxt_create(st.rcx, c"sift agg scope row".as_ptr())?;
@@ -664,6 +666,15 @@ unsafe fn scope_run_impl(
                             pg_mcxt_reset(period_cx);
                         }
                     }
+                    if run_res.is_ok() && from_summary && spec.gset_flags != 0 {
+                        let first_sc = opened.first().map_or(ptr::null_mut(), |os| os.sc);
+                        if let Err(e) = gsets::emit_grand_total(st_ptr, spec, first_sc) {
+                            run_res = Err(e);
+                            from_summary = false;
+                        } else if st.inexact {
+                            from_summary = false;
+                        }
+                    }
                 }
                 st.from_summary = from_summary;
                 sift_f2_scope_lookup_free(&mut st.lookup);
@@ -671,7 +682,9 @@ unsafe fn scope_run_impl(
                 close_sources(st_ptr, saved, &mut opened[..nopened]);
                 run_res?;
             } else if from_summary && nscopes == 0 {
-                if SpecView::from_ptr(spec_p).is_some_and(|v| v.is_scalar()) {
+                if spec.gset_flags != 0 {
+                    gsets::emit_grand_total(st_ptr, spec, ptr::null_mut())?;
+                } else if SpecView::from_ptr(spec_p).is_some_and(|v| v.is_scalar()) {
                     emit_row(st_ptr, 0, 0, &*scube_none())?;
                 }
                 from_summary = !st.inexact;

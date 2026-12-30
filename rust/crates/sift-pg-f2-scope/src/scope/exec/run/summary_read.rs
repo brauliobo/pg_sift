@@ -621,6 +621,9 @@ pub unsafe fn read_summary(
                 return Ok(false);
             }
         }
+        if sp.nbin_bands > 0 && spec_v.has_agg_kind(true) {
+            return crate::scope::exec::run::gsets::read_bin_band_distinct(st_ptr, sc, w, keys);
+        }
         if sp.by_member || spec_v.has_member_lookup() {
             if sp.nlookups > 0 {
                 let kd = if st.emit_key && !keys.is_empty() {

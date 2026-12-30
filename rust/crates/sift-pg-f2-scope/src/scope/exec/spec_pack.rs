@@ -158,6 +158,7 @@ fn fill_extra_scalars(extra: &mut ScopeSpecExtra, s: &CScopeSpec) {
     extra.shift_time = s.shift_time;
     extra.by_member = s.by_member;
     extra.member_rollup = s.member_rollup;
+    extra.gset_flags = s.gset_flags;
     extra.map_each = s.map_each;
     extra.map_distinct_id = s.map_distinct_id;
     extra.nmap_groups = s.nmap_groups;
@@ -411,6 +412,7 @@ pub unsafe extern "C" fn sift_rs_scope_spec_unpack_extra_body(
         sp.shift_time = ex.shift_time;
         sp.by_member = ex.by_member;
         sp.member_rollup = ex.member_rollup;
+        sp.gset_flags = ex.gset_flags;
         sp.map_each = ex.map_each;
         sp.map_distinct_id = ex.map_distinct_id;
         sp.nmap_groups = ex.nmap_groups;

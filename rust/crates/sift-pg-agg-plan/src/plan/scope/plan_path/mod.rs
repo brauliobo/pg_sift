@@ -231,6 +231,22 @@ fn compile_walk(n: *mut sift_abi::PgNode, p: *mut CScopePlan) -> Result<bool, Si
             sift_rs_scope_plan_add_col(p, n, pc);
             return Ok(false);
         }
+        if pl.spec.gset_flags != 0 {
+            let n_base = crate::plan::scope::compile::unwrap_phv(n);
+            let sn = crate::plan::scope::compile::strip_nulling_ptr(n_base)?;
+            let pc2 = period_col(p, sn)?;
+            if pc2 != 0 {
+                sift_rs_scope_plan_add_col(p, n, pc2);
+                return Ok(false);
+            }
+            if !pl.bin_band_expr.is_null() {
+                let sb = crate::plan::scope::compile::strip_nulling_ptr(pl.bin_band_expr.cast())?;
+                if expr_eq(sn, sb)? {
+                    sift_rs_scope_plan_add_col(p, n, -6 - 6);
+                    return Ok(false);
+                }
+            }
+        }
         let (mut slot, mut kind) = (-1i32, 3i32);
         if pl.spec.map_each {
             let s = sift_agg_scope_map_each_out_col(p, n);
@@ -429,6 +445,7 @@ pub fn plan_upper_precheck(
     let q = scope_pg::planner_query(root.cast())?.0;
     let q2 = scope_pg::query_features(q)?;
     let qsec = scope_pg::planner_limits(root.cast())?.0 as u32 as i32;
+    let ngsets = list_len(q2.2)?;
     Ok((guc & 1) != 0
         && summary_shape_ok(
             (guc & 2) != 0,
@@ -438,7 +455,7 @@ pub fn plan_upper_precheck(
             qsec,
             (q2.0 & 16) != 0,
             (q2.0 & 4) != 0,
-            list_len(q2.2)?,
+            if ngsets == 3 { 2 } else { ngsets },
         )
         && scope_pg::relation_paths(out_rel)?.0 != 0
         && scope_pg::relation_shape(in_rel)?.3 != 0)

@@ -223,6 +223,7 @@ pub struct ScopeSpecExtra {
     pub shift_time: i64,
     pub by_member: bool,
     pub member_rollup: bool,
+    pub gset_flags: u8,
     pub map_each: bool,
     pub map_distinct_id: bool,
     pub nmap_groups: i32,
@@ -258,6 +259,7 @@ impl ScopeSpecExtra {
             && self.topk_dims.is_empty()
             && !self.month_shifted
             && !self.by_member
+            && self.gset_flags == 0
             && !self.map_each
             && !self.has_period_shift
             && !self.has_member_cover
@@ -446,7 +448,7 @@ pub fn pack_spec_extra(e: &ScopeSpecExtra, nperiods: i32) -> Vec<i32> {
         || e.list_cube;
     let tail_after_shift = e.has_period_shift || e.has_member_subset || has_tail_core;
     let tail_after_member = e.map_each || tail_after_shift;
-    if e.month_shifted || e.by_member || tail_after_member {
+    if e.month_shifted || e.by_member || e.gset_flags != 0 || tail_after_member {
         let [hi, lo] = split_u64(e.shift_time as u64);
         ints.extend_from_slice(&[
             i32::from(e.month_shifted),
@@ -454,7 +456,9 @@ pub fn pack_spec_extra(e: &ScopeSpecExtra, nperiods: i32) -> Vec<i32> {
             e.shift_days,
             hi,
             lo,
-            i32::from(e.by_member) | (i32::from(e.member_rollup) << 1),
+            i32::from(e.by_member)
+                | (i32::from(e.member_rollup) << 1)
+                | (i32::from(e.gset_flags) << 2),
         ]);
     }
     if tail_after_member {
@@ -583,6 +587,7 @@ pub fn unpack_spec_extra(
         e.shift_time = join_u64(hi, lo) as i64;
         e.by_member = (bm & 1) != 0;
         e.member_rollup = (bm & 2) != 0;
+        e.gset_flags = ((bm >> 2) & 0xFF) as u8;
     }
     if let Some([mf, ng, na, mask]) = r.try_arr() {
         e.map_each = (mf & 1) != 0;

@@ -27,6 +27,7 @@ use sift_f2_agg::scope::merge_lookup::{
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SLA_BINS, SIFT_SLA_SKIP};
 use sift_host::SiftError;
+use sift_pg_agg_plan::plan::abi::scope::{SCOPE_GSET_BAND_ROLLUP, SCOPE_GSET_GRAND_TOTAL};
 
 const SCOPE_COL_BIN_BAND: i32 = 6;
 
@@ -34,6 +35,16 @@ const SCOPE_COL_BIN_BAND: i32 = 6;
 pub(crate) const fn mm_test(m: SiftMeasMaskC, slot: u32) -> bool {
     let w = (slot / 64) as usize;
     w < m.w.len() && ((m.w[w] >> (slot & 63)) & 1) != 0
+}
+
+#[inline]
+unsafe fn period_col_val(sp: &CScopeSpec, period: i32, lidx: usize) -> (Datum, bool) {
+    if period < 0 {
+        (0, true)
+    } else {
+        let p_list = unsafe { list_nth(sp.period_labels.cast(), period) };
+        unsafe { list_const(p_list, lidx as i32) }
+    }
 }
 
 pub unsafe fn dim_push_row(
@@ -50,8 +61,7 @@ pub unsafe fn dim_push_row(
             .enumerate()
         {
             if let Some((SCOPE_COL_PERIOD, lidx)) = scope_col_decode(ci) {
-                let p_list = list_nth(sp.period_labels.cast(), st.period);
-                let (cv, cn) = list_const(p_list, lidx as i32);
+                let (cv, cn) = period_col_val(sp, st.period, lidx);
                 n[i] = cn;
                 v[i] = cv;
             } else if ci == SCOPE_COL_MEMBER && !n[i] {
@@ -333,6 +343,43 @@ unsafe fn fill_common_col(
     Ok(true)
 }
 
+pub unsafe fn bin_band_emit_total_row(
+    st_ptr: *mut sift_abi::PgCustomScanState,
+    sp: &CScopeSpec,
+    l_opt: Option<&SiftScopeLeafAggC>,
+    total_dist: u64,
+) -> Result<(), SiftError> {
+    unsafe {
+        let ncols = sp.ncols.max(0) as usize;
+        let total_bm = crate::scope::exec::run::gsets::bin_band_total_mask(sp, -1);
+        let mut v = vec![0usize; ncols.max(1)];
+        let mut n = vec![false; ncols.max(1)];
+        for (i, &ci) in sift_pg_base::guard::opt_slice(sp.col, ncols)
+            .iter()
+            .enumerate()
+        {
+            let dec = scope_col_decode(ci);
+            if dec == Some((SCOPE_COL_BIN_BAND, 0)) {
+                n[i] = true;
+                v[i] = 0;
+            } else if matches!(dec, Some((SCOPE_COL_PERIOD, _))) {
+                n[i] = false;
+            } else if ci >= 0 {
+                let a = &*sp.agg.add(ci as usize);
+                if a.kind == SAGG_COUNT_DISTINCT {
+                    v[i] = if l_opt.is_some() { total_dist as Datum } else { 0 };
+                } else if let Some(l) = l_opt {
+                    let em = bin_band_agg_mask(total_bm, a.fclause, -1, a.kind == SAGG_COUNT);
+                    v[i] = bin_band_rows(&l.bin_n, l.nnull, em) as Datum;
+                } else {
+                    v[i] = 0;
+                }
+            }
+        }
+        dim_push_row(st_ptr, &mut v, &mut n)
+    }
+}
+
 pub unsafe fn bin_band_emit_leaf(
     st_ptr: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
@@ -344,6 +391,7 @@ pub unsafe fn bin_band_emit_leaf(
     kr_vals: *const Datum,
     kr_nulls: *const bool,
     member_key_datum: Datum,
+    band_dist: Option<(&[u64], u64)>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut emitted = false;
@@ -384,12 +432,30 @@ pub unsafe fn bin_band_emit_leaf(
                 } else if fill_common_col(sp, grain, key, month, member_key_datum, ci, &mut v[i])? {
                 } else if ci >= 0 {
                     let a = &*sp.agg.add(ci as usize);
-                    let em = bin_band_agg_mask(bm, a.fclause, map_slot_rep, a.kind == SAGG_COUNT);
-                    v[i] = bin_band_rows(&l.bin_n, l.nnull, em) as Datum;
+                    if a.kind == SAGG_COUNT_DISTINCT {
+                        v[i] = band_dist.map_or(0, |(bd, _)| bd[b]) as Datum;
+                    } else {
+                        let em = bin_band_agg_mask(bm, a.fclause, map_slot_rep, a.kind == SAGG_COUNT);
+                        v[i] = bin_band_rows(&l.bin_n, l.nnull, em) as Datum;
+                    }
                 }
             }
             dim_push_row(st_ptr, &mut v, &mut n)?;
             emitted = true;
+        }
+        if (sp.gset_flags & SCOPE_GSET_BAND_ROLLUP) != 0 {
+            let total_bm = crate::scope::exec::run::gsets::bin_band_total_mask(sp, map_slot_rep);
+            if bin_band_rows(&l.bin_n, l.nnull, total_bm) > 0 {
+                let total_dist = band_dist.map_or(0, |(_, td)| td);
+                bin_band_emit_total_row(st_ptr, sp, Some(l), total_dist)?;
+                emitted = true;
+            }
+        }
+        if emitted && sp.gset_flags != 0 {
+            crate::scope::exec::run::gsets::grand_mark_emitted();
+            if sp.nperiods > 0 && (sp.gset_flags & SCOPE_GSET_GRAND_TOTAL) != 0 {
+                crate::scope::exec::run::gsets::grand_record_band_leaf(l);
+            }
         }
         Ok(emitted)
     }
@@ -440,6 +506,7 @@ pub unsafe fn emit_map_each_group(
                 kr_vals,
                 kr_nulls,
                 member_key_datum,
+                None,
             );
         }
         let ncols = sp.ncols.max(0) as usize;
@@ -599,8 +666,16 @@ pub unsafe fn emit_row(
                 st.cur_kr_vals,
                 st.cur_kr_nulls,
                 st.member_key_datum,
+                None,
             )?;
             return Ok(());
+        }
+        if st.period >= 0
+            && sp.nperiods > 0
+            && (sp.gset_flags & SCOPE_GSET_GRAND_TOTAL) != 0
+            && c.row_count > 0
+        {
+            crate::scope::exec::run::gsets::grand_record_cube(c)?;
         }
         let old = switch_cx(st.row_cx);
         let res = (|| -> Result<(), SiftError> {
@@ -647,8 +722,7 @@ pub unsafe fn emit_row(
                         v[i] = int_key_datum(typid, key as i64);
                     }
                 } else if let Some((SCOPE_COL_PERIOD, lidx)) = dec {
-                    let p_list = list_nth(sp.period_labels.cast(), st.period);
-                    let (cv, cn) = list_const(p_list, lidx as i32);
+                    let (cv, cn) = period_col_val(sp, st.period, lidx);
                     n[i] = cn;
                     v[i] = cv;
                 } else if is_dist {

@@ -1,6 +1,7 @@
-use crate::guard::opt_slice_mut;
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::abi::scope::{
-    CScopeKeyGroup, CScopePlan, CScopeSpec, CSiftScopeOpsPrefix, pg_regrow_array, plain_agg_col,
+    CScopeKeyGroup, CScopePlan, CScopeSpec, CSiftScopeOpsPrefix, SCOPE_GSET_BAND_ROLLUP,
+    SCOPE_GSET_GRAND_TOTAL, pg_regrow_array, plain_agg_col,
 };
 use crate::plan::scope::dim_map::{
     sift_agg_scope_compile_dim_filter, sift_agg_scope_compile_dim_group,
@@ -31,11 +32,10 @@ use crate::plan::scope::periods::cover::compile_member_cover;
 use crate::plan::scope::periods::window::{compile_window_qual, month_group};
 use crate::plan::scope::periods::{compile_periods, period_col, periods_begin};
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    bms_add, expr_eq, expr_type_mod_coll, guc_snapshot, list_len, list_nth, list_nth_int,
+    bms_add, expr_eq, expr_type_mod_coll, guc_snapshot, list_len, list_nth, list_nth_int, p2u,
     pg_alloc_typed, u2p,
 };
 use crate::plan::scope::plan_driver::{
@@ -66,6 +66,53 @@ pub(crate) const KIND_LC_STR: c_int = 7;
 use crate::plan::consts::OID_INT8;
 const SCAN_FACT_FALLBACK_WHY: &core::ffi::CStr = c"the scan of the facts of the members does not compute a condition or an output of the facts (the arm single of the statement over the facts alone names it)";
 #[inline]
+pub(crate) fn unwrap_phv(mut n: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
+    while !n.is_null() && crate::plan::pb::node_tag(n) == crate::plan::pb::PB_TAG_PHV {
+        n = crate::plan::pb::backend::query::node_fields::placeholder_expr(n);
+    }
+    n
+}
+#[inline]
+pub(crate) fn strip_nulling_ptr(
+    n: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+    Ok(u2p(
+        crate::plan::scope::dim_compose::dimension_groups::strip_nullingrels(p2u(n))?,
+    ))
+}
+unsafe fn distinct_member_phv(
+    p: *mut CScopePlan,
+    a: *const sift_abi::PgNode,
+    single_arg: *const sift_abi::PgNode,
+    aggfilter: *const sift_abi::PgNode,
+    has_distinct: bool,
+    restype: u32,
+    g: &mut CSiftAggCall,
+) -> Result<bool, sift_host::SiftError> {
+    let plan = unsafe { &*p };
+    if !has_distinct || single_arg.is_null() || !aggfilter.is_null() || !plan.layout.has_dsets {
+        return Ok(false);
+    }
+    let kr = tail::unfiltered_aggregate_kind(a.cast_mut())?;
+    if kr.0 == 0 || kr.1 as u32 != SAGG_COUNT_DISTINCT {
+        return Ok(false);
+    }
+    let base = unwrap_phv(single_arg.cast_mut());
+    if base.is_null()
+        || crate::plan::pb::node_tag(base) != crate::plan::consts::TAG_VAR
+        || crate::plan::scope::plan_path::index_col(p, base)? != plan.layout.member_col
+    {
+        return Ok(false);
+    }
+    let vt = crate::plan::pb::backend::query::var_info(base).typid as u32;
+    *g = sift_pg_base::zero::FromZeros::new_zeroed();
+    g.kind = SAGG_COUNT_DISTINCT;
+    g.arg = plain_agg_col(0, vt, 0);
+    g.restype = restype;
+    g.fclause = 0;
+    Ok(true)
+}
+#[inline]
 pub(crate) const fn scope_col_slot(kind: c_int, idx: c_int) -> c_int {
     -6 - kind - idx * SCOPE_COL_KIND_COUNT
 }
@@ -81,15 +128,19 @@ unsafe fn compile_agg_arg_rs(
     if arg.is_null() {
         return false;
     }
+    let arg_u = unwrap_phv(arg.cast_mut());
+    if arg_u.is_null() {
+        return false;
+    }
     let mut is_f8_leaf = false;
-    let Ok(m) = measure_col(p, arg, &mut is_f8_leaf) else {
+    let Ok(m) = measure_col(p, arg_u, &mut is_f8_leaf) else {
         return false;
     };
     if m < 0 {
         return false;
     }
     let plan = unsafe { &mut *p };
-    let Ok((typid, _, _)) = expr_type_mod_coll((arg.cast_mut()) as usize as u64) else {
+    let Ok((typid, _, _)) = expr_type_mod_coll(p2u(arg_u)) else {
         return false;
     };
     let is_f64_class = nodes::type_class(u64::from(typid)).is_ok_and(|r| r[0] == 3);
@@ -170,7 +221,9 @@ pub unsafe fn sift_rs_scope_plan_compile_agg(
                         }
                         g.arg = plain_agg_col(m, OID_INT8, 0);
                         g.fclause = bmask + 1;
-                    } else if distinct_count(p, a, &mut g)? {
+                    } else if distinct_count(p, a, &mut g)?
+                        || distinct_member_phv(p, a, single_arg, aggfilter, has_distinct, restype, &mut g)?
+                    {
                     } else if !aggfilter.is_null() {
                         let kr1 = tail::unfiltered_aggregate_kind(a)?;
                         if kr1.0 == 0 {
@@ -327,18 +380,15 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
             };
             let mut grouped = false;
             let r6 = scope_pg::planner_query(plan.root.cast())?;
-            let tlist = scope_pg::query_shape(r6.0)?[3];
-            let ng = list_len((r6.2) as usize as u64)?;
-            let nkr = list_len((plan.key_rel_group_exprs) as usize as u64)?;
+            let tlist_ptr: *mut sift_abi::PgNode = u2p(scope_pg::query_shape(r6.0)?[3]);
+            let ng = crate::plan::pb::list_len(r6.2.cast());
+            let nkr = crate::plan::pb::list_len(plan.key_rel_group_exprs.cast());
             for gi in 0..ng {
-                let g = cat::sort_expression(list_nth((r6.2) as usize as u64, gi)?, tlist)?;
+                let sgc = crate::plan::pb::list_nth(r6.2.cast(), gi);
+                let g = crate::plan::host::pg::sort_expression(sgc, tlist_ptr)?;
                 let mut kr_idx = -1;
                 for ki in 0..nkr {
-                    if expr_eq(
-                        g,
-                        list_nth((plan.key_rel_group_exprs) as usize as u64, ki)? as usize
-                            as *mut sift_abi::PgNode,
-                    )? {
+                    if expr_eq(g, crate::plan::pb::list_nth(plan.key_rel_group_exprs.cast(), ki))? {
                         kr_idx = ki;
                         break;
                     }
@@ -372,7 +422,9 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                 } else if kr_idx >= 0 {
                     sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_KEY_REL_GROUP, kr_idx));
                 } else {
-                    let pcol = period_col(p, g)?;
+                    let g_base = unwrap_phv(g);
+                    let g_clean = strip_nulling_ptr(g_base)?;
+                    let pcol = period_col(p, g_clean)?;
                     if pcol != 0 {
                         sift_rs_scope_plan_add_col(p, g, pcol);
                     } else if plan.spec.map_each && sift_agg_scope_map_each_group(p, g) {
@@ -384,7 +436,7 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                         && sift_agg_scope_compile_lookup_group(p, g, &mut slot_idx)
                     {
                         sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_LOOKUP, slot_idx));
-                    } else if crate::plan::pb::scope::scope_compile_bin_band_rs(p.cast(), g)
+                    } else if crate::plan::pb::scope::scope_compile_bin_band_rs(p.cast(), g_base)
                         .unwrap_or(false)
                     {
                         sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_BIN_BAND, 0));
@@ -402,8 +454,8 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                 let kgs = pg_alloc_typed::<CScopeKeyGroup>(nkr as usize, false)?;
                 let dst = opt_slice_mut(kgs, nkr.max(0) as usize);
                 for (i, slot) in dst.iter_mut().enumerate() {
-                    let ke = list_nth((plan.key_rel_group_exprs) as usize as u64, i as c_int)?;
-                    let (ty, _, coll) = expr_type_mod_coll(ke)?;
+                    let ke = crate::plan::pb::list_nth(plan.key_rel_group_exprs.cast(), i as c_int);
+                    let (ty, _, coll) = expr_type_mod_coll(p2u(ke))?;
                     *slot = CScopeKeyGroup { r#type: ty, coll };
                 }
                 plan.spec.key_rel_groups = kgs.cast();
@@ -413,8 +465,9 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
             if q2.2 != 0
                 && crate::plan::host::scope::summary::scope_compile_member_rollup(
                     p.cast(),
-                    tlist as usize as *mut sift_abi::PgNode,
+                    tlist_ptr,
                 )? == 0
+                && !compile_band_period_gsets(p, q2.2, r6.2, tlist_ptr)?
             {
                 return Ok(());
             }
@@ -423,6 +476,173 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
         })();
         ok
     }
+}
+unsafe fn compile_band_period_gsets(
+    p: *mut CScopePlan,
+    gsets: u64,
+    proc_gc: *mut sift_abi::PgNode,
+    tlist_ptr: *mut sift_abi::PgNode,
+) -> Result<bool, sift_host::SiftError> {
+    let plan = unsafe { &mut *p };
+    let ngsets = list_len(gsets)?;
+    if ngsets != 2 && ngsets != 3 {
+        return Ok(false);
+    }
+    let mut band_ref = 0i32;
+    let mut period_refs = sift_host::StackVec::<i32, 32>::new();
+    for gi in 0..crate::plan::pb::list_len(proc_gc.cast()) {
+        let sgc = crate::plan::pb::list_nth(proc_gc.cast(), gi);
+        let g = crate::plan::host::pg::sort_expression(sgc, tlist_ptr)?;
+        let sref = crate::plan::pb::backend::query::tail::sgc_info(sgc).sort_ref as i32;
+        let g_base = unwrap_phv(g);
+        let g_clean = strip_nulling_ptr(g_base)?;
+        if !plan.bin_band_expr.is_null() && expr_eq(g_base, plan.bin_band_expr.cast())? {
+            if band_ref != 0 && band_ref != sref {
+                return Ok(false);
+            }
+            band_ref = sref;
+        } else if period_col(p, g_clean)? != 0 {
+            if !period_refs.contains(&sref) {
+                period_refs.push(sref);
+            }
+        } else {
+            return Ok(false);
+        }
+    }
+    period_refs.sort_unstable();
+    let (mut has_band_period, mut has_period, mut has_empty) = (false, false, false);
+    let mut refs = Vec::new();
+    for i in 0..ngsets {
+        let set = list_nth(gsets, i)?;
+        let slen = list_len(set)?;
+        refs.clear();
+        for j in 0..slen {
+            refs.push(list_nth_int(set, j)?);
+        }
+        refs.sort_unstable();
+        refs.dedup();
+        if refs.is_empty() {
+            has_empty = true;
+        } else if !period_refs.is_empty() && refs.as_slice() == period_refs.as_slice() {
+            has_period = true;
+        } else if band_ref != 0 {
+            let Some(pos) = refs.iter().position(|&r| r == band_ref) else {
+                return Ok(false);
+            };
+            refs.remove(pos);
+            if refs.as_slice() == period_refs.as_slice() {
+                has_band_period = true;
+            } else {
+                return Ok(false);
+            }
+        } else {
+            return Ok(false);
+        }
+    }
+    let flags = if band_ref != 0
+        && period_refs.is_empty()
+        && ngsets == 2
+        && has_band_period
+        && has_empty
+    {
+        SCOPE_GSET_BAND_ROLLUP | SCOPE_GSET_GRAND_TOTAL
+    } else if band_ref != 0
+        && !period_refs.is_empty()
+        && ngsets == 2
+        && has_band_period
+        && has_period
+    {
+        SCOPE_GSET_BAND_ROLLUP
+    } else if band_ref != 0
+        && !period_refs.is_empty()
+        && ngsets == 3
+        && has_band_period
+        && has_period
+        && has_empty
+    {
+        SCOPE_GSET_BAND_ROLLUP | SCOPE_GSET_GRAND_TOTAL
+    } else if band_ref == 0 && !period_refs.is_empty() && ngsets == 2 && has_period && has_empty {
+        SCOPE_GSET_GRAND_TOTAL
+    } else {
+        return Ok(false);
+    };
+    plan.spec.gset_flags = flags;
+    Ok(true)
+}
+unsafe fn has_keys_col(plan: &CScopePlan) -> bool {
+    let cols = unsafe { opt_slice(plan.spec.col, plan.spec.ncols.max(0) as usize) };
+    cols.contains(&SCOPE_COL_KEYS)
+}
+unsafe fn simple_gset_shape_ok(plan: &CScopePlan) -> bool {
+    plan.spec.key_given
+        && !plan.spec.key_array
+        && !plan.spec.by_key
+        && !plan.spec.by_member
+        && !plan.spec.by_month
+        && !plan.spec.map_each
+        && !plan.spec.list_cube
+        && !plan.spec.has_dim_usage
+        && plan.spec.nlookups == 0
+        && plan.spec.nkey_rel_groups == 0
+        && plan.leaf.is_null()
+        && !plan.spec.has_member_subset
+        && !unsafe { has_keys_col(plan) }
+}
+unsafe fn finalize_bin_bands_rs(p: *mut CScopePlan) -> bool {
+    let plan = unsafe { &mut *p };
+    if plan.spec.nbin_bands == 0 || !plan.has_distinct_agg {
+        return crate::plan::pb::scope::scope_finalize_bin_bands_rs(p.cast()).unwrap_or(false);
+    }
+    if !plan.layout.has_entity_month
+        || !plan.layout.has_dsets
+        || !unsafe { simple_gset_shape_ok(plan) }
+    {
+        return false;
+    }
+    let nbb = (plan.spec.nbin_bands.max(0) as usize).min(plan.spec.bin_band_masks.len());
+    if plan.bin_qual_meas >= 0 {
+        if plan.bin_qual_meas != plan.spec.bin_band_meas {
+            return false;
+        }
+        let qm = plan.bin_qual_mask as u8;
+        for m in &mut plan.spec.bin_band_masks[..nbb] {
+            *m &= qm;
+        }
+    }
+    let aggs = unsafe { opt_slice(plan.spec.agg, plan.spec.naggs.max(0) as usize) };
+    for a in aggs {
+        match a.kind {
+            SAGG_COUNT_STAR if a.fclause <= 64 => {}
+            SAGG_COUNT if a.arg.attno == plan.spec.bin_band_meas && a.fclause <= 64 => {}
+            SAGG_COUNT_DISTINCT if a.fclause == 0 => {}
+            _ => return false,
+        }
+    }
+    true
+}
+unsafe fn gset_flags_ok(plan: &CScopePlan) -> bool {
+    if plan.spec.gset_flags == 0 {
+        return true;
+    }
+    if !unsafe { simple_gset_shape_ok(plan) } {
+        return false;
+    }
+    if (plan.spec.gset_flags & SCOPE_GSET_GRAND_TOTAL) != 0
+        && plan.spec.nperiods > 0
+        && plan.has_distinct_agg
+    {
+        if !plan.layout.has_dsets {
+            return false;
+        }
+        let aggs = unsafe { opt_slice(plan.spec.agg, plan.spec.naggs.max(0) as usize) };
+        if aggs
+            .iter()
+            .any(|a| a.kind == SAGG_COUNT_DISTINCT && a.fclause != 0)
+        {
+            return false;
+        }
+    }
+    true
 }
 pub unsafe fn compile_target_rs(
     p: *mut CScopePlan,
@@ -437,7 +657,7 @@ pub unsafe fn compile_target_rs(
             };
             periods_begin(p)?;
             let mut out_exprs: *const sift_abi::PgNode = ptr::null();
-            let step_ok = (plan.map_rel.is_null() || { sift_agg_scope_map_each_prepare(p) })
+            let step_ok = (plan.map_rel.is_null() || sift_agg_scope_map_each_prepare(p))
                 && (plan.lc_rel.is_null() || list_cube_prepare(p)?)
                 && compile_groups_rs(p)
                 && sift_agg_scope_add_dim_out_exprs(p, out.cast(), extra)
@@ -452,10 +672,11 @@ pub unsafe fn compile_target_rs(
                     w_ok
                 }
                 && sift_agg_scope_finalize_dims(p)
-                && (!plan.spec.map_each || { sift_agg_scope_map_each_finalize(p) })
+                && (!plan.spec.map_each || sift_agg_scope_map_each_finalize(p))
                 && (!plan.spec.list_cube || list_cube_finalize(p)?)
                 && sift_agg_scope_finalize_lookups(p)
-                && crate::plan::pb::scope::scope_finalize_bin_bands_rs(p.cast()).unwrap_or(false)
+                && finalize_bin_bands_rs(p)
+                && gset_flags_ok(plan)
                 && key_count_ok(p, 1)?
                 && sift_rs_scope_plan_validate_target_plan(p);
             if !step_ok {

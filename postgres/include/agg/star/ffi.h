@@ -134,6 +134,7 @@ typedef struct ScopeSpec
 	bool		once;			/* a semi join (IN, EXISTS): a fact counts once, not once for each pair of its member with the keys */
 	bool		by_member;		/* GROUP BY member_col */
 	bool		member_rollup;	/* GROUPING SETS ((member_col), ()) or period-scoped equivalent */
+	uint8		gset_flags;		/* bit 0: bin_band rollup, bit 1: () grand total */
 	bool		by_month;		/* GROUP BY date_trunc('month', time leaf) */
 	bool		month_utc;
 	bool		month_zoned;	/* true when date_trunc('month', ...) depends on session_timezone */

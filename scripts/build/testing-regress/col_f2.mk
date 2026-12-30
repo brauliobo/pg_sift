@@ -379,6 +379,7 @@ TESTING_REGRESS += col/f2/scope_split_slot_delta_parity
 TESTING_REGRESS += col/f2/scope_staged_new_keys
 TESTING_REGRESS += col/f2/scope_steady_write_reclaim
 TESTING_REGRESS += col/f2/scope_subchunk_cache
+TESTING_REGRESS += col/f2/scope_summary_grouping_sets_bands
 TESTING_REGRESS += col/f2/scope_summary_member_filter_subset
 TESTING_REGRESS += col/f2/scope_summary_post_oj_lookup_filter
 TESTING_REGRESS += col/f2/scope_tail_root_below_cut
