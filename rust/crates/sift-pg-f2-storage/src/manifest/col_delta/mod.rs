@@ -13,8 +13,7 @@ use crate::f2::manifest::col_delta_types::{
     SIFT_CDENT_FLAG_NOOP, SIFT_CDENT_FLAG_SUBXID, SIFT_CDPG_LEAVES, SIFT_CELL_F8, SIFT_CELL_INT,
     SIFT_CELL_STR, SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR, SIFT_COL_DELTA_MAX_COLS_PER_REC,
     SIFT_COL_DELTA_MAX_PAYLOAD, SIFT_COL_DELTA_MAX_REC_BYTES, SIFT_COL_DELTA_MAX_ROW_ORDINAL,
-    align8, col_kind, get_varint32_n, get_varint64_n, hdr_tid, pack_col_flags, put_varint,
-    unzigzag, varint_len, zigzag,
+    align8, col_kind, hdr_tid, pack_col_flags, put_varint, unzigzag, varint_len, zigzag,
 };
 use crate::f2::manifest::common::SIFT_COL_DELTA_MIN_LIVE_ATTRS;
 pub use crate::manifest::col_delta::chain::sift_col_delta_chain_free;
@@ -23,7 +22,7 @@ use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
-use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
+use sift_f2_manifest::col_delta::{SiftColDeltaEntryHdr, decode_varint_u32, decode_varint_u64};
 use sift_f2_wire::page::SIFT_PAGE_PAYLOAD;
 use sift_host::SiftError;
 pub(super) const SIFT_CDD_FLAG_HAS_BATCH: u16 = 1 << 1;
@@ -280,78 +279,67 @@ pub unsafe extern "C" fn sift_col_delta_encode(
         rec_bytes
     }
 }
+pub(super) fn decode_col<'a>(bytes: &mut &'a [u8]) -> Option<(CSiftColDeltaPatch, &'a [u8])> {
+    let (hdr, payload) = bytes.split_first_chunk::<4>()?;
+    let ch = CSiftColDeltaColHdr {
+        attnum: i16::from_ne_bytes([hdr[0], hdr[1]]),
+        flags: hdr[2],
+        pad: hdr[3],
+    };
+    let kind = col_kind(ch.flags);
+    if ch.attnum < 0
+        || (ch.pad != 0) != ((ch.flags & SIFT_CDCOL_HAS_TAG) != 0)
+        || (ch.flags & !SIFT_CDCOL_FLAGS_KNOWN) != 0
+        || (kind != SIFT_CELL_INT && kind != SIFT_CELL_STR && kind != SIFT_CELL_F8)
+        || ((ch.flags & SIFT_CDCOL_KEY_ABSENT) != 0 && (ch.flags & SIFT_CDCOL_IS_NULL) == 0)
+        || ch.pad == SIFT_COLTAG_WIDE_BLOB
+    {
+        return None;
+    }
+    let mut patch = CSiftColDeltaPatch {
+        row_ordinal: 0,
+        attnum: ch.attnum,
+        flags: ch.flags,
+        tag: ch.pad,
+        vlen: 0,
+        val_bits: 0,
+    };
+    let mut string: &[u8] = &[];
+    *bytes = if (ch.flags & SIFT_CDCOL_IS_NULL) != 0 {
+        payload
+    } else if kind == SIFT_CELL_INT {
+        let (n, x) = decode_varint_u64(payload)?;
+        patch.val_bits = unzigzag(x) as u64;
+        &payload[n..]
+    } else if kind == SIFT_CELL_F8 {
+        let (bits, rest) = payload.split_first_chunk::<8>()?;
+        patch.val_bits = u64::from_ne_bytes(*bits);
+        rest
+    } else {
+        let (n, x) = decode_varint_u32(payload)?;
+        if x as usize > SIFT_COL_DELTA_MAX_PAYLOAD {
+            return None;
+        }
+        let (value, rest) = payload[n..].split_at_checked(x as usize)?;
+        string = value;
+        patch.vlen = x as u16;
+        patch.val_bits = value.as_ptr() as usize as u64;
+        rest
+    };
+    Some((patch, string))
+}
 pub unsafe extern "C" fn sift_col_delta_decode_col(
-    mut p: *const u8,
+    p: *const u8,
     end: *const u8,
     out: *mut CSiftColDeltaPatch,
 ) -> *const u8 {
     unsafe {
-        let avail = end.offset_from(p);
-        if avail < size_of::<CSiftColDeltaColHdr>() as isize {
-            return ptr::null();
-        }
-        let mut ch = CSiftColDeltaColHdr {
-            attnum: 0,
-            flags: 0,
-            pad: 0,
-        };
-        sift_pg_base::guard::copy_opt(
-            p,
-            (&raw mut ch).cast::<u8>(),
-            size_of::<CSiftColDeltaColHdr>(),
-        );
-        p = p.add(size_of::<CSiftColDeltaColHdr>());
-        let kind = col_kind(ch.flags);
-        if ch.attnum < 0
-            || (ch.pad != 0) != ((ch.flags & SIFT_CDCOL_HAS_TAG) != 0)
-            || (ch.flags & !SIFT_CDCOL_FLAGS_KNOWN) != 0
-            || (kind != SIFT_CELL_INT && kind != SIFT_CELL_STR && kind != SIFT_CELL_F8)
-            || ((ch.flags & SIFT_CDCOL_KEY_ABSENT) != 0 && (ch.flags & SIFT_CDCOL_IS_NULL) == 0)
-            || ch.pad == SIFT_COLTAG_WIDE_BLOB
-        {
-            return ptr::null();
-        }
-        let mut patch = CSiftColDeltaPatch {
-            row_ordinal: 0,
-            attnum: ch.attnum,
-            flags: ch.flags,
-            tag: ch.pad,
-            vlen: 0,
-            val_bits: 0,
-        };
-        if (ch.flags & SIFT_CDCOL_IS_NULL) != 0 {
-            *out = patch;
-            return p;
-        }
-        if kind == SIFT_CELL_INT {
-            let Some((next, x)) = get_varint64_n(p, end) else {
-                return ptr::null();
-            };
-            patch.val_bits = unzigzag(x) as u64;
-            *out = patch;
-            return next;
-        }
-        if kind == SIFT_CELL_F8 {
-            if end.offset_from(p) < 8 {
-                return ptr::null();
-            }
-            let mut bits = [0u8; 8];
-            sift_pg_base::guard::copy_opt(p, bits.as_mut_ptr(), 8);
-            p = p.add(8);
-            patch.val_bits = u64::from_ne_bytes(bits);
-            *out = patch;
-            return p;
-        }
-        let Some((next, x)) = get_varint32_n(p, end) else {
+        let mut bytes = sift_pg_base::guard::opt_slice(p, end.offset_from(p).max(0) as usize);
+        let Some((patch, _)) = decode_col(&mut bytes) else {
             return ptr::null();
         };
-        if x as usize > SIFT_COL_DELTA_MAX_PAYLOAD || (end.offset_from(next) as u64) < x {
-            return ptr::null();
-        }
-        patch.vlen = x as u16;
-        patch.val_bits = next as usize as u64;
-        *out = patch;
-        next.add(x as usize)
+        out.write(patch);
+        bytes.as_ptr()
     }
 }
 #[inline]

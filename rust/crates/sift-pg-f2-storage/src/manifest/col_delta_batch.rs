@@ -16,6 +16,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_f2_manifest::col_delta::{
     SIFT_CD_ATT_TID_REMAP, SiftColDeltaColHdr, SiftColDeltaEntryHdr, cd_att_bit, cd_tid_bit,
+    decode_varint_u32, decode_varint_u64, split_record,
 };
 pub unsafe extern "C" fn sift_col_delta_rec_rows(rec: *const u8) -> u32 {
     unsafe {
@@ -56,40 +57,28 @@ pub unsafe extern "C" fn sift_col_delta_recs_init_hdrs(
         }
     }
 }
-pub(crate) unsafe fn sift_col_delta_recs_patch(
-    it: *const CSiftColDeltaRecs,
-    k: i32,
-    out: *mut CSiftColDeltaPatch,
-) {
-    unsafe {
-        let (Some(iter), Some(dst)) = (it.as_ref(), out.as_mut()) else {
-            return;
-        };
-        let idx = k as usize;
-        if idx >= SIFT_COL_DELTA_MAX_COLS_PER_REC {
-            return;
-        }
-        let col = &iter.cols[idx];
-        *dst = CSiftColDeltaPatch {
-            row_ordinal: iter.prev_ord as u16,
-            attnum: col.attnum,
-            flags: pack_col_flags(col.cell.isnull, col.kind),
-            tag: 0,
-            vlen: 0,
-            val_bits: 0,
-        };
-        if col.cell.isnull {
-            return;
-        }
+pub(super) fn sift_col_delta_recs_patch(
+    iter: &CSiftColDeltaRecs,
+    idx: usize,
+) -> CSiftColDeltaPatch {
+    let col = &iter.cols[idx];
+    let mut patch = CSiftColDeltaPatch {
+        row_ordinal: iter.prev_ord as u16,
+        attnum: col.attnum,
+        flags: pack_col_flags(col.cell.isnull, col.kind),
+        ..Default::default()
+    };
+    if !col.cell.isnull {
         if col.kind == SIFT_CELL_F8 {
-            dst.val_bits = col.cell.f.to_bits();
+            patch.val_bits = col.cell.f.to_bits();
         } else if col.kind == SIFT_CELL_STR {
-            dst.val_bits = col.cell.s as usize as u64;
-            dst.vlen = col.cell.slen as u16;
+            patch.val_bits = col.cell.s as usize as u64;
+            patch.vlen = col.cell.slen as u16;
         } else {
-            dst.val_bits = col.cell.i as u64;
+            patch.val_bits = col.cell.i as u64;
         }
     }
+    patch
 }
 pub unsafe extern "C" fn sift_col_delta_decode_move(
     it: *const CSiftColDeltaRecs,
@@ -109,7 +98,7 @@ pub unsafe extern "C" fn sift_col_delta_decode_move(
             if it.is_null() {
                 return false;
             }
-            sift_col_delta_recs_patch(it, 0, &mut col);
+            col = sift_col_delta_recs_patch(&*it, 0);
         } else {
             let next = sift_col_delta_decode_col(
                 rec.add(size_of::<SiftColDeltaEntryHdr>()),
@@ -130,32 +119,85 @@ pub unsafe extern "C" fn sift_col_delta_decode_move(
         true
     }
 }
-unsafe fn recs_open_batch(
+fn recs_open_batch(
     iter: &mut CSiftColDeltaRecs,
-    rec: *const u8,
+    record: &[u8],
     h: &SiftColDeltaEntryHdr,
-) -> *const u8 {
-    unsafe {
-        let mut p = rec.add(BATCH_FIXED_BYTES);
-        iter.bh = *h;
-        iter.left = u32::from(ptr::read_unaligned(
-            rec.add(size_of::<SiftColDeltaEntryHdr>()).cast::<u16>(),
-        ));
-        iter.ncols = i32::from(h.ncols);
-        iter.prev_ord = u32::from(h.row_ordinal);
-        iter.prev_tid = hdr_tid(h);
-        for k in 0..usize::from(h.ncols) {
-            let ch = ptr::read_unaligned(p.cast::<SiftColDeltaColHdr>());
-            p = p.add(size_of::<SiftColDeltaColHdr>());
-            iter.attnum[k] = ch.attnum;
-            iter.cflags[k] = ch.flags;
-            iter.prev_i[k] = 0;
-            iter.prev_s[k] = ptr::null();
-            iter.prev_slen[k] = 0;
-        }
-        iter.rows_end = rec.add(usize::from(h.rec_bytes));
-        p
+) -> Option<()> {
+    let ncols = usize::from(h.ncols);
+    let (cols, rows) = record
+        .get(BATCH_FIXED_BYTES..)?
+        .split_at_checked(ncols * size_of::<SiftColDeltaColHdr>())?;
+    let count = record[size_of::<SiftColDeltaEntryHdr>()..].first_chunk::<2>()?;
+    iter.left = u32::from(u16::from_ne_bytes(*count));
+    if iter.left == 0 || ncols > iter.cols.len() {
+        return None;
     }
+    iter.bh = *h;
+    iter.ncols = i32::from(h.ncols);
+    iter.prev_ord = u32::from(h.row_ordinal);
+    iter.prev_tid = hdr_tid(h);
+    for (k, ch) in cols
+        .chunks_exact(size_of::<SiftColDeltaColHdr>())
+        .enumerate()
+    {
+        iter.attnum[k] = i16::from_ne_bytes([ch[0], ch[1]]);
+        iter.cflags[k] = ch[2];
+        iter.prev_i[k] = 0;
+        iter.prev_s[k] = ptr::null();
+        iter.prev_slen[k] = 0;
+    }
+    iter.rows = rows.as_ptr();
+    iter.rows_end = rows.as_ptr_range().end;
+    Some(())
+}
+fn read_delta(bytes: &mut &[u8]) -> Option<i64> {
+    let (n, x) = decode_varint_u64(bytes)?;
+    *bytes = &bytes[n..];
+    Some(unzigzag(x))
+}
+fn decode_batch_row(iter: &mut CSiftColDeltaRecs, mut bytes: &[u8]) -> Option<()> {
+    iter.prev_ord = i64::from(iter.prev_ord).wrapping_add(read_delta(&mut bytes)?) as u32;
+    iter.prev_tid = iter.prev_tid.wrapping_add_signed(read_delta(&mut bytes)?);
+    for k in 0..iter.ncols as usize {
+        let kind = col_kind(iter.cflags[k]);
+        let mut cell = CSiftCell::default();
+        if (iter.cflags[k] & SIFT_CDCOL_IS_NULL) != 0 {
+            cell.isnull = true;
+        } else if kind == SIFT_CELL_F8 {
+            let (bits, rest) = bytes.split_first_chunk::<8>()?;
+            cell.f = f64::from_ne_bytes(*bits);
+            bytes = rest;
+        } else if kind == SIFT_CELL_STR {
+            let (n, x) = decode_varint_u32(bytes)?;
+            bytes = &bytes[n..];
+            if x == STR_NULL {
+                cell.isnull = true;
+            } else {
+                if x != STR_AGAIN {
+                    let (value, rest) = bytes.split_at_checked((x >> 1) as usize)?;
+                    iter.prev_slen[k] = value.len() as u16;
+                    iter.prev_s[k] = value.as_ptr();
+                    bytes = rest;
+                }
+                cell.s = iter.prev_s[k].cast();
+                cell.slen = u32::from(iter.prev_slen[k]);
+            }
+        } else {
+            iter.prev_i[k] = iter.prev_i[k].wrapping_add(read_delta(&mut bytes)?);
+            cell.i = iter.prev_i[k];
+        }
+        iter.cols[k] = CSiftColDeltaCol {
+            attnum: iter.attnum[k],
+            kind,
+            cell,
+            key_absent: false,
+            group_replace: false,
+        };
+    }
+    iter.rows = bytes.as_ptr();
+    iter.left -= 1;
+    Some(())
 }
 unsafe fn recs_row(
     iter: &mut CSiftColDeltaRecs,
@@ -163,66 +205,13 @@ unsafe fn recs_row(
     h_out: &mut SiftColDeltaEntryHdr,
 ) -> bool {
     unsafe {
-        let (mut p, end) = (iter.rows, iter.rows_end);
-        let Some((p1, dx_ord)) = get_varint64_n(p, end) else {
+        let bytes = sift_pg_base::guard::opt_slice(
+            iter.rows,
+            iter.rows_end.offset_from(iter.rows) as usize,
+        );
+        if decode_batch_row(iter, bytes).is_none() {
             return false;
-        };
-        iter.prev_ord = (i64::from(iter.prev_ord).wrapping_add(unzigzag(dx_ord))) as u32;
-        let Some((mut p2, dx_tid)) = get_varint64_n(p1, end) else {
-            return false;
-        };
-        iter.prev_tid = (iter.prev_tid as i64).wrapping_add(unzigzag(dx_tid)) as u64;
-        let ncols = iter.ncols as usize;
-        for k in 0..ncols {
-            let kind = col_kind(iter.cflags[k]);
-            iter.cols[k] = CSiftColDeltaCol {
-                attnum: iter.attnum[k],
-                kind,
-                cell: CSiftCell::default(),
-                key_absent: false,
-                group_replace: false,
-            };
-            if (iter.cflags[k] & SIFT_CDCOL_IS_NULL) != 0 {
-                iter.cols[k].cell.isnull = true;
-            } else if kind == SIFT_CELL_F8 {
-                if (end as usize).saturating_sub(p2 as usize) < size_of::<f64>() {
-                    return false;
-                }
-                let bits = ptr::read_unaligned(p2.cast::<u64>());
-                iter.cols[k].cell.f = f64::from_bits(bits);
-                p2 = p2.add(size_of::<f64>());
-            } else if kind == SIFT_CELL_STR {
-                let Some((next, x)) = get_varint32_n(p2, end) else {
-                    return false;
-                };
-                p2 = next;
-                if x == STR_NULL {
-                    iter.cols[k].cell.isnull = true;
-                    continue;
-                }
-                if x != STR_AGAIN {
-                    let slen = (x >> 1) as usize;
-                    if (end as usize).saturating_sub(p2 as usize) < slen {
-                        return false;
-                    }
-                    iter.prev_slen[k] = slen as u16;
-                    iter.prev_s[k] = p2;
-                    p2 = p2.add(slen);
-                }
-                iter.cols[k].cell.s = iter.prev_s[k].cast();
-                iter.cols[k].cell.slen = u32::from(iter.prev_slen[k]);
-            } else {
-                let Some((next, x)) = get_varint64_n(p2, end) else {
-                    return false;
-                };
-                p2 = next;
-                iter.prev_i[k] = iter.prev_i[k].wrapping_add(unzigzag(x));
-                iter.cols[k].cell.i = iter.prev_i[k];
-            }
         }
-        p = p2;
-        iter.rows = p;
-        iter.left -= 1;
         if iter.hdrs_only {
             *h_out = iter.bh;
             h_out.flags &= !SIFT_CDENT_FLAG_BATCH;
@@ -270,14 +259,20 @@ pub unsafe extern "C" fn sift_col_delta_recs_next(
             if iter.p >= iter.end {
                 return false;
             }
-            *h_out = ptr::read_unaligned(iter.p.cast::<SiftColDeltaEntryHdr>());
-            if (h_out.flags & SIFT_CDENT_FLAG_BATCH) == 0 {
-                *rec_out = iter.p;
-                iter.p = iter.p.add(usize::from(h_out.rec_bytes));
+            let bytes =
+                sift_pg_base::guard::opt_slice(iter.p, iter.end.offset_from(iter.p) as usize);
+            let Some((hdr, record)) = split_record(bytes) else {
+                return false;
+            };
+            *h_out = hdr;
+            iter.p = bytes[record.len()..].as_ptr();
+            if (hdr.flags & SIFT_CDENT_FLAG_BATCH) == 0 {
+                *rec_out = record.as_ptr();
                 return true;
             }
-            iter.rows = recs_open_batch(iter, iter.p, h_out);
-            iter.p = iter.p.add(usize::from(h_out.rec_bytes));
+            if recs_open_batch(iter, record, &hdr).is_none() {
+                return false;
+            }
         }
         recs_row(iter, rec_out, h_out)
     }
@@ -453,56 +448,46 @@ pub unsafe extern "C" fn sift_col_delta_run_init(r: *mut CSiftColDeltaRun) {
         run.nbytes = 0;
     }
 }
-struct DecodedRow {
+struct DecodedRow<'a> {
     h: SiftColDeltaEntryHdr,
     attnum: [i16; SIFT_COL_DELTA_MAX_COLS_PER_REC],
     cflags: [u8; SIFT_COL_DELTA_MAX_COLS_PER_REC],
     v: [i64; SIFT_COL_DELTA_MAX_COLS_PER_REC],
-    s: [*const u8; SIFT_COL_DELTA_MAX_COLS_PER_REC],
-    slen: [u16; SIFT_COL_DELTA_MAX_COLS_PER_REC],
+    s: [&'a [u8]; SIFT_COL_DELTA_MAX_COLS_PER_REC],
 }
-unsafe fn row_of(rec: *const u8) -> (SiftColDeltaEntryHdr, Option<DecodedRow>) {
-    unsafe {
-        let h = ptr::read_unaligned(rec.cast::<SiftColDeltaEntryHdr>());
-        if (h.flags & !SIFT_CDENT_BATCH_FLAGS) != 0 || h.ncols == 0 {
-            return (h, None);
-        }
-        let mut row = DecodedRow {
-            h,
-            attnum: [0; SIFT_COL_DELTA_MAX_COLS_PER_REC],
-            cflags: [0; SIFT_COL_DELTA_MAX_COLS_PER_REC],
-            v: [0; SIFT_COL_DELTA_MAX_COLS_PER_REC],
-            s: [ptr::null(); SIFT_COL_DELTA_MAX_COLS_PER_REC],
-            slen: [0; SIFT_COL_DELTA_MAX_COLS_PER_REC],
-        };
-        let mut p = rec.add(size_of::<SiftColDeltaEntryHdr>());
-        let end = rec.add(usize::from(h.rec_bytes));
-        for k in 0..usize::from(h.ncols) {
-            let mut col = CSiftColDeltaPatch::default();
-            p = sift_col_delta_decode_col(p, end, &mut col);
-            if p.is_null()
-                || (col.flags
-                    & (SIFT_CDCOL_HAS_TAG | SIFT_CDCOL_KEY_ABSENT | SIFT_CDCOL_GROUP_REPLACE))
-                    != 0
-            {
-                return (h, None);
-            }
-            row.attnum[k] = col.attnum;
-            row.cflags[k] = col.flags;
-            if (col.flags & SIFT_CDCOL_IS_NULL) != 0 {
-                continue;
-            }
-            if col_kind(col.flags) == SIFT_CELL_STR {
-                row.s[k] = col.val_bits as usize as *const u8;
-                row.slen[k] = col.vlen;
-            } else {
-                row.v[k] = col.val_bits as i64;
-            }
-        }
-        (h, Some(row))
+fn row_of(rec: &[u8], h: SiftColDeltaEntryHdr) -> Option<DecodedRow<'_>> {
+    if (h.flags & !SIFT_CDENT_BATCH_FLAGS) != 0 || h.ncols == 0 {
+        return None;
     }
+    let mut row = DecodedRow {
+        h,
+        attnum: [0; SIFT_COL_DELTA_MAX_COLS_PER_REC],
+        cflags: [0; SIFT_COL_DELTA_MAX_COLS_PER_REC],
+        v: [0; SIFT_COL_DELTA_MAX_COLS_PER_REC],
+        s: [&[]; SIFT_COL_DELTA_MAX_COLS_PER_REC],
+    };
+    let mut bytes = rec.get(size_of::<SiftColDeltaEntryHdr>()..)?;
+    for k in 0..usize::from(h.ncols) {
+        let (col, string) = super::col_delta::decode_col(&mut bytes)?;
+        if (col.flags & (SIFT_CDCOL_HAS_TAG | SIFT_CDCOL_KEY_ABSENT | SIFT_CDCOL_GROUP_REPLACE))
+            != 0
+        {
+            return None;
+        }
+        row.attnum[k] = col.attnum;
+        row.cflags[k] = col.flags;
+        if (col.flags & SIFT_CDCOL_IS_NULL) != 0 {
+            continue;
+        }
+        if col_kind(col.flags) == SIFT_CELL_STR {
+            row.s[k] = string;
+        } else {
+            row.v[k] = col.val_bits as i64;
+        }
+    }
+    Some(row)
 }
-fn run_alike(r: &CSiftColDeltaRun, row: &DecodedRow) -> bool {
+fn run_alike(r: &CSiftColDeltaRun, row: &DecodedRow<'_>) -> bool {
     let f = &r.first;
     if f.part_gen != row.h.part_gen
         || f.granule_id != row.h.granule_id
@@ -520,17 +505,12 @@ fn run_alike(r: &CSiftColDeltaRun, row: &DecodedRow) -> bool {
     }
     true
 }
-fn str_again(r: &CSiftColDeltaRun, row: &DecodedRow, k: usize) -> bool {
-    if r.prev_soff[k] < 0 || r.prev_slen[k] != row.slen[k] {
+fn str_again(r: &CSiftColDeltaRun, row: &DecodedRow<'_>, k: usize) -> bool {
+    let Ok(off) = usize::try_from(r.prev_soff[k]) else {
         return false;
-    }
-    let off = r.prev_soff[k] as usize;
-    let len = usize::from(row.slen[k]);
-    if len == 0 {
-        return true;
-    }
-    let rhs = unsafe { sift_pg_base::guard::opt_slice(row.s[k], len) };
-    &r.rows[off..off + len] == rhs
+    };
+    let len = usize::from(r.prev_slen[k]);
+    &r.rows[off..off + len] == row.s[k]
 }
 fn batch_bytes(r: &CSiftColDeltaRun, extra: usize) -> usize {
     align8(
@@ -540,7 +520,7 @@ fn batch_bytes(r: &CSiftColDeltaRun, extra: usize) -> usize {
             + extra,
     )
 }
-fn row_bytes(r: &CSiftColDeltaRun, row: &DecodedRow) -> usize {
+fn row_bytes(r: &CSiftColDeltaRun, row: &DecodedRow<'_>) -> usize {
     let mut n = varint_len(zigzag(
         i64::from(row.h.row_ordinal).wrapping_sub(i64::from(r.prev_ord)),
     )) as usize
@@ -554,7 +534,7 @@ fn row_bytes(r: &CSiftColDeltaRun, row: &DecodedRow) -> usize {
             n += if isnull || str_again(r, row, k) {
                 1
             } else {
-                varint_len(u64::from(row.slen[k]) << 1) as usize + usize::from(row.slen[k])
+                varint_len((row.s[k].len() as u64) << 1) as usize + row.s[k].len()
             };
         } else if isnull {
             continue;
@@ -566,72 +546,67 @@ fn row_bytes(r: &CSiftColDeltaRun, row: &DecodedRow) -> usize {
     }
     n
 }
-fn run_put(r: &mut CSiftColDeltaRun, rec: *const u8, row: &DecodedRow) {
-    unsafe {
-        if r.nrows == 0 {
-            r.nbytes = 0;
-            r.first = row.h;
-            sift_pg_base::guard::copy_opt(rec, r.single.as_mut_ptr(), usize::from(row.h.rec_bytes));
-            r.attnum = row.attnum;
-            for k in 0..usize::from(row.h.ncols) {
-                r.cflags[k] = batch_cflags(row.cflags[k]);
-            }
-            r.prev_i = [0; SIFT_COL_DELTA_MAX_COLS_PER_REC];
-            r.prev_soff = [-1; SIFT_COL_DELTA_MAX_COLS_PER_REC];
-            r.prev_slen = [0; SIFT_COL_DELTA_MAX_COLS_PER_REC];
-            r.prev_ord = u32::from(row.h.row_ordinal);
-            r.prev_tid = hdr_tid(&row.h);
-        }
-        let mut pos = r.nbytes as usize;
-        put_varint(
-            zigzag(i64::from(row.h.row_ordinal).wrapping_sub(i64::from(r.prev_ord))),
-            &mut r.rows,
-            &mut pos,
-        );
-        put_varint(
-            zigzag((hdr_tid(&row.h) as i64).wrapping_sub(r.prev_tid as i64)),
-            &mut r.rows,
-            &mut pos,
-        );
+fn run_put(r: &mut CSiftColDeltaRun, rec: &[u8], row: &DecodedRow<'_>) {
+    if r.nrows == 0 {
+        r.nbytes = 0;
+        r.first = row.h;
+        r.single[..rec.len()].copy_from_slice(rec);
+        r.attnum = row.attnum;
         for k in 0..usize::from(row.h.ncols) {
-            let kind = col_kind(row.cflags[k]);
-            let isnull = (row.cflags[k] & SIFT_CDCOL_IS_NULL) != 0;
-            if kind == SIFT_CELL_STR {
-                if isnull {
-                    put_varint(STR_NULL, &mut r.rows, &mut pos);
-                } else if str_again(r, row, k) {
-                    put_varint(STR_AGAIN, &mut r.rows, &mut pos);
-                } else {
-                    let slen = usize::from(row.slen[k]);
-                    put_varint((slen as u64) << 1, &mut r.rows, &mut pos);
-                    r.prev_soff[k] = pos as i32;
-                    r.prev_slen[k] = row.slen[k];
-                    if slen > 0 {
-                        let src = sift_pg_base::guard::opt_slice(row.s[k], slen);
-                        r.rows[pos..pos + slen].copy_from_slice(src);
-                        pos += slen;
-                    }
-                }
-            } else if isnull {
-                continue;
-            } else if kind == SIFT_CELL_F8 {
-                let bytes = (row.v[k] as u64).to_le_bytes();
-                r.rows[pos..pos + 8].copy_from_slice(&bytes);
-                pos += 8;
-            } else {
-                put_varint(
-                    zigzag(row.v[k].wrapping_sub(r.prev_i[k])),
-                    &mut r.rows,
-                    &mut pos,
-                );
-                r.prev_i[k] = row.v[k];
-            }
+            r.cflags[k] = batch_cflags(row.cflags[k]);
         }
+        r.prev_i = [0; SIFT_COL_DELTA_MAX_COLS_PER_REC];
+        r.prev_soff = [-1; SIFT_COL_DELTA_MAX_COLS_PER_REC];
+        r.prev_slen = [0; SIFT_COL_DELTA_MAX_COLS_PER_REC];
         r.prev_ord = u32::from(row.h.row_ordinal);
         r.prev_tid = hdr_tid(&row.h);
-        r.nbytes = pos as u32;
-        r.nrows += 1;
     }
+    let mut pos = r.nbytes as usize;
+    put_varint(
+        zigzag(i64::from(row.h.row_ordinal).wrapping_sub(i64::from(r.prev_ord))),
+        &mut r.rows,
+        &mut pos,
+    );
+    put_varint(
+        zigzag((hdr_tid(&row.h) as i64).wrapping_sub(r.prev_tid as i64)),
+        &mut r.rows,
+        &mut pos,
+    );
+    for k in 0..usize::from(row.h.ncols) {
+        let kind = col_kind(row.cflags[k]);
+        let isnull = (row.cflags[k] & SIFT_CDCOL_IS_NULL) != 0;
+        if kind == SIFT_CELL_STR {
+            if isnull {
+                put_varint(STR_NULL, &mut r.rows, &mut pos);
+            } else if str_again(r, row, k) {
+                put_varint(STR_AGAIN, &mut r.rows, &mut pos);
+            } else {
+                let slen = row.s[k].len();
+                put_varint((slen as u64) << 1, &mut r.rows, &mut pos);
+                r.prev_soff[k] = pos as i32;
+                r.prev_slen[k] = slen as u16;
+                r.rows[pos..pos + slen].copy_from_slice(row.s[k]);
+                pos += slen;
+            }
+        } else if isnull {
+            continue;
+        } else if kind == SIFT_CELL_F8 {
+            let bytes = (row.v[k] as u64).to_le_bytes();
+            r.rows[pos..pos + 8].copy_from_slice(&bytes);
+            pos += 8;
+        } else {
+            put_varint(
+                zigzag(row.v[k].wrapping_sub(r.prev_i[k])),
+                &mut r.rows,
+                &mut pos,
+            );
+            r.prev_i[k] = row.v[k];
+        }
+    }
+    r.prev_ord = u32::from(row.h.row_ordinal);
+    r.prev_tid = hdr_tid(&row.h);
+    r.nbytes = pos as u32;
+    r.nrows += 1;
 }
 unsafe fn run_take(r: &mut CSiftColDeltaRun, out: *mut u8) -> u32 {
     unsafe {
@@ -649,24 +624,19 @@ unsafe fn run_take(r: &mut CSiftColDeltaRun, out: *mut u8) -> u32 {
         let total = batch_bytes(r, 0);
         h.rec_bytes = total as u16;
         {
-            sift_pg_base::guard::opt_slice_mut(out, total)
-                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
-            let mut p = out;
-            ptr::write_unaligned(p.cast::<SiftColDeltaEntryHdr>(), h);
-            p = p.add(size_of::<SiftColDeltaEntryHdr>());
-            ptr::write_unaligned(p.cast::<u16>(), nrows);
-            ptr::write_unaligned(p.add(2).cast::<u16>(), 0u16);
-            p = p.add(4);
+            sift_pg_base::zero::zero_slice(out, total);
+            let bytes = sift_pg_base::guard::opt_slice_mut(out, total);
+            h.encode(bytes);
+            let count = size_of::<SiftColDeltaEntryHdr>();
+            bytes[count..count + 2].copy_from_slice(&nrows.to_ne_bytes());
+            let mut at = BATCH_FIXED_BYTES;
             for k in 0..usize::from(h.ncols) {
-                let ch = SiftColDeltaColHdr {
-                    attnum: r.attnum[k],
-                    flags: r.cflags[k],
-                    pad: 0,
-                };
-                ptr::write_unaligned(p.cast::<SiftColDeltaColHdr>(), ch);
-                p = p.add(size_of::<SiftColDeltaColHdr>());
+                bytes[at..at + 2].copy_from_slice(&r.attnum[k].to_ne_bytes());
+                bytes[at + 2] = r.cflags[k];
+                at += size_of::<SiftColDeltaColHdr>();
             }
-            sift_pg_base::guard::copy_opt(r.rows.as_ptr(), p, r.nbytes as usize);
+            let n = r.nbytes as usize;
+            bytes[at..at + n].copy_from_slice(&r.rows[..n]);
         }
         r.nrows = 0;
         total as u32
@@ -684,19 +654,21 @@ pub unsafe extern "C" fn sift_col_delta_run_feed(
         if rec.is_null() {
             return run_take(run, out);
         }
-        let (h, maybe_row) = row_of(rec);
+        let h = ptr::read_unaligned(rec.cast::<SiftColDeltaEntryHdr>());
+        let bytes = sift_pg_base::guard::opt_slice(rec, usize::from(h.rec_bytes));
+        let maybe_row = row_of(bytes, h);
         if let Some(row) = &maybe_row
             && run.nrows > 0
             && run_alike(run, row)
             && run.nrows < u32::from(u16::MAX)
             && batch_bytes(run, row_bytes(run, row)) <= SIFT_COL_DELTA_MAX_REC_BYTES
         {
-            run_put(run, rec, row);
+            run_put(run, bytes, row);
             return 0;
         }
         let mut n = run_take(run, out);
         if let Some(row) = &maybe_row {
-            run_put(run, rec, row);
+            run_put(run, bytes, row);
         } else {
             let len = usize::from(h.rec_bytes);
             sift_pg_base::guard::copy_opt(rec, out.add(n as usize), len);

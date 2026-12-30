@@ -197,20 +197,19 @@ pub unsafe fn sift_col_delta_find_row(
         }
         while !gm.is_null() {
             let g = &*gm;
-            let at = first_not_before(g.patches, g.npatches, attnum, i32::from(row));
-            let end = g.patches.add(g.npatches as usize).cast_const();
-            if at < end {
-                let p = &*at;
-                if p.attnum == attnum && p.row_ordinal == row {
-                    return at;
-                }
+            let patches = sift_pg_base::guard::opt_slice(g.patches, g.npatches as usize);
+            if let Some(p) = patches.get(first_not_before(patches, attnum, row))
+                && p.attnum == attnum
+                && p.row_ordinal == row
+            {
+                return p;
             }
             gm = g.under;
         }
         ptr::null()
     }
 }
-fn apply_cell(
+unsafe fn apply_cell(
     cells: &mut COverlayCells,
     p: &CSiftColDeltaPatch,
     attnum: i16,
