@@ -11,10 +11,8 @@ use crate::dml::leaf::{
     SIFT_SEG_SCOPE, SIFT_TBL_OPT_DEAD_REWRITE_PCT, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT,
 };
 use crate::dml::maint_load::{
-    CKeyRun, sift_rs_f1_freeze_dead_better, sift_rs_f1_freeze_pick_adjacent,
-    sift_rs_f1_freeze_pick_smallest, sift_rs_f1_vac_group_final_unit,
-    sift_rs_f1_vac_unfrozen_live_unit, sift_rs_f1_vac_unit_collect_aborted,
-    sift_rs_f1_vac_unit_has_aborted,
+    freeze_pick_adjacent, freeze_pick_smallest, sift_rs_f1_freeze_dead_better, unit_aborted_runs,
+    unit_has_aborted, unit_live_count, unit_versions_final,
 };
 use crate::dml::seg_layout::{
     layout_of_rs, layout_policy_rs, pagg_spec_rs, seg_is_unfrozen, tbl_col_format_rs,
@@ -29,7 +27,6 @@ use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
 const NWORDS_UNIT: usize = SIFT_COL_UNIT_MAX_ROWS.div_ceil(512) * 8;
 use crate::dml::load_ring::CDirChange;
 use crate::table::lock::tier1_settle::sift_pg_xid_precedes;
@@ -292,12 +289,7 @@ pub(crate) fn freeze_groups_rs(
                             continue;
                         }
                         unit_versions(seg, u, &mut xm, &mut cm, &mut live)?;
-                        fin = sift_rs_f1_vac_group_final_unit(
-                            opt_slice(xm.as_ptr(), nrows as usize),
-                            live.as_ptr(),
-                            nrows,
-                            oldest,
-                        );
+                        fin = unit_versions_final(&xm[..nrows as usize], &live, oldest);
                         crate::table::f2::leaf_fast::check_interrupts()?;
                     }
                     Ok(fin)
@@ -347,7 +339,7 @@ pub(crate) fn aborted_runs_rs(
             let mut cm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS];
             let mut live = vec![0u64; NWORDS_UNIT];
             let mut keys = vec![0u64; SIFT_COL_UNIT_MAX_ROWS];
-            let mut tmp = vec![CKeyRun { lo: 0, hi: 0 }; SIFT_COL_UNIT_MAX_ROWS / 2 + 1];
+            let mut tmp = Vec::new();
             let mut done = true;
             while done && (scan.seg as usize) < segs.len() {
                 let e = &segs[scan.seg as usize];
@@ -378,25 +370,20 @@ pub(crate) fn aborted_runs_rs(
                                 let nrows: u32 =
                                     rd_at(sbdir.add(u as usize * col_off::SBDIR_ELEM), 4);
                                 unit_versions(seg, u, &mut xm, &mut cm, &mut live)?;
-                                if sift_rs_f1_vac_unit_has_aborted(
-                                    opt_slice(xm.as_ptr(), nrows as usize),
-                                    live.as_ptr(),
-                                    nrows,
-                                ) {
+                                if unit_has_aborted(&xm[..nrows as usize], &live) {
                                     crate::dml::stor_direct::cseg_unit_keys(
                                         seg,
                                         keys.as_mut_ptr().cast(),
                                         u64::from(u),
                                     )?;
-                                    let nr = sift_rs_f1_vac_unit_collect_aborted(
-                                        opt_slice(xm.as_ptr(), nrows as usize),
-                                        live.as_ptr(),
-                                        opt_slice(keys.as_ptr(), nrows as usize),
-                                        nrows,
-                                        tmp.as_mut_ptr(),
-                                        tmp.len(),
+                                    tmp.clear();
+                                    unit_aborted_runs(
+                                        &xm[..nrows as usize],
+                                        &live,
+                                        &keys,
+                                        &mut tmp,
                                     );
-                                    for r in 0..nr {
+                                    for &run in &tmp {
                                         if runs.n == runs.cap {
                                             let new_cap = (runs.cap * 2).max(64);
                                             let new_buf = pg_alloc_in(
@@ -415,7 +402,7 @@ pub(crate) fn aborted_runs_rs(
                                             runs.run = new_buf;
                                             runs.cap = new_cap;
                                         }
-                                        *runs.run.add(runs.n as usize) = [tmp[r].lo, tmp[r].hi];
+                                        *runs.run.add(runs.n as usize) = run;
                                         runs.n += 1;
                                     }
                                     let usb = crate::table::f2::pg::unit_sb(seg.cast(), u)?;
@@ -504,11 +491,10 @@ pub(crate) fn group_live_rows_rs(
                                 }
                                 let nrows: u32 =
                                     rd_at(sbdir.add(u as usize * col_off::SBDIR_ELEM), 4);
-                                total += sift_rs_f1_vac_unfrozen_live_unit(
-                                    xm.as_ptr(),
-                                    live.as_ptr(),
-                                    nrows,
-                                    sum.any,
+                                total += unit_live_count(
+                                    sum.any.then_some(xm.as_slice()),
+                                    &live,
+                                    nrows as usize,
                                 ) as f64;
                                 crate::table::f2::leaf_fast::check_interrupts()?;
                             }
@@ -616,24 +602,12 @@ pub(crate) fn merge_rs(
         if n <= 1 && SIFT_TBL_COALESCE.load(core::sync::atomic::Ordering::Relaxed) {
             let mut all = collect_matching(&segs)?;
             if !all.is_empty() {
-                n = sift_rs_f1_freeze_pick_adjacent(
-                    opt_slice_mut(all.as_mut_ptr(), (all.len() as i32).max(0) as usize),
-                    all.len() as i32,
-                    (wbuf_kb as u64) * 1024 / 2,
-                    sel.as_mut_ptr(),
-                    n,
-                );
+                n = freeze_pick_adjacent(&mut all, (wbuf_kb as u64) * 1024 / 2, &mut sel, n);
             }
         }
         if n == 0 && pressure {
             let mut cand = collect_matching(&segs)?;
-            if !cand.is_empty() {
-                n = sift_rs_f1_freeze_pick_smallest(
-                    cand.as_mut_ptr(),
-                    cand.len() as i32,
-                    sel.as_mut_ptr(),
-                );
-            }
+            n = freeze_pick_smallest(&mut cand, &mut sel);
         }
         let (mut bytes, mut any_v) = (0u64, false);
         for e in &sel[..(n.max(0) as usize)] {

@@ -97,45 +97,47 @@ pub unsafe fn sift_tbl_del_state(
     key: u64,
     del_out: *mut CSiftTblDel,
 ) {
+    // SAFETY: the caller passes a live state and a writable `del_out`.
     unsafe {
-        let mut del = CSiftTblDel {
-            state: DelState::None as i32,
-            ..CSiftTblDel::default()
-        };
         let mut n = 0i32;
-        let e_ptr = sift_t1_tomb_find(st, key, &mut n);
-        if !e_ptr.is_null() && n > 0 {
-            let ents = crate::guard::opt_slice(e_ptr, n.max(0) as usize);
-            for e in ents {
-                let status = sift_t1_xid_dirty_status(e.xid);
-                if e.kind == SIFT_TOMB_LOCK {
-                    if status == SIFT_XSTAT_SELF {
-                        del.self_locked = true;
-                    } else if status == DIRTY_XID_RUNNING {
-                        del.lockxid = e.xid;
-                    }
-                    continue;
-                }
-                if status == DIRTY_XID_ABORTED {
-                    continue;
-                }
-                del.state = if status == SIFT_XSTAT_SELF {
-                    DelState::Self_ as i32
-                } else if status == DIRTY_XID_RUNNING {
-                    DelState::InProgress as i32
-                } else if e.kind == SIFT_TOMB_UPDATE {
-                    DelState::Updated as i32
-                } else {
-                    DelState::Deleted as i32
-                };
-                del.xid = e.xid;
-                del.cid = e.cid;
-                del.succ = e.succ;
-                del.hot = e.kind == SIFT_TOMB_UPDATE && (e.flags & SIFT_TOMB_HOT) != 0;
-            }
-        }
-        *del_out = del;
+        let found = sift_t1_tomb_find(st, key, &mut n);
+        *del_out = del_of(crate::guard::opt_slice(found, n.max(0) as usize));
     }
+}
+/// What the tombstones of one row say about its deletion.
+pub(crate) fn del_of(ents: &[CSiftTomb]) -> CSiftTblDel {
+    let mut del = CSiftTblDel {
+        state: DelState::None as i32,
+        ..CSiftTblDel::default()
+    };
+    for e in ents {
+        let status = sift_t1_xid_dirty_status(e.xid);
+        if e.kind == SIFT_TOMB_LOCK {
+            if status == SIFT_XSTAT_SELF {
+                del.self_locked = true;
+            } else if status == DIRTY_XID_RUNNING {
+                del.lockxid = e.xid;
+            }
+            continue;
+        }
+        if status == DIRTY_XID_ABORTED {
+            continue;
+        }
+        del.state = if status == SIFT_XSTAT_SELF {
+            DelState::Self_ as i32
+        } else if status == DIRTY_XID_RUNNING {
+            DelState::InProgress as i32
+        } else if e.kind == SIFT_TOMB_UPDATE {
+            DelState::Updated as i32
+        } else {
+            DelState::Deleted as i32
+        };
+        del.xid = e.xid;
+        del.cid = e.cid;
+        del.succ = e.succ;
+        del.hot = e.kind == SIFT_TOMB_UPDATE && (e.flags & SIFT_TOMB_HOT) != 0;
+    }
+    del
 }
 pub unsafe fn sift_tbl_hot_next(
     st: *const sift_abi::HostTableState,

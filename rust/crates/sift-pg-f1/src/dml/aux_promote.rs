@@ -534,7 +534,7 @@ pub(crate) fn bulk_copy_rs(
     b: &mut F1BulkWriter,
     old_rel: *mut c_void,
     ost: *mut sift_abi::HostTableState,
-    keep: impl Fn(&CSiftTblRowVer) -> bool,
+    mut keep: impl FnMut(&CSiftTblRowVer) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     unsafe {
         refresh_rs(old_rel.cast(), ost)?;
@@ -603,7 +603,7 @@ pub(crate) fn bulk_copy_rs(
                             _pad2: 0,
                             tuple: ptr::null_mut(),
                         };
-                        if !keep(&rv) {
+                        if !keep(&rv)? {
                             continue;
                         }
                         let (mut vb, mut off, mut sb) = (0u32, 0u16, 0u32);
@@ -670,7 +670,7 @@ pub(crate) fn bulk_copy_rs(
                         _pad2: 0,
                         tuple: ptr::null_mut(),
                     };
-                    if !keep(&rv) {
+                    if !keep(&rv)? {
                         continue;
                     }
                     let rec = sift_tbl_page_rec(copy.as_ptr(), gen_id, u32::from(rm.off))

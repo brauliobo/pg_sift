@@ -25,14 +25,9 @@ use crate::dml::seg_layout::{
 };
 use crate::dml::seg_maint::dir_segs;
 use crate::dml::vac::{
-    CF1TombCtx, CF1VacSummary, CF1WbufSpan, sift_rs_f1_maint_get_flag, sift_rs_f1_maint_merge_done,
+    TombKeep, VacOracle, sift_rs_f1_maint_get_flag, sift_rs_f1_maint_merge_done,
     sift_rs_f1_maint_pass_worked, sift_rs_f1_maint_set_flag, sift_rs_f1_maint_worker_idle,
-    sift_rs_f1_tomb_is_older, sift_rs_f1_vac_batch_add_runs, sift_rs_f1_vac_batch_finish_drain,
-    sift_rs_f1_vac_batch_free, sift_rs_f1_vac_batch_is_full, sift_rs_f1_vac_batch_new,
-    sift_rs_f1_vac_batch_prepare_drain, sift_rs_f1_vac_batch_runs_room, sift_rs_f1_vac_dead_has,
-    sift_rs_f1_vac_eval_wbuf_rec, sift_rs_f1_vac_group_dead_step, sift_rs_f1_vac_index_dead_has,
-    sift_rs_f1_vac_note_and_live, sift_rs_f1_vac_note_passed_step, sift_rs_f1_vac_sort_passed,
-    sift_rs_f1_vac_summary, sift_rs_f1_vac_tomb_keep,
+    sift_rs_f1_tomb_is_older, sync_all_tombs, vac_dead_has, vac_index_dead_has, vac_tomb_keep,
 };
 use crate::host::{sift_mem_trim_os, sift_scans_paid};
 use crate::pg::externs::IsInParallelMode;
@@ -54,6 +49,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_table_f1::relcache::{
     F1AutoDefragTickInput, F1AutoDefragWatermark, eval_auto_defrag_tick,
 };
+use sift_table_f1::vac_engine::{F1VacBatch, FROZEN_XID, SIFT_TBL_REC_DEAD, WbufRecAction};
 use std::ffi::CString;
 const SIFT_WORKER_LOCK_BLKNO: u64 = 3;
 const SIFT_WK_TBL_MAINT: i64 = 7;
@@ -100,22 +96,23 @@ use crate::dml::core::st_opts;
 fn batch_drain_rs(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,
-    batch: *mut c_void,
+    batch: &mut F1VacBatch,
     irel: *mut sift_abi::HostRel,
     nindexes: c_int,
     istat: *mut c_void,
     bstrategy: *mut c_void,
 ) -> Result<(), SiftError> {
-    let (mut sb_lo, mut sb_hi, mut cleared) = (u32::MAX, 0u32, 0i64);
-    if !unsafe { sift_rs_f1_vac_batch_prepare_drain(batch.cast(), &mut sb_lo, &mut sb_hi) } {
+    let (any, sb_lo, sb_hi) = batch.prepare_drain();
+    if !any {
         return Ok(());
     }
+    let mut cleared = 0;
     if sb_lo <= sb_hi {
         cleared = group_bulkdelete_rs(
             rel,
             st,
-            (sift_rs_f1_vac_dead_has as *mut u8).cast(),
-            batch,
+            (vac_dead_has as *mut u8).cast(),
+            ptr::from_mut(batch).cast(),
             sb_lo,
             sb_hi,
         )?;
@@ -127,24 +124,24 @@ fn batch_drain_rs(
             irel.cast(),
             istat.cast(),
             bstrategy.cast(),
-            (sift_rs_f1_vac_index_dead_has as *mut u8).cast(),
-            batch,
+            (vac_index_dead_has as *mut u8).cast(),
+            ptr::from_mut(batch).cast(),
             nindexes,
         )?;
     }
-    unsafe { sift_rs_f1_vac_batch_finish_drain(batch.cast(), cleared) };
+    batch.finish_drain(cleared);
     Ok(())
 }
 fn batch_drain_full_rs(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,
-    batch: *mut c_void,
+    batch: &mut F1VacBatch,
     irel: *mut sift_abi::HostRel,
     nindexes: c_int,
     istat: *mut c_void,
     bstrategy: *mut c_void,
 ) -> Result<(), SiftError> {
-    if unsafe { sift_rs_f1_vac_batch_is_full(batch.cast()) } {
+    if batch.is_full() {
         batch_drain_rs(rel, st, batch, irel, nindexes, istat, bstrategy)?;
     }
     Ok(())
@@ -152,7 +149,7 @@ fn batch_drain_full_rs(
 fn group_dead_rs(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,
-    batch: *mut c_void,
+    batch: &mut F1VacBatch,
     irel: *mut sift_abi::HostRel,
     nindexes: c_int,
     istat: *mut c_void,
@@ -160,48 +157,18 @@ fn group_dead_rs(
 ) -> Result<(), SiftError> {
     let nwbuf = unsafe { rd_at::<c_int>(st, rel_off::NWBUF).max(0) as usize };
     let wbuf: *const CSiftTblSeg = unsafe { rd_at(st, rel_off::WBUF) };
-    let spans: Vec<CF1WbufSpan> = if nwbuf > 0 {
-        unsafe { crate::guard::opt_slice(wbuf, nwbuf) }
-            .iter()
-            .map(|s| CF1WbufSpan {
-                vbase: s.vbase,
-                vcap: s.vcap,
-                pad: 0,
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let mut walk = [0u8; 72];
-    let tomb_ptr = unsafe { ptr_at(st.cast(), rel_off::TOMB) };
-    unsafe { sift_tomb_walk_begin(walk.as_mut_ptr().cast(), tomb_ptr.cast()) };
-    let res: Result<(), SiftError> = (|| {
-        loop {
-            let e = unsafe { sift_tomb_walk_next(walk.as_mut_ptr().cast()) };
-            if e.is_null() {
-                break;
-            }
-            batch_drain_full_rs(rel, st, batch, irel, nindexes, istat, bstrategy)?;
-            unsafe {
-                sift_rs_f1_vac_group_dead_step(
-                    batch.cast(),
-                    st,
-                    e,
-                    opt_slice(
-                        if spans.is_empty() {
-                            ptr::null()
-                        } else {
-                            spans.as_ptr()
-                        },
-                        (nwbuf as c_int).max(0) as usize,
-                    ),
-                );
-            }
-        }
-        Ok(())
-    })();
-    unsafe { sift_tomb_walk_end(walk.as_mut_ptr().cast()) };
-    res
+    let spans: Vec<(u64, u32)> = unsafe { opt_slice(wbuf, nwbuf) }
+        .iter()
+        .map(|s| (s.vbase, s.vcap))
+        .collect();
+    // SAFETY: `st` is the live state of `rel`.
+    let mut oracle = unsafe { VacOracle::new(st) };
+    let mut walk = oracle.walk()?;
+    while let Some(e) = walk.next_view()? {
+        batch_drain_full_rs(rel, st, batch, irel, nindexes, istat, bstrategy)?;
+        batch.eval_group_dead_entry(&mut oracle, &e, &spans)?;
+    }
+    Ok(())
 }
 fn merge_steps_rs(
     rel: *mut sift_abi::HostRel,
@@ -241,19 +208,20 @@ fn relation_vacuum_rs(
     let elevel = init.level;
     let aggressive = init.aggressive;
     let do_trunc = init.truncate;
-    let batch = sift_rs_f1_vac_batch_new(oldest_xmin, budget);
+    let mut batch = F1VacBatch::new(oldest_xmin, budget);
+    // SAFETY: `st` is the live state of `rel`.
+    let mut oracle = unsafe { VacOracle::new(st.cast()) };
     let _ = maint_lock_rs(rel, st.cast(), true, oldest_xmin)?;
     sift_rs_f1_maint_set_flag(1, 1);
     let mut nindexes = 0;
-    let mut sum = CF1VacSummary::default();
     let res: Result<(), SiftError> = (|| {
         let ix = crate::table::f2::pg::vacuum_indexes(rel)?;
         nindexes = ix.count;
         let irel = ix.indexes;
         let istat = ix.stats;
         if unsafe { rd_at::<bool>(st, rel_off::INITIALIZED) } {
-            let tomb_ptr = unsafe { ptr_at(st.cast(), rel_off::TOMB) };
-            unsafe { sift_tomb_sync_all(rel, tomb_ptr.cast()) };
+            // SAFETY: `rel` is open and `oracle` was made from its state.
+            unsafe { sync_all_tombs(rel, &oracle)? };
             let nwbuf = unsafe { rd_at::<c_int>(st, rel_off::NWBUF).max(0) as usize };
             let wbuf: *const CSiftTblSeg = unsafe { rd_at(st, rel_off::WBUF) };
             for i in 0..nwbuf {
@@ -265,7 +233,7 @@ fn relation_vacuum_rs(
                     batch_drain_full_rs(
                         rel,
                         st.cast(),
-                        batch,
+                        &mut batch,
                         irel.cast(),
                         nindexes,
                         istat,
@@ -287,20 +255,22 @@ fn relation_vacuum_rs(
                                 let rec = unsafe { sift_tbl_page_rec(page.cast(), pgen, off) }
                                     .cast::<CSiftTblRec>()
                                     .cast_mut();
-                                if !rec.is_null()
-                                    && unsafe {
-                                        sift_rs_f1_vac_eval_wbuf_rec(
-                                            batch.cast(),
-                                            st.cast(),
-                                            vb,
-                                            off as u16,
-                                            &mut (*rec).flags,
-                                            &mut (*rec).xmin,
-                                        )
-                                    }
-                                {
-                                    ch = true;
+                                // SAFETY: a non-null record lies in the page copy that `xlog_register` gave out.
+                                let Some(rec) = (unsafe { rec.as_mut() }) else {
+                                    continue;
+                                };
+                                match batch.eval_wbuf_record(
+                                    &mut oracle,
+                                    vb,
+                                    off as u16,
+                                    rec.flags,
+                                    rec.xmin,
+                                )? {
+                                    WbufRecAction::Unchanged => continue,
+                                    WbufRecAction::MarkDead => rec.flags |= SIFT_TBL_REC_DEAD,
+                                    WbufRecAction::FreezeXmin => rec.xmin = FROZEN_XID,
                                 }
+                                ch = true;
                             }
                         }
                         let _ = if ch {
@@ -318,7 +288,7 @@ fn relation_vacuum_rs(
             group_dead_rs(
                 rel,
                 st.cast(),
-                batch,
+                &mut batch,
                 irel.cast(),
                 nindexes,
                 istat,
@@ -340,7 +310,7 @@ fn relation_vacuum_rs(
             loop {
                 let (mut sb_lo, mut sb_hi) = (u32::MAX, 0u32);
                 tmp_runs.n = 0;
-                let room = unsafe { sift_rs_f1_vac_batch_runs_room(batch.cast()) };
+                let room = batch.runs_room();
                 let done = aborted_runs_rs(
                     rel,
                     st.cast(),
@@ -350,21 +320,18 @@ fn relation_vacuum_rs(
                     &mut sb_lo,
                     &mut sb_hi,
                 )?;
-                if tmp_runs.n > 0 {
-                    unsafe {
-                        sift_rs_f1_vac_batch_add_runs(
-                            batch.cast(),
-                            tmp_runs.run,
-                            tmp_runs.n,
-                            sb_lo,
-                            sb_hi,
-                        )
-                    };
+                // SAFETY: `aborted_runs_rs` filled the first `n` runs.
+                let runs: Vec<_> = unsafe { opt_slice(tmp_runs.run, tmp_runs.n.max(0) as usize) }
+                    .iter()
+                    .map(|&[lo, hi]| (lo, hi))
+                    .collect();
+                if !runs.is_empty() {
+                    batch.push_dead_runs(&runs, sb_lo, sb_hi);
                 }
                 batch_drain_full_rs(
                     rel,
                     st.cast(),
-                    batch,
+                    &mut batch,
                     irel.cast(),
                     nindexes,
                     istat,
@@ -377,22 +344,21 @@ fn relation_vacuum_rs(
             batch_drain_rs(
                 rel,
                 st.cast(),
-                batch,
+                &mut batch,
                 irel.cast(),
                 nindexes,
                 istat,
                 bstrategy,
             )?;
             let glive = group_live_rows_rs(rel, st.cast())?;
-            unsafe { sift_rs_f1_vac_note_and_live(batch.cast(), 0, true, glive) };
+            batch.live += glive - batch.group_dead;
         }
-        unsafe { sift_rs_f1_vac_summary(batch.cast(), &mut sum) };
         crate::table::f2::pg::cleanup_indexes(
             rel,
             irel.cast(),
             istat.cast(),
             bstrategy.cast(),
-            sum.live + sum.dead,
+            batch.live + batch.dead,
             nindexes,
         )?;
         if unsafe { rd_at::<bool>(st, rel_off::INITIALIZED) } {
@@ -408,48 +374,38 @@ fn relation_vacuum_rs(
                 crate::table::f2::pg::vacuum_deferred(sift_rs_f1_maint_get_flag(6), elevel)?;
             }
             crate::table::f2::pg::net_refresh(rel, st.cast())?;
-            let tomb_ptr = unsafe { ptr_at(st.cast(), rel_off::TOMB) };
-            let mut tctx = CF1TombCtx {
-                batch,
-                st: st.cast(),
-                tomb: tomb_ptr,
-            };
-            let mut w1 = [0u8; 72];
-            unsafe { sift_tomb_walk_begin(w1.as_mut_ptr().cast(), tomb_ptr.cast()) };
-            loop {
-                let e = unsafe { sift_tomb_walk_next(w1.as_mut_ptr().cast()) };
-                if e.is_null() {
-                    break;
-                }
-                unsafe { sift_rs_f1_vac_note_passed_step(batch.cast(), st.cast(), tomb_ptr, e) };
+            let mut walk = oracle.walk()?;
+            while let Some(e) = walk.next_view()? {
+                batch.note_passed_entry(&mut oracle, &e)?;
             }
-            unsafe {
-                sift_tomb_walk_end(w1.as_mut_ptr().cast());
-                sift_rs_f1_vac_sort_passed(batch.cast());
-            }
+            drop(walk);
+            batch.sort_passed();
             let mut changes = false;
-            let mut w2 = [0u8; 72];
-            unsafe { sift_tomb_walk_begin(w2.as_mut_ptr().cast(), tomb_ptr.cast()) };
-            loop {
-                let e = unsafe { sift_tomb_walk_next(w2.as_mut_ptr().cast()) };
-                if e.is_null() {
-                    break;
-                }
-                let ep = e;
-                let x_before = unsafe { (*ep).xid };
-                let kept = unsafe { sift_rs_f1_vac_tomb_keep(ep, (&raw mut tctx).cast()) };
-                let x_after = unsafe { (*ep).xid };
-                if !kept || x_after != x_before {
-                    changes = true;
+            let mut keep = TombKeep {
+                batch: &mut batch,
+                oracle,
+            };
+            let mut walk = oracle.walk()?;
+            while let Some(e) = walk.next_entry()? {
+                // SAFETY: the walk returns a live entry, and nothing refers to it while it is rewritten.
+                unsafe {
+                    let before = *e.as_ptr();
+                    match keep.keep(before)? {
+                        Some(kept) => {
+                            changes |= kept.xid != before.xid;
+                            *e.as_ptr() = kept;
+                        }
+                        None => changes = true,
+                    }
                 }
             }
-            unsafe { sift_tomb_walk_end(w2.as_mut_ptr().cast()) };
+            drop(walk);
             if changes {
                 crate::table::f2::pg::tomb_rewrite(
                     rel,
-                    tomb_ptr.cast(),
-                    (sift_rs_f1_vac_tomb_keep as *mut u8).cast(),
-                    (&raw mut tctx).cast(),
+                    oracle.tomb_log().cast(),
+                    (vac_tomb_keep as *mut u8).cast(),
+                    (&raw mut keep).cast(),
                 )?;
                 refresh_rs(rel, st.cast())?;
             }
@@ -468,35 +424,31 @@ fn relation_vacuum_rs(
                     u32::from(s.format),
                     s.reserved,
                 ) {
-                    unsafe { sift_rs_f1_vac_note_and_live(batch.cast(), s.reserved, false, 0.0) };
+                    batch.note_xid(s.reserved);
                 }
             }
         }
-        unsafe { sift_rs_f1_vac_summary(batch.cast(), &mut sum) };
         Ok(())
     })();
     sift_rs_f1_maint_set_flag(1, 0);
-    unsafe {
-        sift_rs_f1_vac_batch_free(batch.cast());
-        crate::table::f2::pg::sift_table_pg_maint_unlock(rel.cast());
-    }
+    unsafe { crate::table::f2::pg::sift_table_pg_maint_unlock(rel.cast()) };
     res?;
     let nblks = crate::table::f2::pg::blocks(rel)? as u64;
     crate::table::f2::pg::update_relstats(
         rel,
         nblks as u32,
-        sum.live,
-        sum.newest_kept,
+        batch.live,
+        batch.newest_kept,
         oldest_mxact,
         nindexes > 0,
     )?;
-    crate::table::f2::pg::report_vacuum(rel, sum.live, sum.dead, start_ts)?;
+    crate::table::f2::pg::report_vacuum(rel, batch.live, batch.dead, start_ts)?;
     let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
     emit_pg_msg(
         i64::from(elevel),
         &format!(
             "table \"{rname}\": rows: {} removed in {} batches, {:.0} remain, {:.0} are dead but not yet removable",
-            sum.removed, sum.batches, sum.live, sum.dead
+            batch.removed, batch.batches, batch.live, batch.dead
         ),
         None,
         None,
@@ -536,19 +488,18 @@ pub(crate) fn maintain_rs(
         return Ok(());
     }
     sift_rs_f1_maint_set_flag(1, 1);
-    let mut batch = ptr::null_mut();
     let res: Result<(), SiftError> = (|| {
         close_wbuf_rs(rel, st.cast(), VACUUM_CLOSE_PAGES)?;
         r.promoted = promote_rs(rel, st.cast(), oldest, false)?;
         if clear {
             let vbud = tbl_q(Q_F1_VAC_FIELDS, ptr::null(), ptr::null(), 5);
-            batch = sift_rs_f1_vac_batch_new(oldest, vbud);
-            let tomb_ptr = unsafe { ptr_at(st.cast(), rel_off::TOMB) };
-            unsafe { sift_tomb_sync_all(rel, tomb_ptr.cast()) };
+            let mut batch = F1VacBatch::new(oldest, vbud);
+            // SAFETY: `st` is the live state of `rel`.
+            unsafe { sync_all_tombs(rel, &VacOracle::new(st.cast()))? };
             group_dead_rs(
                 rel,
                 st.cast(),
-                batch,
+                &mut batch,
                 ptr::null_mut(),
                 0,
                 ptr::null_mut(),
@@ -557,15 +508,13 @@ pub(crate) fn maintain_rs(
             batch_drain_rs(
                 rel,
                 st.cast(),
-                batch,
+                &mut batch,
                 ptr::null_mut(),
                 0,
                 ptr::null_mut(),
                 ptr::null_mut(),
             )?;
-            let mut sum = CF1VacSummary::default();
-            unsafe { sift_rs_f1_vac_summary(batch.cast(), &mut sum) };
-            r.dead_rows = sum.cleared;
+            r.dead_rows = batch.cleared;
         }
         let _ = drop_dead_groups_rs(rel, st.cast())?;
         let _ = freeze_groups_rs(rel, st.cast(), oldest)?;
@@ -588,9 +537,6 @@ pub(crate) fn maintain_rs(
     })();
     sift_maint_cut_nowait(false);
     sift_rs_f1_maint_set_flag(1, 0);
-    if !batch.is_null() {
-        unsafe { sift_rs_f1_vac_batch_free(batch.cast()) };
-    }
     unsafe { crate::table::f2::pg::sift_table_pg_maint_unlock(rel.cast()) };
     res?;
     r.blocks_after = crate::table::f2::pg::blocks(rel)?;

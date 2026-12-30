@@ -8,6 +8,7 @@ pub(crate) use crate::core_gscan_engine::SIFT_SB_PAGES;
 pub use crate::core_gscan_engine::{SIFT_TBL_DEL_DELETED, SIFT_TBL_DEL_NONE, SIFT_TBL_DEL_UPDATED};
 pub use crate::gcache_engine::SIFT_TBL_REC_DEAD;
 use crate::relcache::{F1CopyKeepAction, classify_copy_row, pass_found_work, vac_runs_room};
+use sift_host::SiftError;
 
 pub(crate) const SIFT_TOMB_UPDATE: u16 = 2;
 pub(crate) const SIFT_TOMB_LOCK: u16 = 3;
@@ -41,8 +42,8 @@ pub trait F1VacOracle {
     fn xid_aborted(&mut self, xid: u32) -> bool;
     fn xid_in_progress(&mut self, xid: u32) -> bool;
     fn xid_is_current(&mut self, xid: u32) -> bool;
-    fn del_state(&mut self, key: u64) -> F1DelLookup;
-    fn hot_member(&mut self, key: u64) -> bool;
+    fn del_state(&mut self, key: u64) -> Result<F1DelLookup, SiftError>;
+    fn hot_member(&mut self, key: u64) -> Result<bool, SiftError>;
 }
 
 /// Outcome of evaluating one write-buffer record during `vacuum_page`.
@@ -204,15 +205,15 @@ impl F1VacBatch {
         oracle: &mut O,
         start_key: u64,
         mut record_passed: Option<&mut Vec<u64>>,
-    ) -> (bool, u64) {
+    ) -> Result<(bool, u64), SiftError> {
         let mut key = start_key;
         loop {
-            let del = oracle.del_state(key);
+            let del = oracle.del_state(key)?;
             if !self.del_removable(&del) {
-                return (false, key);
+                return Ok((false, key));
             }
             if !del.hot {
-                return (true, key);
+                return Ok((true, key));
             }
             if let Some(out) = record_passed.as_deref_mut() {
                 out.push(key);
@@ -222,17 +223,23 @@ impl F1VacBatch {
     }
 
     /// Evaluates one tombstone entry during `note_passed`.
-    pub fn note_passed_entry<O: F1VacOracle>(&mut self, oracle: &mut O, e: &F1TombView) {
+    pub fn note_passed_entry<O: F1VacOracle>(
+        &mut self,
+        oracle: &mut O,
+        e: &F1TombView,
+    ) -> Result<(), SiftError> {
         if e.kind == SIFT_TOMB_UPDATE
             && (e.flags & SIFT_TOMB_HOT) != 0
             && oracle.xid_did_commit(e.xid)
             && xid_precedes(e.xid, self.oldest)
-            && !oracle.hot_member(e.key)
+            && !oracle.hot_member(e.key)?
         {
             let mut passed = core::mem::take(&mut self.passed);
-            let _ = self.chain_dead(oracle, e.succ, Some(&mut passed));
+            let walked = self.chain_dead(oracle, e.succ, Some(&mut passed));
             self.passed = passed;
+            walked?;
         }
+        Ok(())
     }
 
     /// Evaluates `tomb_keep` on a tombstone entry.
@@ -240,33 +247,33 @@ impl F1VacBatch {
         &mut self,
         oracle: &mut O,
         e: &F1TombView,
-    ) -> TombKeepAction {
+    ) -> Result<TombKeepAction, SiftError> {
         if oracle.xid_aborted(e.xid) {
-            return TombKeepAction::Drop;
+            return Ok(TombKeepAction::Drop);
         }
         if e.kind == SIFT_TOMB_LOCK {
             if oracle.xid_in_progress(e.xid) || oracle.xid_is_current(e.xid) {
                 self.note_xid(e.xid);
-                return TombKeepAction::KeepUnchanged;
+                return Ok(TombKeepAction::KeepUnchanged);
             }
-            return TombKeepAction::Drop;
+            return Ok(TombKeepAction::Drop);
         }
         if oracle.xid_did_commit(e.xid) && xid_precedes(e.xid, self.oldest) {
             if e.kind != SIFT_TOMB_UPDATE || (e.flags & SIFT_TOMB_HOT) == 0 {
-                return TombKeepAction::Drop;
+                return Ok(TombKeepAction::Drop);
             }
-            let (is_dead, next) = if oracle.hot_member(e.key) {
+            let (is_dead, next) = if oracle.hot_member(e.key)? {
                 (self.passed_has(e.key), e.succ)
             } else {
-                self.chain_dead(oracle, e.succ, None)
+                self.chain_dead(oracle, e.succ, None)?
             };
             if is_dead {
-                return TombKeepAction::Drop;
+                return Ok(TombKeepAction::Drop);
             }
-            return TombKeepAction::KeepRewrite { new_succ: next };
+            return Ok(TombKeepAction::KeepRewrite { new_succ: next });
         }
         self.note_xid(e.xid);
-        TombKeepAction::KeepUnchanged
+        Ok(TombKeepAction::KeepUnchanged)
     }
 
     /// Evaluates one write-buffer row record during `vacuum_page`.
@@ -277,19 +284,19 @@ impl F1VacBatch {
         off: u16,
         rec_flags: u16,
         rec_xmin: u32,
-    ) -> WbufRecAction {
+    ) -> Result<WbufRecAction, SiftError> {
         if (rec_flags & SIFT_TBL_REC_DEAD) != 0 {
-            return WbufRecAction::Unchanged;
+            return Ok(WbufRecAction::Unchanged);
         }
         let key = (u64::from(vblock) << 16) | u64::from(off);
         let mut dead = false;
         if xid_is_normal(rec_xmin) && oracle.xid_aborted(rec_xmin) {
             dead = true;
         } else {
-            let del = oracle.del_state(key);
+            let del = oracle.del_state(key)?;
             if self.del_removable(&del) {
                 dead = true;
-                if del.hot && !self.chain_dead(oracle, del.succ, None).0 {
+                if del.hot && !self.chain_dead(oracle, del.succ, None)?.0 {
                     self.redirects.push(key);
                 }
             } else if del.state == SIFT_TBL_DEL_DELETED || del.state == SIFT_TBL_DEL_UPDATED {
@@ -300,7 +307,7 @@ impl F1VacBatch {
         }
         if dead {
             self.dead_tids.push(key);
-            return WbufRecAction::MarkDead;
+            return Ok(WbufRecAction::MarkDead);
         }
         if xid_is_normal(rec_xmin)
             && !oracle.xid_is_current(rec_xmin)
@@ -308,10 +315,10 @@ impl F1VacBatch {
             && xid_precedes(rec_xmin, self.oldest)
         {
             self.note_xid(FROZEN_XID);
-            return WbufRecAction::FreezeXmin;
+            return Ok(WbufRecAction::FreezeXmin);
         }
         self.note_xid(rec_xmin);
-        WbufRecAction::Unchanged
+        Ok(WbufRecAction::Unchanged)
     }
 
     /// Evaluates one tombstone entry during `group_dead`.
@@ -320,29 +327,29 @@ impl F1VacBatch {
         oracle: &mut O,
         e: &F1TombView,
         wbuf_spans: &[(u64, u32)],
-    ) {
+    ) -> Result<(), SiftError> {
         if e.kind == SIFT_TOMB_LOCK {
-            return;
+            return Ok(());
         }
         let vblock = e.key >> 16;
         if wbuf_spans
             .iter()
             .any(|&(vbase, vcap)| vblock >= vbase && vblock < vbase.saturating_add(u64::from(vcap)))
         {
-            return;
+            return Ok(());
         }
         if !oracle.xid_did_commit(e.xid) {
-            return;
+            return Ok(());
         }
         if !xid_precedes(e.xid, self.oldest) {
             self.dead += 1.0;
             self.group_dead += 1.0;
-            return;
+            return Ok(());
         }
         self.dead_tids.push(e.key);
         if e.kind == SIFT_TOMB_UPDATE
             && (e.flags & SIFT_TOMB_HOT) != 0
-            && !self.chain_dead(oracle, e.succ, None).0
+            && !self.chain_dead(oracle, e.succ, None)?.0
         {
             self.redirects.push(e.key);
         }
@@ -353,6 +360,7 @@ impl F1VacBatch {
         if sb > self.sb_hi {
             self.sb_hi = sb;
         }
+        Ok(())
     }
 }
 
@@ -451,19 +459,19 @@ impl F1CopyCounter {
         key: u64,
         flags: u16,
         xmin: u32,
-    ) -> bool {
+    ) -> Result<bool, SiftError> {
         let xmin_norm = xid_is_normal(xmin);
         let xmin_ab = xmin_norm && oracle.xid_aborted(xmin);
         let mut del_state = SIFT_TBL_DEL_NONE;
         let mut del_prec = false;
         if (flags & SIFT_TBL_REC_DEAD) == 0 && !xmin_ab {
-            let del = oracle.del_state(key);
+            let del = oracle.del_state(key)?;
             del_state = del.state;
             if del.state == SIFT_TBL_DEL_DELETED || del.state == SIFT_TBL_DEL_UPDATED {
                 del_prec = xid_precedes(del.xid, self.oldest);
             }
         }
-        match classify_copy_row(flags, xmin_norm, xmin_ab, del_state, del_prec) {
+        let kept = match classify_copy_row(flags, xmin_norm, xmin_ab, del_state, del_prec) {
             F1CopyKeepAction::Vacuumed => {
                 self.tups_vacuumed += 1.0;
                 false
@@ -476,7 +484,8 @@ impl F1CopyCounter {
                 self.num_tuples += 1.0;
                 true
             }
-        }
+        };
+        Ok(kept)
     }
 }
 

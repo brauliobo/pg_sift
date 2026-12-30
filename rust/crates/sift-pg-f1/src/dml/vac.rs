@@ -1,94 +1,124 @@
-pub use crate::dml::mvcc::CSiftTblDel;
-pub use crate::dml::scan::CSiftTblRowVer;
-pub use crate::dml::tomb_dv::CSiftTomb;
+use crate::dml::c_prims::{ptr_at, rel_off};
+use crate::dml::leaf::{t1_xid_did_commit, t1_xid_in_progress, t1_xid_is_current};
+use crate::dml::mvcc::{CSiftTblDel, del_of, sift_tbl_xid_aborted};
+use crate::table::common::tbl_pg_val;
+use crate::tomb::abi::{CSiftTombLog, CSiftTombWalk};
+use crate::tomb::iter::{
+    sift_rs_f1_tomb_walk_begin, sift_rs_f1_tomb_walk_next, sift_tomb_walk_end,
+};
+use crate::tomb::runtime::{sift_rs_f1_tomb_find, sift_rs_f1_tomb_hot_pred, sift_rs_f1_tomb_sync};
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
-pub use sift_abi::ffi::CItemPointerData;
+use core::ptr::{self, NonNull};
+use sift_abi::ffi::{CItemPointerData, CSiftTomb};
+use sift_abi::{HostRel, HostTableState};
+use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use sift_table_f1::vac_engine::{
-    F1CopyCounter, F1DelLookup, F1MaintRuntime, F1TombView, F1VacBatch, F1VacOracle,
-    F1ValidateTidSet, FROZEN_XID, SIFT_TBL_REC_DEAD, TombKeepAction, WbufRecAction, xid_precedes,
+    F1DelLookup, F1MaintRuntime, F1TombView, F1VacBatch, F1VacOracle, FROZEN_XID, TombKeepAction,
+    xid_precedes,
 };
 const _: () = assert!(size_of::<CSiftTblDel>() == 40);
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CF1WbufSpan {
-    pub vbase: u64,
-    pub vcap: u32,
-    pub pad: u32,
-}
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CF1VacSummary {
-    pub newest_kept: u32,
-    pub batches: c_int,
-    pub removed: u64,
-    pub cleared: i64,
-    pub live: f64,
-    pub dead: f64,
-    pub group_dead: f64,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CF1TombCtx {
-    pub batch: *mut c_void,
-    pub st: *const sift_abi::HostTableState,
-    pub tomb: *const c_void,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CF1CopyCtx {
-    pub counter: F1CopyCounter,
-    pub st: *const sift_abi::HostTableState,
-}
-use crate::dml::leaf::t1_xid_did_commit as sift_t1_xid_did_commit;
-use crate::dml::leaf::t1_xid_in_progress as sift_t1_xid_in_progress;
-use crate::dml::leaf::t1_xid_is_current as sift_t1_xid_is_current;
-#[inline]
-unsafe fn tomb_hot_pred(tomb: *const c_void, key: u64, pred: *mut u64) -> bool {
-    let mut ok = false;
-    let mut eb = sift_abi::SiftErrBuf::default();
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
-            crate::tomb::runtime::sift_rs_f1_tomb_hot_pred(tomb.cast(), key, pred, &mut ok)
-        })
-    };
-    st == sift_abi::SiftStatus::Ok && ok
-}
 sift_pg_base::pg_backend_local! {
     static F1_MAINT_RT: RefCell<F1MaintRuntime> = RefCell::new(F1MaintRuntime::default());
 }
-struct PgVacOracle {
-    st: *const sift_abi::HostTableState,
-    tomb: *const c_void,
+/// Transaction and tombstone lookups of one relation whose state outlives the oracle.
+#[derive(Copy, Clone)]
+pub(crate) struct VacOracle {
+    tomb: *mut CSiftTombLog,
 }
-impl F1VacOracle for PgVacOracle {
+impl VacOracle {
+    /// # Safety
+    /// `st` is the live state of an open relation and stays valid while the oracle or a walk of it exists.
+    pub(crate) unsafe fn new(st: *const HostTableState) -> Self {
+        // SAFETY: the caller passes a live state, which embeds its tombstone log.
+        let tomb = unsafe { ptr_at(st.cast(), rel_off::TOMB) };
+        Self { tomb: tomb.cast() }
+    }
+    pub(crate) fn tomb_log(&self) -> *mut CSiftTombLog {
+        self.tomb
+    }
+    fn hot_pred(&self, key: u64) -> Result<Option<u64>, SiftError> {
+        let (mut pred, mut found) = (0, false);
+        // SAFETY: `new` requires a live state, so its log is live.
+        unsafe { sift_rs_f1_tomb_hot_pred(self.tomb, key, &mut pred, &mut found)? };
+        Ok(found.then_some(pred))
+    }
+    pub(crate) fn chain_root(&self, mut key: u64) -> Result<u64, SiftError> {
+        while let Some(pred) = self.hot_pred(key)? {
+            key = pred;
+        }
+        Ok(key)
+    }
+    pub(crate) fn walk(&self) -> Result<TombWalk, SiftError> {
+        let mut walk = TombWalk(CSiftTombWalk::new_zeroed());
+        // SAFETY: `new` requires a live state, so its log is live.
+        unsafe { sift_rs_f1_tomb_walk_begin(&mut walk.0, self.tomb)? };
+        Ok(walk)
+    }
+}
+/// # Safety
+/// `rel` is an open relation and `oracle` was made from its state.
+pub(crate) unsafe fn sync_all_tombs(
+    rel: *mut HostRel,
+    oracle: &VacOracle,
+) -> Result<(), SiftError> {
+    // SAFETY: the caller passes an open relation; its log and the directory slot of the log are live.
+    unsafe { sift_rs_f1_tomb_sync(rel, oracle.tomb, (*(*oracle.tomb).dir).cast(), true) }
+}
+pub(crate) struct TombWalk(CSiftTombWalk);
+impl TombWalk {
+    pub(crate) fn next_entry(&mut self) -> Result<Option<NonNull<CSiftTomb>>, SiftError> {
+        let mut entry = ptr::null_mut();
+        // SAFETY: `VacOracle::walk` began this walk over a live log.
+        unsafe { sift_rs_f1_tomb_walk_next(&mut self.0, &mut entry)? };
+        Ok(NonNull::new(entry))
+    }
+    pub(crate) fn next_view(&mut self) -> Result<Option<F1TombView>, SiftError> {
+        // SAFETY: the walk returns a live entry, which is copied before the walk goes on.
+        Ok(self
+            .next_entry()?
+            .map(|e| tomb_view(unsafe { &*e.as_ptr() })))
+    }
+}
+impl Drop for TombWalk {
+    fn drop(&mut self) {
+        // SAFETY: the walk owns the cursors that `walk_begin` allocated.
+        unsafe { sift_tomb_walk_end(&mut self.0) };
+    }
+}
+impl F1VacOracle for VacOracle {
     fn xid_did_commit(&mut self, xid: u32) -> bool {
-        sift_t1_xid_did_commit(xid)
+        t1_xid_did_commit(xid)
     }
     fn xid_aborted(&mut self, xid: u32) -> bool {
-        crate::dml::mvcc::sift_tbl_xid_aborted(xid)
+        sift_tbl_xid_aborted(xid)
     }
     fn xid_in_progress(&mut self, xid: u32) -> bool {
-        sift_t1_xid_in_progress(xid)
+        t1_xid_in_progress(xid)
     }
     fn xid_is_current(&mut self, xid: u32) -> bool {
-        sift_t1_xid_is_current(xid)
+        t1_xid_is_current(xid)
     }
-    fn del_state(&mut self, key: u64) -> F1DelLookup {
-        let mut del = CSiftTblDel::default();
-        unsafe { crate::dml::mvcc::sift_tbl_del_state(self.st, key, (&raw mut del)) };
-        F1DelLookup {
+    fn del_state(&mut self, key: u64) -> Result<F1DelLookup, SiftError> {
+        let (mut n, mut found) = (0, ptr::null());
+        // SAFETY: `new` requires a live state; the entries found stay valid until the next lookup.
+        let ents = unsafe {
+            sift_rs_f1_tomb_find(self.tomb, key, &mut n, &mut found)?;
+            opt_slice(found, n.max(0) as usize)
+        };
+        let del = del_of(ents);
+        Ok(F1DelLookup {
             state: del.state,
             xid: del.xid,
             hot: del.hot,
             succ: del.succ,
-        }
+        })
     }
-    fn hot_member(&mut self, key: u64) -> bool {
-        if self.tomb.is_null() {
-            return false;
-        }
-        unsafe { tomb_hot_pred(self.tomb, key, ptr::null_mut()) }
+    fn hot_member(&mut self, key: u64) -> Result<bool, SiftError> {
+        Ok(self.hot_pred(key)?.is_some())
     }
 }
 #[inline]
@@ -97,7 +127,7 @@ fn ip_to_key(ip: CItemPointerData) -> u64 {
     (blk << 16) | u64::from(ip.ip_posid)
 }
 #[inline]
-fn tomb_to_view(e: &CSiftTomb) -> F1TombView {
+fn tomb_view(e: &CSiftTomb) -> F1TombView {
     F1TombView {
         key: e.key,
         xid: e.xid,
@@ -107,209 +137,52 @@ fn tomb_to_view(e: &CSiftTomb) -> F1TombView {
         flags: e.flags,
     }
 }
-pub(crate) fn sift_rs_f1_vac_batch_new(oldest: u32, budget: u64) -> *mut c_void {
-    Box::into_raw(Box::new(F1VacBatch::new(oldest, budget))).cast()
-}
-pub(crate) unsafe fn sift_rs_f1_vac_batch_free(batch: *mut F1VacBatch) {
-    unsafe { sift_pg_base::guard::drop_raw_box(batch) };
-}
-pub(crate) unsafe fn sift_rs_f1_vac_batch_runs_room(batch: *const F1VacBatch) -> c_int {
-    if batch.is_null() {
-        return 0;
-    }
-    unsafe { &*batch.cast::<F1VacBatch>() }.runs_room()
-}
-pub(crate) unsafe fn sift_rs_f1_vac_batch_is_full(batch: *const F1VacBatch) -> bool {
-    if batch.is_null() {
-        return false;
-    }
-    unsafe { &*batch.cast::<F1VacBatch>() }.is_full()
-}
-pub(crate) unsafe fn sift_rs_f1_vac_batch_add_runs(
-    batch: *mut F1VacBatch,
-    runs: *const [u64; 2],
-    n: c_int,
-    sb_lo: u32,
-    sb_hi: u32,
-) {
-    if batch.is_null() {
-        return;
-    }
-    let (b, slice) = unsafe { (&mut *batch.cast::<F1VacBatch>(), runs) };
-    let pairs: Vec<(u64, u64)> =
-        unsafe { sift_pg_base::guard::opt_slice(slice, n.max(0) as usize) }
-            .iter()
-            .map(|r| (r[0], r[1]))
-            .collect();
-    b.push_dead_runs(&pairs, sb_lo, sb_hi);
-}
-pub(crate) unsafe fn sift_rs_f1_vac_batch_prepare_drain(
-    batch: *mut F1VacBatch,
-    sb_lo_out: &mut u32,
-    sb_hi_out: &mut u32,
-) -> bool {
-    if batch.is_null() {
-        return false;
-    }
-    let (any, lo, hi) = unsafe { &mut *batch.cast::<F1VacBatch>() }.prepare_drain();
-    *sb_lo_out = lo;
-    *sb_hi_out = hi;
-    any
-}
-pub(crate) unsafe fn sift_rs_f1_vac_batch_finish_drain(batch: *mut F1VacBatch, cleared: i64) {
-    if !batch.is_null() {
-        unsafe { &mut *batch.cast::<F1VacBatch>() }.finish_drain(cleared);
-    }
-}
-pub(crate) unsafe extern "C" fn sift_rs_f1_vac_dead_has(
+pub(crate) unsafe extern "C" fn vac_dead_has(
     ip: *mut CItemPointerData,
-    state: *mut F1VacBatch,
+    batch: *mut F1VacBatch,
 ) -> bool {
-    if ip.is_null() || state.is_null() {
-        return false;
-    }
-    let (key, b) = unsafe { (ip_to_key(*ip), &*state) };
-    b.dead_has(key)
+    // SAFETY: the bulk delete passes a row address and the batch it was started with.
+    unsafe { (*batch).dead_has(ip_to_key(*ip)) }
 }
-pub(crate) unsafe extern "C" fn sift_rs_f1_vac_index_dead_has(
+pub(crate) unsafe extern "C" fn vac_index_dead_has(
     ip: *mut CItemPointerData,
-    state: *mut F1VacBatch,
-) -> bool {
-    if ip.is_null() || state.is_null() {
-        return false;
-    }
-    let (key, b) = unsafe { (ip_to_key(*ip), &*state) };
-    b.index_dead_has(key)
-}
-pub(crate) unsafe fn sift_rs_f1_vac_eval_wbuf_rec(
     batch: *mut F1VacBatch,
-    st: *const sift_abi::HostTableState,
-    vblock: u32,
-    off: u16,
-    rec_flags: *mut u16,
-    rec_xmin: *mut u32,
 ) -> bool {
-    if batch.is_null() || st.is_null() || rec_flags.is_null() || rec_xmin.is_null() {
-        return false;
-    }
-    let mut oracle = PgVacOracle {
-        st,
-        tomb: ptr::null(),
-    };
-    let (b, flags, xmin) = unsafe {
-        (
-            &mut *batch.cast::<F1VacBatch>(),
-            &mut *rec_flags,
-            &mut *rec_xmin,
-        )
-    };
-    match b.eval_wbuf_record(&mut oracle, vblock, off, *flags, *xmin) {
-        WbufRecAction::Unchanged => false,
-        WbufRecAction::MarkDead => {
-            *flags |= SIFT_TBL_REC_DEAD;
-            true
-        }
-        WbufRecAction::FreezeXmin => {
-            *xmin = FROZEN_XID;
-            true
-        }
+    // SAFETY: the index bulk delete passes a row address and the batch it was started with.
+    unsafe { (*batch).index_dead_has(ip_to_key(*ip)) }
+}
+pub(crate) struct TombKeep<'a> {
+    pub batch: &'a mut F1VacBatch,
+    pub oracle: VacOracle,
+}
+impl TombKeep<'_> {
+    pub(crate) fn keep(&mut self, e: CSiftTomb) -> Result<Option<CSiftTomb>, SiftError> {
+        let action = self
+            .batch
+            .eval_tomb_keep(&mut self.oracle, &tomb_view(&e))?;
+        Ok(match action {
+            TombKeepAction::Drop => None,
+            TombKeepAction::KeepUnchanged => Some(e),
+            TombKeepAction::KeepRewrite { new_succ } => Some(CSiftTomb {
+                succ: new_succ,
+                xid: FROZEN_XID,
+                cid: 0,
+                ..e
+            }),
+        })
     }
 }
-pub(crate) unsafe fn sift_rs_f1_vac_group_dead_step(
-    batch: *mut F1VacBatch,
-    st: *const sift_abi::HostTableState,
-    e: *const CSiftTomb,
-    wbufs: &[CF1WbufSpan],
-) {
-    if batch.is_null() || st.is_null() || e.is_null() {
-        return;
-    }
-    let mut oracle = PgVacOracle {
-        st,
-        tomb: ptr::null(),
-    };
-    let (b, tv, spans_c) = unsafe { (&mut *batch.cast::<F1VacBatch>(), tomb_to_view(&*e), wbufs) };
-    let spans: Vec<(u64, u32)> = spans_c.iter().map(|s| (s.vbase, s.vcap)).collect();
-    b.eval_group_dead_entry(&mut oracle, &tv, &spans);
-}
-pub(crate) unsafe fn sift_rs_f1_vac_note_passed_step(
-    batch: *mut F1VacBatch,
-    st: *const sift_abi::HostTableState,
-    tomb: *const c_void,
-    e: *const CSiftTomb,
-) {
-    if batch.is_null() || st.is_null() || e.is_null() {
-        return;
-    }
-    let mut oracle = PgVacOracle { st, tomb };
-    let (b, tv) = unsafe { (&mut *batch.cast::<F1VacBatch>(), tomb_to_view(&*e)) };
-    b.note_passed_entry(&mut oracle, &tv);
-}
-pub(crate) unsafe fn sift_rs_f1_vac_sort_passed(batch: *mut F1VacBatch) {
-    if !batch.is_null() {
-        unsafe { &mut *batch.cast::<F1VacBatch>() }.sort_passed();
-    }
-}
-pub(crate) unsafe extern "C" fn sift_rs_f1_vac_tomb_keep(
-    e: *mut CSiftTomb,
-    arg: *mut CF1TombCtx,
-) -> bool {
+pub(crate) unsafe extern "C" fn vac_tomb_keep(e: *mut CSiftTomb, keep: *mut TombKeep<'_>) -> bool {
+    // SAFETY: the log rewrite passes a live entry and the `TombKeep` it was started with.
     unsafe {
-        if e.is_null() || arg.is_null() {
-            return false;
-        }
-        let (ctx, ent) = (&*arg, &mut *e);
-        if ctx.batch.is_null() {
-            return false;
-        }
-        let mut oracle = PgVacOracle {
-            st: ctx.st,
-            tomb: ctx.tomb,
-        };
-        let b = &mut *ctx.batch.cast::<F1VacBatch>();
-        let tv = tomb_to_view(ent);
-        match b.eval_tomb_keep(&mut oracle, &tv) {
-            TombKeepAction::Drop => false,
-            TombKeepAction::KeepUnchanged => true,
-            TombKeepAction::KeepRewrite { new_succ } => {
-                ent.succ = new_succ;
-                ent.xid = FROZEN_XID;
-                ent.cid = 0;
-                true
+        tbl_pg_val(ptr::null_mut(), || {
+            let kept = (*keep).keep(*e)?;
+            if let Some(kept) = kept {
+                *e = kept;
             }
-        }
+            Ok(kept.is_some())
+        })
     }
-}
-pub(crate) unsafe fn sift_rs_f1_vac_note_and_live(
-    batch: *mut F1VacBatch,
-    xid: u32,
-    add_group_live: bool,
-    group_live: f64,
-) {
-    if batch.is_null() {
-        return;
-    }
-    let b = unsafe { &mut *batch.cast::<F1VacBatch>() };
-    if add_group_live {
-        b.live += group_live - b.group_dead;
-    } else {
-        b.note_xid(xid);
-    }
-}
-pub(crate) unsafe fn sift_rs_f1_vac_summary(batch: *const F1VacBatch, out: &mut CF1VacSummary) {
-    if batch.is_null() {
-        return;
-    }
-    let b = unsafe { &*batch.cast::<F1VacBatch>() };
-    *out = CF1VacSummary {
-        newest_kept: b.newest_kept,
-        batches: b.batches,
-        removed: b.removed,
-        cleared: b.cleared,
-        live: b.live,
-        dead: b.dead,
-        group_dead: b.group_dead,
-    };
 }
 pub(crate) fn sift_rs_f1_maint_set_flag(which: c_int, val_u64: u64) {
     F1_MAINT_RT.with(|c| {
@@ -373,88 +246,4 @@ pub(crate) fn sift_rs_f1_maint_worker_idle(
 }
 pub(crate) fn sift_rs_f1_tomb_is_older(xid: u32, horizon: u32) -> bool {
     xid != FROZEN_XID && xid_precedes(xid, horizon)
-}
-pub(crate) fn sift_rs_f1_copy_new(st: *const sift_abi::HostTableState, oldest: u32) -> *mut c_void {
-    Box::into_raw(Box::new(CF1CopyCtx {
-        counter: F1CopyCounter::new(oldest),
-        st,
-    }))
-    .cast()
-}
-pub(crate) unsafe fn sift_rs_f1_copy_keep(rv: *const CSiftTblRowVer, arg: *mut CF1CopyCtx) -> bool {
-    if rv.is_null() || arg.is_null() {
-        return false;
-    }
-    let (r, ctx) = unsafe { (&*rv, &mut *arg.cast::<CF1CopyCtx>()) };
-    let mut oracle = PgVacOracle {
-        st: ctx.st,
-        tomb: ptr::null(),
-    };
-    ctx.counter.classify(&mut oracle, r.key, r.flags, r.xmin)
-}
-pub(crate) unsafe fn sift_rs_f1_copy_finish(
-    ctx: *mut CF1CopyCtx,
-    num_tuples: *mut f64,
-    tups_vacuumed: *mut f64,
-    tups_recently_dead: *mut f64,
-) {
-    unsafe {
-        let Some(boxed) = sift_pg_base::guard::take_raw_box(ctx.cast::<CF1CopyCtx>()) else {
-            return;
-        };
-        if !num_tuples.is_null() {
-            *num_tuples = boxed.counter.num_tuples;
-        }
-        if !tups_vacuumed.is_null() {
-            *tups_vacuumed = boxed.counter.tups_vacuumed;
-        }
-        if !tups_recently_dead.is_null() {
-            *tups_recently_dead = boxed.counter.tups_recently_dead;
-        }
-    }
-}
-pub(crate) unsafe fn sift_rs_f1_validate_root(tomb: *const c_void, mut key: u64) -> u64 {
-    if tomb.is_null() {
-        return key;
-    }
-    let mut pred = 0u64;
-    while unsafe { tomb_hot_pred(tomb, key, &mut pred) } {
-        key = pred;
-    }
-    key
-}
-pub(crate) fn sift_rs_f1_tidset_new(max: usize) -> *mut c_void {
-    Box::into_raw(Box::new(F1ValidateTidSet::new(max))).cast()
-}
-pub(crate) unsafe fn sift_rs_f1_tidset_push(set: *mut F1ValidateTidSet, addr: u64) -> bool {
-    if set.is_null() {
-        return false;
-    }
-    unsafe { &mut *set.cast::<F1ValidateTidSet>() }.push(addr)
-}
-pub(crate) unsafe fn sift_rs_f1_tidset_full(set: *const F1ValidateTidSet) -> bool {
-    if set.is_null() {
-        return true;
-    }
-    unsafe { &*set.cast::<F1ValidateTidSet>() }.is_full()
-}
-pub(crate) unsafe fn sift_rs_f1_tidset_has(set: *const F1ValidateTidSet, addr: u64) -> bool {
-    if set.is_null() {
-        return false;
-    }
-    unsafe { &*set.cast::<F1ValidateTidSet>() }.contains(addr)
-}
-pub(crate) unsafe fn sift_rs_f1_tidset_next(set: *mut F1ValidateTidSet, out: &mut i64) -> bool {
-    if set.is_null() {
-        return false;
-    }
-    if let Some(v) = unsafe { &mut *set.cast::<F1ValidateTidSet>() }.next_addr() {
-        *out = v as i64;
-        true
-    } else {
-        false
-    }
-}
-pub(crate) unsafe fn sift_rs_f1_tidset_free(set: *mut F1ValidateTidSet) {
-    unsafe { sift_pg_base::guard::drop_raw_box(set) };
 }

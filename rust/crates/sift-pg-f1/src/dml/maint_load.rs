@@ -41,32 +41,18 @@ pub static sift_test_load_segment_kb: AtomicI32 = AtomicI32::new(0);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_vacuum_batch_bytes: AtomicI32 = AtomicI32::new(0);
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CKeyRun {
-    pub lo: u64,
-    pub hi: u64,
-}
 use crate::dml::leaf::{
     t1_xid_did_commit as sift_t1_xid_did_commit, t1_xid_is_current as sift_t1_xid_is_current,
     t1_xid_precedes as sift_t1_xid_precedes,
 };
-pub(crate) unsafe fn sift_rs_f1_freeze_pick_smallest(
-    cand: *mut CSiftSegEntry,
-    n: i32,
-    sel: *mut CSiftSegEntry,
-) -> i32 {
-    unsafe {
-        if n < 2 || cand.is_null() || sel.is_null() {
-            return 0;
-        }
-        let sl = crate::guard::opt_slice_mut(cand, n.max(0) as usize);
-        sift_host::sort::sort_by_key(&mut sl[..], |e| (e.bytes, e.generation));
-        let take = sl.len().min(SIFT_MERGE_FANIN as usize);
-        let out = crate::guard::opt_slice_mut(sel, take);
-        out.copy_from_slice(&sl[..take]);
-        take as i32
+pub(crate) fn freeze_pick_smallest(cand: &mut [CSiftSegEntry], sel: &mut [CSiftSegEntry]) -> i32 {
+    if cand.len() < 2 {
+        return 0;
     }
+    sift_host::sort::sort_by_key(cand, |e| (e.bytes, e.generation));
+    let take = cand.len().min(SIFT_MERGE_FANIN as usize);
+    sel[..take].copy_from_slice(&cand[..take]);
+    take as i32
 }
 pub(crate) fn sift_rs_f1_freeze_dead_better(
     dead: u64,
@@ -79,214 +65,92 @@ pub(crate) fn sift_rs_f1_freeze_dead_better(
     let (d, n) = (dead as u128, ndocs as u128);
     d * 100 > n * pct_u && d * (best_docs as u128) > (best_dead as u128) * n
 }
-pub(crate) unsafe fn sift_rs_f1_freeze_pick_adjacent(
+pub(crate) fn freeze_pick_adjacent(
     all: &mut [CSiftSegEntry],
-    na: i32,
     small: u64,
-    sel: *mut CSiftSegEntry,
+    sel: &mut [CSiftSegEntry],
     n: i32,
 ) -> i32 {
-    unsafe {
-        if na <= 0 || all.is_empty() || sel.is_null() {
-            return n;
-        }
-        let sl = all;
-        sift_host::sort::sort_by_key(&mut sl[..], |e| e.sb_lo);
-        let target_gen = if n == 1 { (*sel).generation } else { 0 };
-        let mut lo: Option<usize> = None;
-        for i in 0..sl.len() {
-            let hit = if n == 1 {
-                sl[i].generation == target_gen
-            } else {
-                sl[i].bytes < small && i + 1 < sl.len() && sl[i + 1].bytes < small
-            };
-            if hit {
-                lo = Some(i);
-                break;
-            }
-        }
-        let Some(mut l) = lo else {
-            return n;
-        };
-        let mut r = l;
-        let mut room = small.saturating_mul(2);
-        if n == 0 {
-            room = room.saturating_sub(sl[l].bytes);
-        }
-        while r + 1 < sl.len()
-            && r - l + 1 < SIFT_MERGE_FANIN as usize
-            && sl[r + 1].bytes < small
-            && sl[r + 1].bytes <= room
-        {
-            r += 1;
-            room -= sl[r].bytes;
-        }
-        while l > 0
-            && r - l + 1 < SIFT_MERGE_FANIN as usize
-            && sl[l - 1].bytes < small
-            && sl[l - 1].bytes <= room
-        {
-            l -= 1;
-            room -= sl[l].bytes;
-        }
-        if r > l {
-            let count = r - l + 1;
-            let out = crate::guard::opt_slice_mut(sel, count);
-            out.copy_from_slice(&sl[l..=r]);
-            count as i32
-        } else {
-            n
-        }
-    }
-}
-pub(crate) unsafe fn sift_rs_f1_vac_group_final_unit(
-    xm: &[u32],
-    live: *const u64,
-    nrows: u32,
-    oldest: u32,
-) -> bool {
-    unsafe {
-        let n = nrows as usize;
-        if n == 0 {
-            return true;
-        }
-        let xms = xm;
-        let bm = crate::guard::opt_slice(live, n.div_ceil(64));
-        let (mut memo_xid, mut memo_final) = (0u32, false);
-        for i in 0..n {
-            if xms[i] != 0 && ((bm[i / 64] >> (i % 64)) & 1) != 0 {
-                if xms[i] != memo_xid || memo_xid == 0 {
-                    memo_xid = xms[i];
-                    memo_final =
-                        sift_t1_xid_precedes(memo_xid, oldest) && sift_t1_xid_did_commit(memo_xid);
-                }
-                if !memo_final {
-                    return false;
-                }
-            }
-        }
-        true
-    }
-}
-pub(crate) unsafe fn sift_rs_f1_vac_unit_has_aborted(
-    xm: &[u32],
-    live: *const u64,
-    nrows: u32,
-) -> bool {
-    unsafe {
-        let n = nrows as usize;
-        if n == 0 {
-            return false;
-        }
-        let xms = xm;
-        let bm = crate::guard::opt_slice(live, n.div_ceil(64));
-        let (mut memo_xid, mut memo_aborted) = (0u32, false);
-        for i in 0..n {
-            if ((bm[i / 64] >> (i % 64)) & 1) == 0 {
-                continue;
-            }
-            if xms[i] != memo_xid {
-                memo_xid = xms[i];
-                memo_aborted = memo_xid >= FIRST_NORMAL_XID && sift_tbl_xid_aborted(memo_xid);
-            }
-            if memo_aborted {
-                return true;
-            }
-        }
-        false
-    }
-}
-pub(crate) unsafe fn sift_rs_f1_vac_unit_collect_aborted(
-    xm: &[u32],
-    live: *const u64,
-    keys: &[u64],
-    nrows: u32,
-    out_runs: *mut CKeyRun,
-    max_runs: usize,
-) -> usize {
-    let n = nrows as usize;
-    if n == 0 || max_runs == 0 {
-        return 0;
-    }
-    let (xms, bm, ks, out) = unsafe {
-        (
-            xm,
-            crate::guard::opt_slice(live, n.div_ceil(64)),
-            keys,
-            crate::guard::opt_slice_mut(out_runs, max_runs),
-        )
+    sift_host::sort::sort_by_key(all, |e| e.sb_lo);
+    let start = if n == 1 {
+        let generation = sel[0].generation;
+        all.iter().position(|e| e.generation == generation)
+    } else {
+        all.windows(2)
+            .position(|w| w[0].bytes < small && w[1].bytes < small)
     };
-    let (mut memo_xid, mut memo_aborted, mut open, mut lo) = (0u32, false, false, 0u64);
-    let (mut hi, mut count) = (0u64, 0usize);
-    for i in 0..n {
-        if ((bm[i / 64] >> (i % 64)) & 1) == 0 {
-            continue;
-        }
-        if xms[i] != memo_xid {
-            memo_xid = xms[i];
-            memo_aborted = memo_xid >= FIRST_NORMAL_XID && sift_tbl_xid_aborted(memo_xid);
-        }
-        if memo_aborted {
-            if !open {
-                lo = ks[i];
-            }
-            hi = ks[i];
-            open = true;
-        } else if open {
-            if count < out.len() {
-                out[count] = CKeyRun { lo, hi };
-            }
-            count += 1;
-            open = false;
-        }
+    let Some(mut l) = start else {
+        return n;
+    };
+    let mut r = l;
+    let mut room = small.saturating_mul(2);
+    if n == 0 {
+        room = room.saturating_sub(all[l].bytes);
     }
-    if open {
-        if count < out.len() {
-            out[count] = CKeyRun { lo, hi };
-        }
-        count += 1;
+    let fits = |e: &CSiftSegEntry, room: u64| e.bytes < small && e.bytes <= room;
+    while r + 1 < all.len() && r - l + 1 < SIFT_MERGE_FANIN as usize && fits(&all[r + 1], room) {
+        r += 1;
+        room -= all[r].bytes;
     }
-    count
+    while l > 0 && r - l + 1 < SIFT_MERGE_FANIN as usize && fits(&all[l - 1], room) {
+        l -= 1;
+        room -= all[l].bytes;
+    }
+    if r == l {
+        return n;
+    }
+    let count = r - l + 1;
+    sel[..count].copy_from_slice(&all[l..=r]);
+    count as i32
 }
-pub(crate) unsafe fn sift_rs_f1_vac_unfrozen_live_unit(
-    xm: *const u32,
-    live: *const u64,
-    nrows: u32,
-    has_vers: bool,
-) -> u64 {
-    unsafe {
-        let n = nrows as usize;
-        if n == 0 {
-            return 0;
+fn live_rows(live: &[u64], nrows: usize) -> impl Iterator<Item = usize> {
+    (0..nrows).filter(|&i| (live[i / 64] >> (i % 64)) & 1 != 0)
+}
+fn memo_xid(mut verdict: impl FnMut(u32) -> bool, initial: bool) -> impl FnMut(u32) -> bool {
+    let (mut last, mut answer) = (0u32, initial);
+    move |xid| {
+        if xid != last {
+            (last, answer) = (xid, verdict(xid));
         }
-        let bm = crate::guard::opt_slice(live, n.div_ceil(64));
-        let xms = if has_vers {
-            crate::guard::opt_slice(xm, n)
-        } else {
-            &[]
-        };
-        let (mut memo_xid, mut memo_counts, mut total) = (0u32, true, 0u64);
-        for i in 0..n {
-            if ((bm[i / 64] >> (i % 64)) & 1) == 0 {
-                continue;
-            }
-            if has_vers {
-                let x = xms[i];
-                if x != memo_xid {
-                    memo_xid = x;
-                    memo_counts = x < FIRST_NORMAL_XID
-                        || sift_t1_xid_is_current(x)
-                        || sift_t1_xid_did_commit(x);
-                }
-                if memo_counts {
-                    total += 1;
-                }
-            } else {
-                total += 1;
-            }
-        }
-        total
+        answer
     }
+}
+fn memo_aborted() -> impl FnMut(u32) -> bool {
+    memo_xid(|x| x >= FIRST_NORMAL_XID && sift_tbl_xid_aborted(x), false)
+}
+pub(crate) fn unit_versions_final(xm: &[u32], live: &[u64], oldest: u32) -> bool {
+    let mut is_final = memo_xid(
+        |x| sift_t1_xid_precedes(x, oldest) && sift_t1_xid_did_commit(x),
+        false,
+    );
+    live_rows(live, xm.len()).all(|i| xm[i] == 0 || is_final(xm[i]))
+}
+pub(crate) fn unit_has_aborted(xm: &[u32], live: &[u64]) -> bool {
+    let mut aborted = memo_aborted();
+    live_rows(live, xm.len()).any(|i| aborted(xm[i]))
+}
+/// Appends the key ranges of consecutive live rows whose inserting transaction aborted.
+pub(crate) fn unit_aborted_runs(xm: &[u32], live: &[u64], keys: &[u64], runs: &mut Vec<[u64; 2]>) {
+    let mut aborted = memo_aborted();
+    let mut open = false;
+    for i in live_rows(live, xm.len()) {
+        let hit = aborted(xm[i]);
+        match runs.last_mut() {
+            Some(run) if hit && open => run[1] = keys[i],
+            _ if hit => runs.push([keys[i]; 2]),
+            _ => {}
+        }
+        open = hit;
+    }
+}
+pub(crate) fn unit_live_count(xm: Option<&[u32]>, live: &[u64], nrows: usize) -> u64 {
+    let mut counts = memo_xid(
+        |x| x < FIRST_NORMAL_XID || sift_t1_xid_is_current(x) || sift_t1_xid_did_commit(x),
+        true,
+    );
+    live_rows(live, nrows)
+        .filter(|&i| xm.is_none_or(|xm| counts(xm[i])))
+        .count() as u64
 }
 pub(crate) fn sift_rs_f1_vac_dead_over(
     next_vblock: u64,
