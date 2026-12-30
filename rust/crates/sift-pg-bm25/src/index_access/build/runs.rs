@@ -28,7 +28,6 @@ use sift_bm25::merge_policy::{RunLimits, RunMetric, build_group_end, build_relax
 use sift_bm25::mig_heavy::build_runs::{RunHost, compact_runs};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_DIR_POLICY_MAX;
-use sift_pg_base::host_result;
 const BUILD_SMALL_SCAN: usize = 1usize << 20;
 const LIMIT_MAX_SEGMENTS: c_int = 5;
 #[inline]
@@ -56,13 +55,11 @@ pub(crate) fn run_metric_of(run: *const c_void) -> RunMetric {
     }
 }
 pub(crate) fn compute_group_ends(runs: &[RunMetric], lim: RunLimits) -> Vec<usize> {
-    let (mut ends, mut i) = (Vec::new(), 0usize);
-    while i < runs.len() {
-        let end = build_group_end(runs, i, lim).max(i + 1);
-        ends.push(end);
-        i = end;
-    }
-    ends
+    core::iter::successors(Some(0usize), |&i| {
+        (i < runs.len()).then(|| build_group_end(runs, i, lim).max(i + 1))
+    })
+    .skip(1)
+    .collect()
 }
 pub(crate) fn build_scan_left(bs: &mut BuildCtx) -> usize {
     unsafe {
@@ -195,8 +192,7 @@ pub(crate) unsafe extern "C" fn progress_segment_cb(arg: *mut c_void, docs: u64)
         if !bs.scanned || bs.is_worker {
             return;
         }
-        let mut eb = sift_abi::SiftErrBuf::default();
-        let st = build_progress_write_rs(
+        crate::host::unwrap_or_raise(build_progress_write_rs(
             bs.scanned,
             bs.is_worker,
             bs.write_docs,
@@ -204,11 +200,7 @@ pub(crate) unsafe extern "C" fn progress_segment_cb(arg: *mut c_void, docs: u64)
             bs.write_blocks,
             docs,
             false,
-            &mut eb,
-        );
-        if st != sift_abi::SiftStatus::Ok {
-            crate::host::pg_raise_err(st, &eb);
-        }
+        ));
     }
 }
 unsafe extern "C" fn progress_merge_cb(done: u64, total: u64) {
@@ -216,11 +208,7 @@ unsafe extern "C" fn progress_merge_cb(done: u64, total: u64) {
         if total == 0 {
             return;
         }
-        let mut eb = sift_abi::SiftErrBuf::default();
-        let st = build_progress_merge_rs(done, total, false, &mut eb);
-        if st != sift_abi::SiftStatus::Ok {
-            crate::host::pg_raise_err(st, &eb);
-        }
+        crate::host::unwrap_or_raise(build_progress_merge_rs(done, total, false));
     }
 }
 fn spool_ranges(bs: &BuildCtx, runs: &[*mut c_void]) -> bool {
@@ -248,18 +236,15 @@ fn group_fanin(bs: &BuildCtx, spool: bool) -> c_int {
 fn progress_write(bs: &mut BuildCtx) -> Result<(), SiftError> {
     if bs.scanned && !bs.is_worker {
         unsafe {
-            sift_pg_base::guard::call_host(|__err| {
-                build_progress_write_rs(
-                    true,
-                    false,
-                    bs.write_docs,
-                    bs.written,
-                    bs.write_blocks,
-                    0,
-                    true,
-                    __err,
-                )
-            })
+            build_progress_write_rs(
+                true,
+                false,
+                bs.write_docs,
+                bs.written,
+                bs.write_blocks,
+                0,
+                true,
+            )
         }?;
     }
     progress_phase(bs, PHASE_WRITE)
@@ -267,18 +252,15 @@ fn progress_write(bs: &mut BuildCtx) -> Result<(), SiftError> {
 fn progress_written(bs: &mut BuildCtx, entry: &SiftSegEntry) -> Result<(), SiftError> {
     if bs.scanned && !bs.is_worker {
         unsafe {
-            sift_pg_base::guard::call_host(|__err| {
-                build_progress_write_rs(
-                    true,
-                    false,
-                    bs.write_docs,
-                    bs.written,
-                    bs.write_blocks,
-                    entry.ndocs,
-                    false,
-                    __err,
-                )
-            })
+            build_progress_write_rs(
+                true,
+                false,
+                bs.write_docs,
+                bs.written,
+                bs.write_blocks,
+                entry.ndocs,
+                false,
+            )
         }?;
     }
     bs.written += entry.ndocs;
@@ -409,7 +391,7 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
                         0,
                     );
                     if total > 0 {
-                        host_result!(build_progress_merge_rs(done, total, false))?;
+                        build_progress_merge_rs(done, total, false)?;
                     }
                 }
                 progress_phase(bs, PHASE_MERGE)?;

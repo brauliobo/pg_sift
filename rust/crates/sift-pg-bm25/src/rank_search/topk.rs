@@ -709,22 +709,25 @@ pub(super) unsafe fn rank_units_rs(
                     rank_ready_unit(r, stg, &u0, err)?;
                 }
             }
-            while u < nunit {
+            loop {
+                if u >= nunit {
+                    break;
+                }
                 let theta = sift_kern_topk_theta(&raw const stg.tk);
                 if (*r.unit_ptr.add(u)).maxub <= theta {
                     break;
                 }
                 let end = (u + size).min(nunit);
                 let mut batch: Vec<CUnit> = Vec::with_capacity(end - u);
-                while u < end {
-                    let cur = *r.unit_ptr.add(u);
-                    u += 1;
+                for idx in u..end {
+                    let cur = *r.unit_ptr.add(idx);
                     if cur.maxub > sift_kern_topk_theta(&raw const stg.tk) {
                         batch.push(cur);
                     } else {
                         (*r.plan).stats.blocks_skipped += i64::from(cur.nblk);
                     }
                 }
+                u = end;
                 sift_host::sort::sort_by_key(&mut batch[..], |c| (c.seg, c.gid));
                 for cur in &batch {
                     rank_ready_unit(r, stg, cur, err)?;

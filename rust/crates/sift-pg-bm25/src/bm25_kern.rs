@@ -93,55 +93,59 @@ pub struct SiftBm25Kernels {
     not(feature = "simd-none"),
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
+macro_rules! const_for {
+    ($i:ident in 0..$n:expr => $body:block) => {
+        let mut $i = 0usize;
+        loop {
+            if $i == $n {
+                break;
+            }
+            $body
+            $i += 1;
+        }
+    };
+}
+#[cfg(all(
+    not(feature = "simd-none"),
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 pub(crate) const LUT_EXPAND: [[u8; 8]; 256] = {
     let mut table = [[0x80u8; 8]; 256];
-    let mut m = 0usize;
-    while m < 256 {
+    const_for!(m in 0..256 => {
         let mut rank = 0u8;
-        let mut j = 0usize;
-        while j < 8 {
+        const_for!(j in 0..8 => {
             if ((m >> j) & 1) != 0 {
                 table[m][j] = rank;
                 rank += 1;
             }
-            j += 1;
-        }
-        m += 1;
-    }
+        });
+    });
     table
 };
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 pub(crate) const LUT_COMPRESS: [[u8; 8]; 256] = {
     let mut table = [[0u8; 8]; 256];
-    let mut m = 0usize;
-    while m < 256 {
+    const_for!(m in 0..256 => {
         let mut pos = 0usize;
-        let mut b = 0usize;
-        while b < 8 {
+        const_for!(b in 0..8 => {
             if ((m >> b) & 1) != 0 {
                 table[m][pos] = b as u8;
                 pos += 1;
             }
-            b += 1;
-        }
-        m += 1;
-    }
+        });
+    });
     table
 };
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 pub(crate) const LUT_SHIFT16: [[u8; 16]; 8] = {
     let mut table = [[0x80u8; 16]; 8];
-    let mut sh = 0usize;
-    while sh < 8 {
-        let mut j = 0usize;
-        while j < 16 {
+    const_for!(sh in 0..8 => {
+        const_for!(j in 0..16 => {
             if (j / 2) + sh < 8 {
                 table[sh][j] = (j + 2 * sh) as u8;
             }
-            j += 1;
-        }
-        sh += 1;
-    }
+        });
+    });
     table
 };
 #[inline(always)]
@@ -479,11 +483,10 @@ pub(crate) unsafe extern "C" fn attr_mask_scalar_rs(
         let codes = &*c;
         let len1 = codes.hi1.wrapping_sub(codes.lo1);
         let len2 = codes.hi2.wrapping_sub(codes.lo2);
-        let mut w = 0usize;
-        while w * 64 < nslots as usize {
+        let nslots_u = nslots.max(0) as usize;
+        for w in 0..nslots_u.div_ceil(64) {
             let mut pass = !0u64;
-            let mut i = 0usize;
-            while i < 64 && w * 64 + i < nslots as usize {
+            for i in 0..64.min(nslots_u - w * 64) {
                 let bit = ((w * 64 + i) as u64) * u64::from(wbits);
                 let raw = ld64(row.add((bit >> 3) as usize));
                 let code = (raw >> (bit & 7)) & lim;
@@ -495,10 +498,8 @@ pub(crate) unsafe extern "C" fn attr_mask_scalar_rs(
                 if !ok && code != codes.unk {
                     pass &= !(1u64 << i);
                 }
-                i += 1;
             }
             *mask.add(w) &= pass;
-            w += 1;
         }
     }
 }

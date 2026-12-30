@@ -36,18 +36,17 @@ pub(crate) fn bytes_to_pg_wchars(s: &[u8], utf8: bool) -> Vec<u32> {
         return s.iter().map(|&b| u32::from(b)).collect();
     }
     let mut out = Vec::with_capacity(s.len());
-    let mut i = 0usize;
-    while i < s.len() {
-        if s[i] < 0x80 {
-            out.push(u32::from(s[i]));
-            i += 1;
-        } else if let Some((cp, clen)) = utf8_decode(&s[i..]) {
-            out.push(cp);
-            i += clen;
+    let mut rest = s;
+    while let Some(&b) = rest.first() {
+        let (cp, step) = if b < 0x80 {
+            (u32::from(b), 1)
+        } else if let Some(decoded) = utf8_decode(rest) {
+            decoded
         } else {
-            out.push(u32::from(s[i]));
-            i += 1;
-        }
+            (u32::from(b), 1)
+        };
+        out.push(cp);
+        rest = &rest[step..];
     }
     out
 }

@@ -634,7 +634,7 @@ fn ambuild_impl(
                 0,
                 &mut tracker,
             )?;
-            host_result!(build_home_init_rs(
+            bs.home = build_home_init_rs(
                 bs.cxt,
                 shared,
                 bs.worker,
@@ -643,8 +643,7 @@ fn ambuild_impl(
                 } else {
                     0
                 },
-                &mut bs.home
-            ))?;
+            )?;
             if ldr.is_null() {
                 let mut nblocks = 0u32;
                 bm25a_vis_nblocks_try(heap, &mut nblocks)?;

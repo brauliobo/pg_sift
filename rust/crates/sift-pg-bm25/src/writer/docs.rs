@@ -1,20 +1,19 @@
 use super::attrs::{attr_spool, report_write, slot_bytes, take_attr, write_segfmt};
 use super::sb::{finish_docs_rs, flush_sb, reserve_slots};
 use super::{CSiftSegmentWriter, OFFMASK_BYTES};
-use crate::host::{pg_alloc, pg_spool_budget, set_err};
+use crate::host::{alloc_typed, pg_alloc_res, spool_budget, spool_pool};
 use crate::seg_abi::{
     CSiftAttrSrc, CSiftFieldDlTrailer, CSiftScoreRef, SIFT_ATTR_MAXCOLS, SIFT_AV_NULL,
     SIFT_AV_VALUE, SIFT_FIELDDL_MAGIC, SIFT_MAX_FIELDS, SIFT_MAX_OFFSET, SIFT_SB_PAGES,
     SIFT_SEGFMT_ATTR, SIFT_SEGFMT_FIELDDL, SIFT_SEGFMT_FIELDLIVE, SIFT_SEGFMT_LIVEROWS,
-    seg_spool_pool, seg_sw_begin, seg_test_segfmt, seg_wt_bm25_f21, sift_block_sb, sift_key_block,
+    seg_sw_begin, seg_test_segfmt, seg_wt_bm25_f21, sift_block_sb, sift_key_block,
 };
-use crate::status::status_ok;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::{SiftErrBuf, SiftStatus};
-/* ---- Fallible C-ABI entrypoints (wrapped by 3-line C trampolines in seg.c) ---- */
+use sift_host::SiftError;
+/* ---- Fallible segment writer operations ---- */
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_segw_begin(
     wt: *mut sift_abi::HostWriteTarget,
@@ -23,14 +22,11 @@ pub unsafe fn sift_rs_r3_segw_begin(
     mcxt: *mut sift_abi::HostMemCtx,
     positions: bool,
     budget: usize,
-    out_w: &mut *mut CSiftSegmentWriter,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut CSiftSegmentWriter, SiftError> {
     unsafe {
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(mcxt);
-        let res = (|| -> Result<*mut CSiftSegmentWriter, SiftStatus> {
-            let raw =
-                crate::host::host_alloc_typed::<CSiftSegmentWriter>(mcxt, 1, true, false, err)?;
+        let res = (|| -> Result<*mut CSiftSegmentWriter, SiftError> {
+            let raw = alloc_typed::<CSiftSegmentWriter>(mcxt, 1, true, false)?;
             let w = &mut *raw;
             w.wt = wt;
             w.seg_gen = seg_gen;
@@ -39,55 +35,35 @@ pub unsafe fn sift_rs_r3_segw_begin(
             w.rf = *rf;
             w.positions = positions;
             w.pool.budget = crate::runs::entry::merge_writer_bytes(budget);
-            w.sw = crate::host::res_val_to_status(seg_sw_begin(wt, seg_gen), err)?;
-            let mut om = ptr::null_mut();
-            status_ok(pg_alloc(mcxt, OFFMASK_BYTES, true, false, &raw mut om, err))?;
-            w.offmask = om.cast();
+            w.sw = seg_sw_begin(wt, seg_gen)?;
+            w.offmask = pg_alloc_res(mcxt, OFFMASK_BYTES, true, false)?;
             w.slotcap = SIFT_MAX_OFFSET as u32;
-            let mut dl = ptr::null_mut();
-            status_ok(pg_alloc(
-                mcxt,
-                (w.slotcap as usize) * size_of::<u16>(),
-                true,
-                false,
-                &raw mut dl,
-                err,
-            ))?;
-            w.dl = dl.cast();
+            w.dl = pg_alloc_res(mcxt, (w.slotcap as usize) * size_of::<u16>(), true, false)?;
             w.pool.used = OFFMASK_BYTES + slot_bytes(w, w.slotcap);
-            status_ok(seg_spool_pool(&raw mut w.pool, &raw mut w.sbdir, err))?;
+            w.sbdir = spool_pool(&raw mut w.pool)?;
             if w.fmt >= SIFT_SEGFMT_LIVEROWS {
                 let live_budget = w.pool.budget / 16;
                 w.pool.budget -= live_budget;
-                status_ok(pg_spool_budget(live_budget, &raw mut w.liverows, err))?;
-                status_ok(seg_spool_pool(&raw mut w.pool, &raw mut w.reg, err))?;
+                w.liverows = spool_budget(live_budget)?;
+                w.reg = spool_pool(&raw mut w.pool)?;
             }
             w.termlen = -1;
             Ok(raw)
         })();
         drop(_old_mcxt);
-        match res {
-            Ok(p) => {
-                *out_w = p;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
+        res
     }
 }
 pub unsafe fn sift_rs_r3_segw_fields(
     w: *mut CSiftSegmentWriter,
     nfields: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let w = &mut *w;
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(w.mcxt);
-        let res = (|| -> Result<(), SiftStatus> {
+        let res = (|| -> Result<(), SiftError> {
             if w.ndocs != 0 || nfields <= 0 || (nfields as usize) > SIFT_MAX_FIELDS {
-                return Err(set_err(
-                    err,
-                    SiftStatus::ErrInvariant,
+                return Err(SiftError::invariant(
                     "sift: field lengths after the first doc or invalid field count",
                 ));
             }
@@ -101,12 +77,10 @@ pub unsafe fn sift_rs_r3_segw_fields(
                 w.fmt = w.fmt.min(knob as u8);
             }
             let bytes = (nfields as usize) * (w.slotcap as usize) * size_of::<u16>();
-            let mut fdl = ptr::null_mut();
-            status_ok(pg_alloc(w.mcxt, bytes, true, false, &raw mut fdl, err))?;
-            w.fdl = fdl.cast();
+            w.fdl = pg_alloc_res(w.mcxt, bytes, true, false)?;
             w.pool.used += bytes;
-            status_ok(seg_spool_pool(&raw mut w.pool, &raw mut w.frecs, err))?;
-            status_ok(seg_spool_pool(&raw mut w.pool, &raw mut w.fdir, err))?;
+            w.frecs = spool_pool(&raw mut w.pool)?;
+            w.fdir = spool_pool(&raw mut w.pool)?;
             w.ft = CSiftFieldDlTrailer {
                 magic: SIFT_FIELDDL_MAGIC,
                 nfields: nfields as u32,
@@ -115,42 +89,39 @@ pub unsafe fn sift_rs_r3_segw_fields(
             Ok(())
         })();
         drop(_old_mcxt);
-        res.err().unwrap_or(SiftStatus::Ok)
+        res
     }
 }
 pub unsafe fn sift_rs_r3_segw_attrs(
     w: *mut CSiftSegmentWriter,
     src: *const CSiftAttrSrc,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let w = &mut *w;
         let s = &*src;
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(w.mcxt);
-        let res = (|| -> Result<(), SiftStatus> {
+        let res = (|| -> Result<(), SiftError> {
             if w.ndocs != 0 || s.ncols <= 0 || (s.ncols as usize) > SIFT_ATTR_MAXCOLS {
-                return Err(set_err(
-                    err,
-                    SiftStatus::ErrInvariant,
+                return Err(SiftError::invariant(
                     "sift: INCLUDE columns after the first doc or invalid count",
                 ));
             }
             w.attr = *s;
             w.fmt = w.fmt.max(SIFT_SEGFMT_ATTR);
             for c in 0..(s.ncols as usize) {
-                w.arecs[c] = attr_spool(w, err)?;
+                w.arecs[c] = attr_spool(w)?;
             }
-            status_ok(seg_spool_pool(&raw mut w.pool, &raw mut w.adir, err))
+            w.adir = spool_pool(&raw mut w.pool)?;
+            Ok(())
         })();
         drop(_old_mcxt);
-        res.err().unwrap_or(SiftStatus::Ok)
+        res
     }
 }
 pub unsafe fn sift_rs_r3_segw_captured_attrs(
     w: *mut CSiftSegmentWriter,
     layout: u16,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let ncols = i32::from(layout & 0xff);
     let mask = (layout >> 8) as u8;
     let mut src = CSiftAttrSrc {
@@ -163,7 +134,7 @@ pub unsafe fn sift_rs_r3_segw_captured_attrs(
     for c in 0..(ncols.max(0) as usize).min(SIFT_ATTR_MAXCOLS) {
         src.intlike[c] = ((mask >> c) & 1) != 0;
     }
-    unsafe { sift_rs_r3_segw_attrs(w, &raw const src, err) }
+    unsafe { sift_rs_r3_segw_attrs(w, &raw const src) }
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_segw_add_docs_attrs(
@@ -174,23 +145,18 @@ pub unsafe fn sift_rs_r3_segw_add_docs_attrs(
     values: *const i64,
     nulls: *const u8,
     n: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let w = &mut *w;
         if !w.pw.is_null() {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
+            return Err(SiftError::invariant(
                 "sift: segment docs must be added before terms",
-            );
+            ));
         }
         if w.nf > 0 && fdl.is_null() {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
+            return Err(SiftError::invariant(
                 "sift: missing field lengths for fielded segment",
-            );
+            ));
         }
         for i in 0..(n.max(0) as usize) {
             let k = *keys.add(i);
@@ -199,17 +165,13 @@ pub unsafe fn sift_rs_r3_segw_add_docs_attrs(
             let page = (blk as usize) & (SIFT_SB_PAGES - 1);
             let d = *dl.add(i);
             if (w.ndocs > 0 && k <= w.last) || off < 1 || (off as usize) > SIFT_MAX_OFFSET {
-                return set_err(
-                    err,
-                    SiftStatus::ErrInvariant,
+                return Err(SiftError::invariant(
                     "sift: segment doc out of order or invalid offset",
-                );
+                ));
             }
             let sb = sift_block_sb(blk);
             if sb != w.sb {
-                if let Err(st) = flush_sb(w, err) {
-                    return st;
-                }
+                flush_sb(w)?;
                 w.sb = sb;
             }
             if w.ndocs == 0 {
@@ -218,9 +180,7 @@ pub unsafe fn sift_rs_r3_segw_add_docs_attrs(
             if ((w.pagemask[page / 64] >> (page % 64)) & 1) == 0 {
                 w.rowstart[page] = w.nslots;
             }
-            if let Err(st) = reserve_slots(w, w.rowstart[page] + off, err) {
-                return st;
-            }
+            reserve_slots(w, w.rowstart[page] + off)?;
             w.nslots = w.rowstart[page] + off;
             w.pagemask[page / 64] |= 1u64 << (page % 64);
             let om_idx = page * SIFT_OFFMASK_WORDS + ((off - 1) as usize) / 64;
@@ -246,9 +206,7 @@ pub unsafe fn sift_rs_r3_segw_add_docs_attrs(
                         } else {
                             SIFT_AV_VALUE
                         };
-                        if let Err(st) = take_attr(w, c, *values.add(i * ncols + c), st_v, err) {
-                            return st;
-                        }
+                        take_attr(w, c, *values.add(i * ncols + c), st_v)?;
                     }
                 }
             }
@@ -260,17 +218,12 @@ pub unsafe fn sift_rs_r3_segw_add_docs_attrs(
             w.last = k;
         }
         if w.progress.is_some() && w.ndocs - w.reported_docs >= 1024 {
-            if let Err(st) = report_write(w, err) {
-                return st;
-            }
+            report_write(w)?;
             w.reported_docs = w.ndocs;
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
-pub unsafe fn sift_rs_r3_segw_finish_docs(
-    w: &mut CSiftSegmentWriter,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { finish_docs_rs(w, err).err().unwrap_or(SiftStatus::Ok) }
+pub unsafe fn sift_rs_r3_segw_finish_docs(w: &mut CSiftSegmentWriter) -> Result<(), SiftError> {
+    unsafe { finish_docs_rs(w) }
 }

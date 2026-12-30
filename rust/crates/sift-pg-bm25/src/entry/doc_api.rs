@@ -45,35 +45,26 @@ pub unsafe extern "C" fn sift_bm25_unique_terms(
             poslen: 0,
             r#ref: 0,
         };
-        let mut at = 0usize;
-        {
-            let kslice =
-                sift_pg_base::guard::opt_slice(key_ptr.cast::<u8>(), SIFT_UNIQUE_TERM_BYTES);
-            while at < n {
-                let t = &*terms.add(at);
-                if t.hash < khash {
-                    at += 1;
-                    continue;
-                }
-                if t.hash == khash {
-                    let ts =
-                        sift_pg_base::guard::opt_slice(t.term.cast::<u8>(), usize::from(t.len));
-                    let cmp_len = ts.len().min(kslice.len());
-                    if ts[..cmp_len] < kslice[..cmp_len] {
-                        at += 1;
-                        continue;
-                    }
-                }
-                break;
-            }
-            if n > 0 {
-                sift_pg_base::guard::copy_opt(terms, merged, at);
-                sift_pg_base::guard::copy_opt(terms.add(at), merged.add(at + 1), n - at);
-            }
-            *merged.add(at) = kentry;
-            *dl = (*dl).max(1);
-            *out = merged;
+        let kslice = sift_pg_base::guard::opt_slice(key_ptr.cast::<u8>(), SIFT_UNIQUE_TERM_BYTES);
+        let at = sift_pg_base::guard::opt_slice(terms, n)
+            .iter()
+            .take_while(|t| {
+                t.hash < khash
+                    || (t.hash == khash && {
+                        let ts =
+                            sift_pg_base::guard::opt_slice(t.term.cast::<u8>(), usize::from(t.len));
+                        let cmp_len = ts.len().min(kslice.len());
+                        ts[..cmp_len] < kslice[..cmp_len]
+                    })
+            })
+            .count();
+        if n > 0 {
+            sift_pg_base::guard::copy_opt(terms, merged, at);
+            sift_pg_base::guard::copy_opt(terms.add(at), merged.add(at + 1), n - at);
         }
+        *merged.add(at) = kentry;
+        *dl = (*dl).max(1);
+        *out = merged;
         (n + 1) as i32
     }
 }

@@ -1,17 +1,18 @@
 use super::io::{attr_cols, io_put_attrs_rs, io_put_rs, io_varint_rs};
 use super::reader::reader_next_doc_rs;
 use super::*;
-use crate::host::{check_interrupts, pg_alloc, pg_mcxt_current, pg_mem_sample, pg_repalloc};
-use crate::status::status_ok;
+use crate::host::{
+    check_interrupts_err, pg_alloc_res, pg_mcxt_current, pg_mem_sample, repalloc_res,
+};
 use crate::views::BatchView;
 use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use std::collections::BinaryHeap;
 /* ---- Batch & Merge (`runs/merge.c`) ---- */
-pub(super) fn batch_flush_rs(bt: &mut CBatch, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
+pub(super) fn batch_flush_rs(bt: &mut CBatch) -> Result<(), SiftError> {
     // SAFETY: caller guarantees `bt.pw` and `bt.pos` (when `bt.haspos`) are valid.
     unsafe {
         let bv = BatchView::from_ref(bt);
@@ -21,7 +22,7 @@ pub(super) fn batch_flush_rs(bt: &mut CBatch, err: &mut SiftErrBuf) -> Result<()
             } else {
                 ptr::null()
             };
-            status_ok(crate::postw_api::postw_add_status(
+            crate::postw_api::postw_add(
                 bt.pw.cast(),
                 bv.keys.as_ptr(),
                 bv.tf.as_ptr(),
@@ -29,8 +30,7 @@ pub(super) fn batch_flush_rs(bt: &mut CBatch, err: &mut SiftErrBuf) -> Result<()
                 bv.keys.len() as c_int,
                 pos,
                 bv.plen.as_ptr(),
-                err,
-            ))?;
+            )?;
             if bt.poslen >= bt.pos_limit / 4 {
                 pg_mem_sample();
             }
@@ -47,18 +47,17 @@ pub(super) unsafe fn put_run_posting_rs(
     dl: u16,
     rec: *const u8,
     len: u32,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
         let run = &mut *bt.run;
         let delta = key.wrapping_sub(bt.prev);
-        io_varint_rs(run, (delta << 1) | u64::from(tf > 1), err)?;
+        io_varint_rs(run, (delta << 1) | u64::from(tf > 1))?;
         if tf > 1 {
-            io_put_rs(run, &raw const tf, 1, err)?;
+            io_put_rs(run, &raw const tf, 1)?;
         }
-        io_varint_rs(run, u64::from(dl), err)?;
+        io_varint_rs(run, u64::from(dl))?;
         if bt.haspos {
-            io_put_rs(run, rec, len as usize, err)?;
+            io_put_rs(run, rec, len as usize)?;
             bt.termpos += u64::from(len);
         }
         bt.prev = key;
@@ -72,17 +71,16 @@ pub(super) unsafe fn batch_put_rs(
     dl: u16,
     rec: *const u8,
     len: u32,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
         if !bt.run.is_null() {
-            return put_run_posting_rs(bt, key, tf, dl, rec, len, err);
+            return put_run_posting_rs(bt, key, tf, dl, rec, len);
         }
         let ulen = len as usize;
         if bt.haspos && bt.poslen + ulen > bt.pos_limit {
-            batch_flush_rs(bt, err)?;
+            batch_flush_rs(bt)?;
             if ulen > bt.pos_limit {
-                let st = crate::postw_api::postw_add_status(
+                return crate::postw_api::postw_add(
                     bt.pw.cast(),
                     &raw const key,
                     &raw const tf,
@@ -90,13 +88,7 @@ pub(super) unsafe fn batch_put_rs(
                     1,
                     rec,
                     &raw const len,
-                    err,
                 );
-                return if st == SiftStatus::Ok {
-                    Ok(())
-                } else {
-                    Err(st)
-                };
             }
         }
         let idx = bt.n as usize;
@@ -107,13 +99,11 @@ pub(super) unsafe fn batch_put_rs(
             if bt.poslen + ulen > bt.poscap {
                 let want = (bt.poslen + ulen).max(BLCKSZ.max(bt.poscap.saturating_mul(2)));
                 bt.poscap = bt.pos_limit.min(want);
-                let mut nb = ptr::null_mut();
-                status_ok(if bt.pos.is_null() {
-                    pg_alloc(pg_mcxt_current(), bt.poscap, false, true, &raw mut nb, err)
+                bt.pos = if bt.pos.is_null() {
+                    pg_alloc_res(pg_mcxt_current(), bt.poscap, false, true)?
                 } else {
-                    pg_repalloc(bt.pos.cast(), bt.poscap, true, &raw mut nb, err)
-                })?;
-                bt.pos = nb.cast();
+                    repalloc_res(bt.pos, bt.poscap, true)?
+                };
             }
             if ulen > 0 {
                 sift_pg_base::guard::copy_opt(rec, bt.pos.add(bt.poslen), ulen);
@@ -123,18 +113,13 @@ pub(super) unsafe fn batch_put_rs(
         }
         bt.n += 1;
         if bt.n as usize == BATCH {
-            batch_flush_rs(bt, err)?;
+            batch_flush_rs(bt)?;
         }
     }
     Ok(())
 }
-pub unsafe fn sift_rs_r3_batch_flush(bt: *mut CBatch, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        match batch_flush_rs(&mut *bt, err) {
-            Ok(()) => SiftStatus::Ok,
-            Err(st) => st,
-        }
-    }
+pub unsafe fn sift_rs_r3_batch_flush(bt: *mut CBatch) -> Result<(), SiftError> {
+    unsafe { batch_flush_rs(&mut *bt) }
 }
 pub unsafe fn sift_rs_r3_batch_put(
     bt: *mut CBatch,
@@ -143,14 +128,8 @@ pub unsafe fn sift_rs_r3_batch_put(
     dl: u16,
     rec: *const u8,
     len: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        match batch_put_rs(&mut *bt, key, tf, dl, rec, len, err) {
-            Ok(()) => SiftStatus::Ok,
-            Err(st) => st,
-        }
-    }
+) -> Result<(), SiftError> {
+    unsafe { batch_put_rs(&mut *bt, key, tf, dl, rec, len) }
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn out_docs_rs(
@@ -163,13 +142,12 @@ unsafe fn out_docs_rs(
     nulls: &[u8],
     layout: u16,
     n: usize,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
         if !mo.sw.is_null() {
             let fdl_ptr = if nf > 0 { fdl.as_ptr() } else { ptr::null() };
             let attr_ptr = if layout != 0 { attrs } else { ptr::null() };
-            let st = crate::writer::sift_rs_r3_segw_add_docs_attrs(
+            return crate::writer::sift_rs_r3_segw_add_docs_attrs(
                 mo.sw.cast(),
                 keys.as_ptr(),
                 dl.as_ptr(),
@@ -177,31 +155,25 @@ unsafe fn out_docs_rs(
                 attr_ptr,
                 nulls.as_ptr(),
                 n as i32,
-                err,
             );
-            return if st == SiftStatus::Ok {
-                Ok(())
-            } else {
-                Err(st)
-            };
         }
         let na = attr_cols(layout);
         for i in 0..n {
             let k = keys[i];
-            io_varint_rs(&mut mo.io, k.wrapping_sub(mo.prev), err)?;
-            io_varint_rs(&mut mo.io, u64::from(dl[i]), err)?;
+            io_varint_rs(&mut mo.io, k.wrapping_sub(mo.prev))?;
+            io_varint_rs(&mut mo.io, u64::from(dl[i]))?;
             for f in 0..nf {
-                io_varint_rs(&mut mo.io, u64::from(fdl[i * nf + f]), err)?;
+                io_varint_rs(&mut mo.io, u64::from(fdl[i * nf + f]))?;
             }
             if layout != 0 {
-                io_put_attrs_rs(&mut mo.io, layout, attrs.add(i * na), nulls[i], err)?;
+                io_put_attrs_rs(&mut mo.io, layout, attrs.add(i * na), nulls[i])?;
             }
             mo.prev = k;
         }
     }
     Ok(())
 }
-fn report_merge_docs_rs(mo: &CMergeOut, done: u64, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
+fn report_merge_docs_rs(mo: &CMergeOut, done: u64) -> Result<(), SiftError> {
     if mo.home.is_null() {
         return Ok(());
     }
@@ -214,7 +186,7 @@ fn report_merge_docs_rs(mo: &CMergeOut, done: u64, err: &mut SiftErrBuf) -> Resu
             if at >= home.merge_total {
                 at = home.merge_total - 1;
             }
-            crate::host::res_val_to_status(runs_report_progress(cb, at, home.merge_total), err)?;
+            runs_report_progress(cb, at, home.merge_total)?;
         }
     }
     Ok(())
@@ -238,8 +210,7 @@ pub(super) unsafe fn runs_merge_docs_rs(
     mo: &mut CMergeOut,
     rd: *mut CRunReader,
     nruns: c_int,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     let nr = nruns.max(0) as usize;
     unsafe {
         let (layout, nf) = if nr > 0 {
@@ -263,16 +234,14 @@ pub(super) unsafe fn runs_merge_docs_rs(
         let mut heap: BinaryHeap<DocHeapItem> = BinaryHeap::with_capacity(nr);
         let (mut next, mut n, mut done) = (0usize, 0usize, 0u64);
         loop {
-            while next < nr {
-                let top_key = heap.peek().map(|h| h.key);
-                let next_rd = order[next];
-                if let Some(tk) = top_key
+            while let Some(&next_rd) = order.get(next) {
+                if let Some(tk) = heap.peek().map(|h| h.key)
                     && (*next_rd).klo > tk
                 {
                     break;
                 }
                 next += 1;
-                if reader_next_doc_rs(&mut *next_rd, err)? {
+                if reader_next_doc_rs(&mut *next_rd)? {
                     heap.push(DocHeapItem {
                         key: (*next_rd).dkey,
                         rd: next_rd,
@@ -293,7 +262,7 @@ pub(super) unsafe fn runs_merge_docs_rs(
             }
             dl[n] = top.ddl;
             n += 1;
-            if reader_next_doc_rs(top, err)? {
+            if reader_next_doc_rs(top)? {
                 heap.push(DocHeapItem {
                     key: top.dkey,
                     rd: item.rd,
@@ -310,12 +279,11 @@ pub(super) unsafe fn runs_merge_docs_rs(
                     &nulls,
                     layout,
                     n,
-                    err,
                 )?;
                 done += n as u64;
-                report_merge_docs_rs(mo, done, err)?;
+                report_merge_docs_rs(mo, done)?;
                 n = 0;
-                check_interrupts(err)?;
+                check_interrupts_err()?;
             }
         }
         if n > 0 {
@@ -329,9 +297,8 @@ pub(super) unsafe fn runs_merge_docs_rs(
                 &nulls,
                 layout,
                 n,
-                err,
             )?;
-            report_merge_docs_rs(mo, done + n as u64, err)?;
+            report_merge_docs_rs(mo, done + n as u64)?;
         }
     }
     Ok(())
@@ -340,12 +307,6 @@ pub unsafe fn sift_rs_r3_runs_merge_docs(
     mo: &mut CMergeOut,
     rd: *mut CRunReader,
     nruns: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        match runs_merge_docs_rs(&mut *mo, rd, nruns, err) {
-            Ok(()) => SiftStatus::Ok,
-            Err(st) => st,
-        }
-    }
+) -> Result<(), SiftError> {
+    unsafe { runs_merge_docs_rs(mo, rd, nruns) }
 }

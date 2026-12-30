@@ -127,25 +127,19 @@ fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize, err: &mut SiftErrBuf) -> Resul
             return Ok(());
         }
         l.uniq = all_ptr;
-        let mut i = 0usize;
-        while i < n_all {
-            let ti = *all_ptr.add(i);
-            let si = sift_pg_base::guard::opt_slice((*ti).term.cast::<u8>(), (*ti).len as usize);
-            let mut j = i;
-            while j < n_all {
-                let tj = *all_ptr.add(j);
-                let sj =
-                    sift_pg_base::guard::opt_slice((*tj).term.cast::<u8>(), (*tj).len as usize);
-                if sj != si {
-                    break;
-                }
+        let term_bytes = |t: *mut CLeafTerm| {
+            sift_pg_base::guard::opt_slice((*t).term.cast::<u8>(), (*t).len as usize)
+        };
+        let mut nuniq = 0usize;
+        let slice = sift_pg_base::guard::opt_slice(all_ptr, n_all);
+        for group in slice.chunk_by(|&a, &b| term_bytes(a) == term_bytes(b)) {
+            for &tj in group {
                 (*tj).w = w;
-                j += 1;
             }
-            *all_ptr.add(l.nuniq as usize) = ti;
-            l.nuniq += 1;
-            i = j;
+            *all_ptr.add(nuniq) = group[0];
+            nuniq += 1;
         }
+        l.nuniq = nuniq as i32;
     }
     Ok(())
 }
@@ -240,16 +234,11 @@ pub unsafe fn sift_rs_r3_plan_export(
             let n = eval_mtab_count(leaf.mtab.cast()).max(0) as usize;
             total += size_of::<i32>() + n * size_of::<CWbufTermEnt>();
         }
-        let mut raw = ptr::null_mut();
-        crate::try_status!(pg_alloc(
-            ptr::null_mut(),
-            total,
-            false,
-            true,
-            &raw mut raw,
-            err
-        ));
-        let mut at = raw.cast::<u8>();
+        let raw = match crate::host::pg_alloc_res::<u8>(ptr::null_mut(), total, false, true) {
+            Ok(p) => p,
+            Err(e) => return sift_pg_base::guard::write_error(err, &e),
+        };
+        let mut at = raw;
         sift_pg_base::guard::copy_opt((&raw const h).cast(), at, size_of::<CSharedBind>());
         at = at.add(size_of::<CSharedBind>());
         sift_pg_base::guard::copy_opt(dir.cast::<u8>(), at, dir_len);
@@ -281,7 +270,7 @@ pub unsafe fn sift_rs_r3_plan_export(
             }
         }
         *len_out = total;
-        *out = raw;
+        *out = raw.cast();
     }
     SiftStatus::Ok
 }
@@ -296,20 +285,14 @@ pub unsafe fn sift_rs_r3_dir_export(
         let mut h: CSharedBind = sift_pg_base::zero::FromZeros::new_zeroed();
         h.dir_len = dir_len;
         let total = size_of::<CSharedBind>() + dir_len;
-        let mut raw = ptr::null_mut();
-        crate::try_status!(pg_alloc(
-            ptr::null_mut(),
-            total,
-            false,
-            false,
-            &raw mut raw,
-            err
-        ));
-        let dst = raw.cast::<u8>();
+        let dst = match crate::host::pg_alloc_res::<u8>(ptr::null_mut(), total, false, false) {
+            Ok(p) => p,
+            Err(e) => return sift_pg_base::guard::write_error(err, &e),
+        };
         sift_pg_base::guard::copy_opt((&raw const h).cast(), dst, size_of::<CSharedBind>());
         sift_pg_base::guard::copy_opt(dir.cast::<u8>(), dst.add(size_of::<CSharedBind>()), dir_len);
         *len_out = total;
-        *out = raw;
+        *out = dst.cast();
     }
     SiftStatus::Ok
 }

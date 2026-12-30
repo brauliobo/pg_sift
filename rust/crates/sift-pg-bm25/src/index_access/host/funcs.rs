@@ -122,8 +122,15 @@ pub(crate) unsafe fn bm25a_matchsel_extract_try(
     args: *mut c_void,
     var_relid: c_int,
 ) -> Result<Option<MatchStats>, SiftError> {
-    let request = sift_pg_base::req!(requests::Restriction; relid: i64::from(var_relid), root: root.cast(), args: args.cast());
-    let a = unsafe { request.invoke() }?;
+    let a = unsafe {
+        requests::Restriction {
+            relid: i64::from(var_relid),
+            root: root.cast(),
+            args: args.cast(),
+            ..Default::default()
+        }
+        .invoke()
+    }?;
     let requests::Restriction {
         rel,
         expr,
@@ -158,8 +165,13 @@ pub(crate) unsafe fn bm25a_support_inspect_try(
     Ok(())
 }
 pub(crate) unsafe fn bm25a_support_sel_try(req: *mut c_void) -> Result<MatchStats, SiftError> {
-    let request = sift_pg_base::req!(requests::SupportStats; request: req.cast());
-    let a = unsafe { request.invoke() }?;
+    let a = unsafe {
+        requests::SupportStats {
+            request: req.cast(),
+            ..Default::default()
+        }
+        .invoke()
+    }?;
     let requests::SupportStats {
         rel,
         expr,

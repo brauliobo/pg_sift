@@ -1,5 +1,5 @@
 use core::ffi::{c_int, c_void};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 mod api;
 pub mod cuts_api;
@@ -162,7 +162,7 @@ pub(super) use crate::dispatch::eval::{
     runs_limit_resident, runs_report_progress, runs_test_fanin, runs_test_merge_term,
     runs_test_sample_bytes, runs_visit_finish,
 };
-pub(super) use crate::dispatch::io::runs_spool_export;
+pub(super) use crate::dispatch::io::spool_export;
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn runs_postw_add_source(
     pw: *mut c_void,
@@ -172,10 +172,9 @@ pub(super) unsafe fn runs_postw_add_source(
     head: *const u8,
     head_len: usize,
     rd: *mut CRunReader,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        crate::postw_api::postw_add_source_status(
+        crate::postw_api::postw_add_source(
             pw.cast(),
             key,
             tf,
@@ -184,7 +183,6 @@ pub(super) unsafe fn runs_postw_add_source(
             head_len,
             Some(api::runs_post_read),
             rd.cast(),
-            err,
         )
     }
 }
@@ -193,46 +191,34 @@ pub(super) unsafe fn runs_segw_begin_term(
     term: *const u8,
     len: c_int,
     df: u64,
-    out_pw: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let mut pw = core::ptr::null_mut();
-        let st = crate::writer::sift_rs_r3_segw_begin_term(sw.cast(), term, len, &mut pw, err);
-        if st == SiftStatus::Ok {
-            crate::postw_api::sift_postw_expect(pw.cast(), df);
-            *out_pw = pw;
-        }
-        st
+        let pw = crate::writer::sift_rs_r3_segw_begin_term(sw.cast(), term, len)?;
+        crate::postw_api::sift_postw_expect(pw.cast(), df);
+        Ok(pw)
     }
 }
 pub(super) unsafe fn runs_seg_cursor_term(
     sc: *mut c_void,
     out_term: *mut *const u8,
     out_len: *mut c_int,
-    out_df: *mut u64,
-    out_haspos: *mut bool,
-    out_ok: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<Option<(u64, bool)>, SiftError> {
     unsafe {
         let mut info = <crate::SiftTermInfo as FromZeros>::new_zeroed();
         let mut ok = false;
-        let st = crate::livestream::sift_rs_r3_seg_cursor_term(
-            sc.cast(),
-            out_term,
-            out_len,
-            &mut info,
-            &mut ok,
-            err,
-        );
-        if st == SiftStatus::Ok {
-            *out_ok = ok;
-            if ok {
-                *out_df = u64::from(info.df);
-                *out_haspos = (info.flags & crate::seg_abi::SIFT_TERM_POS) != 0;
-            }
-        }
-        st
+        crate::host::call_host(|err| {
+            crate::livestream::sift_rs_r3_seg_cursor_term(
+                sc.cast(),
+                out_term,
+                out_len,
+                &mut info,
+                &mut ok,
+                err,
+            )
+        })?;
+        Ok(ok.then_some((
+            u64::from(info.df),
+            (info.flags & crate::seg_abi::SIFT_TERM_POS) != 0,
+        )))
     }
 }

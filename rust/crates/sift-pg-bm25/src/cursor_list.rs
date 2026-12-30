@@ -59,8 +59,10 @@ unsafe fn ef_slice(
         let nw = (b.end.offset_from(b.highs) as usize).div_ceil(8);
         let mut n = 0u32;
         let start_wi = (pos / 64) as usize;
-        let mut wi = start_wi;
-        while wi < nw && n < m && k < b.cnt {
+        for wi in start_wi..nw {
+            if n >= m || k >= b.cnt {
+                break;
+            }
             let mut w = ld_upto8(b.highs.add(8 * wi), b.end);
             if wi == start_wi {
                 w &= !0u64 << (pos % 64);
@@ -70,15 +72,12 @@ unsafe fn ef_slice(
                 let lp = u64::from(k) * u64::from(l);
                 let lo = (ld_upto8(b.lows.add((lp >> 3) as usize), b.highs) >> (lp & 7)) & mask;
                 let x = b.x0 + (((bit - u64::from(k)) << l) | lo);
-                {
-                    *out.add(n as usize) = sift_tid((x >> ob) as u32, ((x & omask) + 1) as u32);
-                }
+                *out.add(n as usize) = sift_tid((x >> ob) as u32, ((x & omask) + 1) as u32);
                 *next = bit + 1;
                 w &= w - 1;
                 k += 1;
                 n += 1;
             }
-            wi += 1;
         }
         n
     }
@@ -200,13 +199,21 @@ pub unsafe fn sift_rs_ls_seek(
         if !ls.t.is_null() {
             i = gallop_tid(ls.t, n, i, target);
         }
-        while i < n {
-            let tid = match ls_at(ls, no_tf, &mut i, target) {
-                Ok(v) => v,
+        let mut next_tid_at = |ls: &mut _, i: &mut u32| -> Option<u64> {
+            match ls_at(ls, no_tf, i, target) {
+                Ok(v) => Some(v),
                 Err(msg) => {
                     set_err(err_out, msg);
-                    return ptr::null();
+                    None
                 }
+            }
+        };
+        loop {
+            if i >= n {
+                break;
+            }
+            let Some(tid) = next_tid_at(ls, &mut i) else {
+                return ptr::null();
             };
             if tid_gid(tid) >= target {
                 break;
@@ -217,12 +224,8 @@ pub unsafe fn sift_rs_ls_seek(
             return cur_ended(&mut *c);
         }
         let base = i;
-        let first_tid = match ls_at(ls, no_tf, &mut i, target) {
-            Ok(v) => v,
-            Err(msg) => {
-                set_err(err_out, msg);
-                return ptr::null();
-            }
+        let Some(first_tid) = next_tid_at(ls, &mut i) else {
+            return ptr::null();
         };
         let gid = tid_gid(first_tid);
         let mut b = GroupBuilder::new(ls.w, (*c).buf);
@@ -233,8 +236,8 @@ pub unsafe fn sift_rs_ls_seek(
             } else {
                 (ls.blk.as_ptr(), ls.bi, ls.bi + ls.bn)
             };
-            while i < end {
-                let x = *t_ptr.add((i - o) as usize);
+            for idx in i..end {
+                let x = *t_ptr.add((idx - o) as usize);
                 if tid_gid(x) != gid {
                     break;
                 }
@@ -244,17 +247,13 @@ pub unsafe fn sift_rs_ls_seek(
                     set_err(err_out, msg);
                     return ptr::null();
                 }
-                i += 1;
+                i = idx + 1;
             }
             if i < end || i == n {
                 break;
             }
-            let next_tid = match ls_at(ls, no_tf, &mut i, target) {
-                Ok(v) => v,
-                Err(msg) => {
-                    set_err(err_out, msg);
-                    return ptr::null();
-                }
+            let Some(next_tid) = next_tid_at(ls, &mut i) else {
+                return ptr::null();
             };
             if tid_gid(next_tid) != gid {
                 break;
@@ -271,8 +270,8 @@ pub unsafe fn sift_rs_cur_gids(c: *mut SiftCur, out: *mut u32, err_out: &mut *co
         let (mut ng, n) = (0u32, (*c).u.ls.n);
         let mut last = u32::MAX;
         let mut blk = [0u64; SIFT_LIST_BLOCK];
-        let (t, mut i) = ((*c).u.ls.t, 0u32);
-        while i < n {
+        let t = (*c).u.ls.t;
+        for i in (0..n).step_by(SIFT_LIST_BLOCK) {
             let cnt = blk_cnt(n, i);
             let src = if t.is_null() {
                 let Some(b) = read_ef_blk(
@@ -304,7 +303,6 @@ pub unsafe fn sift_rs_cur_gids(c: *mut SiftCur, out: *mut u32, err_out: &mut *co
                     last = gid;
                 }
             }
-            i += SIFT_LIST_BLOCK as u32;
         }
         ng
     }
@@ -351,8 +349,8 @@ pub unsafe fn sift_rs_cur_gid_span(
             return;
         }
         let (mut p, mut prev) = ((*c).u.ls.p, (*c).u.ls.prev);
-        let (mut first, mut i) = (0u64, 0u32);
-        while i < n {
+        let mut first = 0u64;
+        for i in (0..n).step_by(SIFT_LIST_BLOCK) {
             let Some(b) = read_ef_blk(
                 p,
                 (*c).u.ls.end,
@@ -369,7 +367,6 @@ pub unsafe fn sift_rs_cur_gid_span(
             }
             p = b.end;
             prev = b.x0 + b.u - 1;
-            i += SIFT_LIST_BLOCK as u32;
         }
         *lo = ((first >> (*c).u.ls.ob) >> SIFT_GROUP_SHIFT) as u32;
         *hi = ((prev >> (*c).u.ls.ob) >> SIFT_GROUP_SHIFT) as u32;
@@ -514,8 +511,8 @@ pub unsafe fn sift_rs_cur_blob_init(
             (*c).u.ls.w = sift_w_for(1u32 << ob);
             (*c).u.ls.prev = 0;
             if wtf {
-                let (mut prev, mut i) = (0u64, 0u32);
-                while i < n {
+                let mut prev = 0u64;
+                for i in (0..n).step_by(SIFT_LIST_BLOCK) {
                     let Some(b) =
                         read_ef_blk(p, end, (*c).u.ls.lim, prev, blk_cnt(n, i), true, err_out)
                     else {
@@ -523,7 +520,6 @@ pub unsafe fn sift_rs_cur_blob_init(
                     };
                     p = b.end;
                     prev = b.x0 + b.u - 1;
-                    i += SIFT_LIST_BLOCK as u32;
                 }
                 if (end.offset_from(p) as usize) < (n as usize).div_ceil(2) {
                     set_err(err_out, c"LIST tf stream overruns the blob".as_ptr());
@@ -605,8 +601,11 @@ fn or_cur_gid(k: &SiftCur) -> i64 {
 }
 unsafe fn sift_down(heap: &mut [*mut SiftCur], mut idx: usize) {
     let gid = |p: *mut SiftCur| or_cur_gid(unsafe { &*p });
-    let mut child = idx * 2 + 1;
-    while child < heap.len() {
+    loop {
+        let mut child = idx * 2 + 1;
+        if child >= heap.len() {
+            break;
+        }
         if child + 1 < heap.len() && gid(heap[child + 1]) < gid(heap[child]) {
             child += 1;
         }
@@ -615,7 +614,6 @@ unsafe fn sift_down(heap: &mut [*mut SiftCur], mut idx: usize) {
         }
         heap.swap(idx, child);
         idx = child;
-        child = idx * 2 + 1;
     }
 }
 pub unsafe fn sift_rs_or_sift_down(hp: *mut *mut SiftCur, n: c_int, i: c_int) {

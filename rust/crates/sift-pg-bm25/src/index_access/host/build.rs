@@ -346,8 +346,19 @@ pub(crate) unsafe fn bm25a_build_doc_sizes_try(
     nvalid_out: &mut c_int,
     convert_out: &mut bool,
 ) -> Result<(), SiftError> {
-    let request = sift_pg_base::req!(requests::DocumentSizes; index: index.cast(), keys: keys.cast_mut().cast(), values: values.cast_mut().cast(), nulls: isnull.cast_mut().cast(), sizes: raw_sizes.cast(), columns: toast_sizes.cast(), output: ext_comp.cast());
-    let a = unsafe { request.invoke() }?;
+    let a = unsafe {
+        requests::DocumentSizes {
+            index: index.cast(),
+            keys: keys.cast_mut().cast(),
+            values: values.cast_mut().cast(),
+            nulls: isnull.cast_mut().cast(),
+            sizes: raw_sizes.cast(),
+            columns: toast_sizes.cast(),
+            output: ext_comp.cast(),
+            ..Default::default()
+        }
+        .invoke()
+    }?;
     *nvalid_out = a.count as c_int;
     *convert_out = a.external;
     Ok(())
@@ -454,9 +465,15 @@ pub(crate) unsafe fn bm25a_build_shared_info(
     unsafe { a.invoke_infallible() };
 }
 pub(crate) unsafe fn bm25a_build_par_add_counts(shared: *mut c_void, reltuples: f64, indexed: f64) {
-    let a =
-        sift_pg_base::req!(requests::AddCounts; tuples: reltuples, indexed, shared: shared.cast());
-    unsafe { a.invoke_infallible() };
+    unsafe {
+        requests::AddCounts {
+            tuples: reltuples,
+            indexed,
+            shared: shared.cast(),
+            ..Default::default()
+        }
+        .invoke_infallible();
+    }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_build_worker_begin_try(
@@ -470,8 +487,14 @@ pub(crate) unsafe fn bm25a_build_worker_begin_try(
     out_info: &mut *mut c_void,
     worker_num_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    let request = sift_pg_base::req!(requests::BeginWorker; segment: seg.cast(), toc: toc.cast());
-    let a = unsafe { request.invoke() }?;
+    let a = unsafe {
+        requests::BeginWorker {
+            segment: seg.cast(),
+            toc: toc.cast(),
+            ..Default::default()
+        }
+        .invoke()
+    }?;
     *out_w = a.worker.cast();
     *out_shared = a.shared.cast();
     *out_part = a.part.cast();

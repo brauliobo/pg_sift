@@ -413,9 +413,9 @@ impl FacetSession {
                 let res = (|| {
                     let mut count = 0i64;
                     let mut i = 0usize;
-                    while i < fc.qsb.len() {
+                    while let Some(entry) = fc.qsb.get(i) {
                         check_interrupts()?;
-                        let sb = fc.qsb[i].sb;
+                        let sb = entry.sb;
                         let g = unsafe { bm25a_facet_fseg_post_seek_try(cur.cast(), sb) }?;
                         if g.is_null() {
                             break;
@@ -684,18 +684,16 @@ fn facet_counts_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErro
         let mcxt = super::create_child_mcxt(cur_cx, c"sift facets", true)?;
         let chunkcx = super::create_child_mcxt(mcxt, c"sift facet chunk", true)?;
         let tmpcx = super::create_child_mcxt(mcxt, c"sift facet value", true)?;
-        let (mut index, mut findex, mut heap) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        let open_res = host_result!(crate::index_access::facet_access::facet_open_check_rs(
+        let (index, findex, heap) = match crate::index_access::facet_access::facet_open_check_rs(
             args.vals[0] as u32,
             args.vals[1] as u32,
-            &mut index,
-            &mut findex,
-            &mut heap
-        ));
-        if let Err(e) = open_res {
-            bm25a_mcxt_delete(mcxt);
-            return Err(e);
-        }
+        ) {
+            Ok(v) => v,
+            Err(e) => {
+                bm25a_mcxt_delete(mcxt);
+                return Err(e);
+            }
+        };
         let run_res = (|| {
             if lim == 0 {
                 return Ok(());

@@ -24,8 +24,7 @@ unsafe fn chunks2_avx512(mask: *const u64, p: usize, npages: usize) -> u64 {
 macro_rules! for_each_chunk_avx512 {
     ($mask:expr, $npages:expr, |$s:ident, $k:ident| $body:block) => {
         let _np = $npages.max(0) as usize;
-        let mut _p = 0usize;
-        while _p < _np {
+        for _p in (0.._np).step_by(2) {
             let mut _nz = chunks2_avx512($mask, _p, _np);
             while _nz != 0 {
                 let $s = _p * SIFT_KERN_SLOTS + (_nz.trailing_zeros() as usize) * 16;
@@ -33,7 +32,6 @@ macro_rules! for_each_chunk_avx512 {
                 $body
                 _nz &= _nz - 1;
             }
-            _p += 2;
         }
     };
 }
@@ -273,8 +271,8 @@ unsafe extern "C" fn tf_decode_avx512(
         let two = _mm512_set1_epi8(2);
         let x17 = _mm512_set1_epi8(17);
         let p = &mut *pos;
-        let (mut nb, mut e, mut i) = (p.nib, p.esc, 0u32);
-        while i < count {
+        let (mut nb, mut e) = (p.nib, p.esc);
+        for i in (0..count).step_by(64) {
             let bits = _bzhi_u64(
                 bits64(l1, u64::from(p.rank) + u64::from(i)),
                 (count - i).min(64),
@@ -298,7 +296,6 @@ unsafe extern "C" fn tf_decode_avx512(
                 }
             }
             _mm512_storeu_si512(tf.add(i as usize).cast(), v);
-            i += 64;
         }
         p.rank += count;
         p.nib = nb;

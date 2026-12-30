@@ -12,7 +12,7 @@ use crate::planner_maintenance::pg_syms::{
     sift_attr_datum, sift_relid_is_sift_table, tlist_member,
 };
 use crate::planner_maintenance::plan::ast::{
-    BTEQUAL_STRAT, BTREE_AM_OID, NT_CONST, list_len, list_nth, node_inspect,
+    BTEQUAL_STRAT, BTREE_AM_OID, NT_CONST, list_iter, list_len, node_inspect,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -111,8 +111,7 @@ pub(super) fn estimate_src(
     let srcs: *mut CSiftQuerySrc =
         pg_try(|| unsafe { palloc0(nq.max(1) * size_of::<CSiftQuerySrc>()).cast() })?;
     let mut ok = true;
-    for i in 0..nq {
-        let raw = list_nth(queries, i);
+    for (i, raw) in list_iter(queries).enumerate() {
         let arg = pg_try(|| unsafe { crate::bm25::sift_strip_relabel(raw) })?;
         let ni = node_inspect(arg);
         if ni.tag != NT_CONST || ni.is_null {
@@ -191,17 +190,12 @@ pub(super) fn estimate_src(
     Ok(result)
 }
 pub(super) fn any_array(queries: *mut sift_abi::PgList) -> Result<bool, SiftError> {
-    let n = list_len(queries);
-    let mut any = false;
-    for i in 0..n {
-        let q = list_nth(queries, i);
-        let elem = pg_try(|| unsafe { get_element_type(exprType(q)) })?;
-        if elem != 0 {
-            any = true;
-            break;
+    for q in list_iter(queries) {
+        if pg_try(|| unsafe { get_element_type(exprType(q)) })? != 0 {
+            return Ok(true);
         }
     }
-    Ok(any)
+    Ok(false)
 }
 pub(super) struct CorpusStats {
     pub valid: bool,

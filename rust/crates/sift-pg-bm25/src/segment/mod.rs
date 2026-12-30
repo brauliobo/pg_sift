@@ -211,16 +211,17 @@ pub unsafe fn sift_rs_r3_seg_open(
             {
                 return Err(seg_corrupt(seg, c"Sections do not tile the stream.", err));
             }
-            status_ok(seg_dict_open(
-                &raw mut seg.sr,
-                seg.hdr,
-                seg.fmt >= SIFT_SEGFMT_F21,
-                seg.fmt >= SIFT_SEGFMT_FMT11,
-                seg.fmt >= SIFT_SEGFMT_LIVEROWS && (ent.flags & SIFT_SEG_DIRTY) != 0,
-                mcxt,
-                &raw mut seg.dict,
-                &mut *err,
-            ))?;
+            seg.dict = crate::host::res_val_to_status(
+                seg_dict_open(
+                    &raw mut seg.sr,
+                    seg.hdr,
+                    seg.fmt >= SIFT_SEGFMT_F21,
+                    seg.fmt >= SIFT_SEGFMT_FMT11,
+                    seg.fmt >= SIFT_SEGFMT_LIVEROWS && (ent.flags & SIFT_SEG_DIRTY) != 0,
+                    mcxt,
+                ),
+                err,
+            )?;
             seg_sr_release(&raw mut seg.sr);
             Ok(raw)
         })();

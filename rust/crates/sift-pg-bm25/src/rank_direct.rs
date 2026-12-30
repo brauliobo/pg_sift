@@ -8,7 +8,7 @@ use crate::consts::SIFT_KERN_PAD;
 use crate::dispatch::io::pg_block_tf_check_on;
 use crate::dispatch::stats::{pg_post_stats_pop, pg_post_stats_push};
 use crate::eval_abi::CSiftPlan;
-use crate::host::{pg_alloc, pg_mcxt_current, pg_pfree, set_err};
+use crate::host::{pg_mcxt_current, pg_pfree, set_err};
 use crate::livebounds_api::{sift_seg_apply_live_bounds, sift_seg_has_live_bounds};
 use crate::par_api::{
     CSiftPar, par_merge_stream_res, par_stream_finish_res, sift_par_finish, sift_par_publish,
@@ -50,22 +50,21 @@ pub(crate) unsafe fn rank_post_block_tf(
     unsafe {
         sift_post_block_tf(pc.cast(), rank, cnt, dst);
         if pg_block_tf_check_on() {
-            let mut raw = ptr::null_mut();
-            crate::try_status!(pg_alloc(
+            let all = match crate::host::pg_alloc_res::<u8>(
                 pg_mcxt_current(),
                 (total_n as usize) + SIFT_KERN_PAD,
                 false,
                 false,
-                &mut raw,
-                err,
-            ));
-            let all = raw.cast::<u8>();
+            ) {
+                Ok(p) => p,
+                Err(e) => return sift_pg_base::guard::write_error(err, &e),
+            };
             pg_post_stats_push();
             sift_post_group_tf(pc.cast(), all);
             pg_post_stats_pop();
             let eq = sift_pg_base::guard::opt_slice(all.add(rank as usize), cnt as usize)
                 == sift_pg_base::guard::opt_slice(dst, cnt as usize);
-            pg_pfree(raw);
+            pg_pfree(all);
             if !eq {
                 let msg = format!("block tf differs from the group tf at rank {rank} of {cnt}");
                 return set_err(err, SiftStatus::ErrInvariant, &msg);

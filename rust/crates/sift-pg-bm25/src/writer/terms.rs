@@ -1,7 +1,7 @@
 use super::CSiftSegmentWriter;
 use super::attrs::{report_write, sw_pad4, write_segfmt};
 use super::sb::{postw_open, start_terms};
-use crate::host::{pg_spool_close, pg_spool_read, pg_spool_rewind, pg_spool_write, set_err};
+use crate::host::{alloc_typed, pg_spool_close, spool_read, spool_rewind, spool_write};
 use crate::seg_abi::{
     CSiftScoreRef, SIFT_FIELD_BASE, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_SEC_POSTINGS,
     SIFT_SEG_POSITIONS, SIFT_SEGFMT_FIELDLIVE, SIFT_TERM_INLINE, SIFT_TERM_POS,
@@ -15,28 +15,23 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub unsafe fn sift_rs_r3_segw_begin_term(
     w: *mut CSiftSegmentWriter,
     term: *const u8,
     len: c_int,
-    out_pw: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut c_void, SiftError> {
     unsafe {
         let w = &mut *w;
         if w.pw.is_null() {
-            let r = if !w.ent.is_null() || w.emit.is_some() {
-                postw_open(w, err)
+            if !w.ent.is_null() || w.emit.is_some() {
+                postw_open(w);
             } else {
-                start_terms(w, err)
-            };
-            if let Err(st) = r {
-                return st;
+                start_terms(w)?;
             }
         }
         if len < 1 || (len as usize) > SIFT_MAX_TERM_BYTES {
-            return set_err(err, SiftStatus::ErrInvariant, "sift: invalid term length");
+            return Err(SiftError::invariant("sift: invalid term length"));
         }
         let b0 = *term;
         let field = if sift_field_term(b0, SIFT_MAX_FIELDS) {
@@ -47,9 +42,8 @@ pub unsafe fn sift_rs_r3_segw_begin_term(
         crate::postw_api::sift_postw_field(w.pw.cast(), field);
         sift_pg_base::guard::copy_opt(term, w.term.as_mut_ptr(), len.max(0) as usize);
         w.termlen = len;
-        *out_pw = w.pw;
+        Ok(w.pw)
     }
-    SiftStatus::Ok
 }
 unsafe extern "C" fn emit_term_trampoline(arg: *mut c_void, info: *const SiftTermInfo) {
     unsafe {
@@ -59,69 +53,38 @@ unsafe extern "C" fn emit_term_trampoline(arg: *mut c_void, info: *const SiftTer
         }
     }
 }
-pub unsafe fn sift_rs_r3_segw_end_term(
-    w: *mut CSiftSegmentWriter,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_r3_segw_end_term(w: *mut CSiftSegmentWriter) -> Result<(), SiftError> {
     unsafe {
         let w = &mut *w;
         if w.emit.is_some() {
-            return seg_postw_emit_term(
-                w.pw,
-                emit_term_trampoline,
-                core::ptr::from_mut(w).cast(),
-                err,
-            );
+            return seg_postw_emit_term(w.pw, emit_term_trampoline, core::ptr::from_mut(w).cast());
         }
         let mut info: SiftTermInfo = sift_pg_base::zero::FromZeros::new_zeroed();
-        crate::try_status!(crate::postw_api::postw_end_term_status(
-            w.pw.cast(),
-            &raw mut info,
-            err
-        ));
+        crate::postw_api::postw_end_term(w.pw.cast(), &raw mut info)?;
         w.postings += u64::from(info.df);
         if !w.ent.is_null() {
             let tlen = w.termlen as u8;
-            crate::try_status!(pg_spool_write(w.ent, (&raw const tlen).cast(), 1, err));
-            crate::try_status!(pg_spool_write(
-                w.ent,
-                w.term.as_ptr().cast(),
-                usize::from(tlen),
-                err
-            ));
-            crate::try_status!(pg_spool_write(
-                w.ent,
-                (&raw const info).cast(),
-                size_of::<SiftTermInfo>(),
-                err,
-            ));
+            spool_write(w.ent, (&raw const tlen).cast(), 1)?;
+            spool_write(w.ent, w.term.as_ptr().cast(), usize::from(tlen))?;
+            spool_write(w.ent, (&raw const info).cast(), size_of::<SiftTermInfo>())?;
             if (info.flags & SIFT_TERM_INLINE) != 0 && (info.flags & SIFT_TERM_POS) != 0 {
-                crate::try_status!(pg_spool_write(
-                    w.ent,
-                    info.inline_pos.cast(),
-                    info.pos_len as usize,
-                    err
-                ));
+                spool_write(w.ent, info.inline_pos.cast(), info.pos_len as usize)?;
             }
             w.nterms += 1;
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let st = crate::dict_api::dict_add_status(
+        crate::dict_api::dict_add(
             w.dw.cast(),
             w.term.as_ptr().cast(),
             w.termlen,
             &raw const info,
-            err,
-        );
-        crate::try_status!(st);
+        )?;
         w.nterms += 1;
-        if (w.nterms & 1023) == 0
-            && let Err(st) = report_write(w, err)
-        {
-            return st;
+        if (w.nterms & 1023) == 0 {
+            report_write(w)?;
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_segw_begin_range(
@@ -132,15 +95,9 @@ pub unsafe fn sift_rs_r3_segw_begin_range(
     rf: *const CSiftScoreRef,
     mcxt: *mut sift_abi::HostMemCtx,
     f21: bool,
-    out_w: &mut *mut CSiftSegmentWriter,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut CSiftSegmentWriter, SiftError> {
     unsafe {
-        let raw =
-            match crate::host::host_alloc_typed::<CSiftSegmentWriter>(mcxt, 1, true, false, err) {
-                Ok(p) => p,
-                Err(st) => return st,
-            };
+        let raw = alloc_typed::<CSiftSegmentWriter>(mcxt, 1, true, false)?;
         let w = &mut *raw;
         w.fmt = write_segfmt(f21);
         w.mcxt = mcxt;
@@ -150,9 +107,8 @@ pub unsafe fn sift_rs_r3_segw_begin_range(
         w.ent = ent;
         w.emit = emit;
         w.emit_arg = emit_arg;
-        *out_w = raw;
+        Ok(raw)
     }
-    SiftStatus::Ok
 }
 pub unsafe fn sift_rs_r3_segw_receive_term(
     w: *mut CSiftSegmentWriter,
@@ -161,91 +117,62 @@ pub unsafe fn sift_rs_r3_segw_receive_term(
     info: *mut SiftTermInfo,
     read_cb: unsafe extern "C" fn(*mut c_void, *mut c_void, usize),
     arg: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut buf = [0u8; 4096];
     unsafe {
         let w = &mut *w;
         let info_ref = &mut *info;
-        if w.pw.is_null()
-            && let Err(st) = start_terms(w, err)
-        {
-            return st;
+        if w.pw.is_null() {
+            start_terms(w)?;
         }
         if (info_ref.flags & SIFT_TERM_INLINE) != 0 {
             info_ref.inline_pos = buf.as_ptr();
             if (info_ref.flags & SIFT_TERM_POS) != 0 {
                 if (info_ref.pos_len as usize) > buf.len() {
-                    return set_err(
-                        err,
-                        SiftStatus::ErrInvariant,
+                    return Err(SiftError::invariant(
                         "sift: oversized inline posting positions",
-                    );
+                    ));
                 }
-                crate::try_status!(crate::host::res_to_status(
-                    seg_call_read_term(read_cb, arg, buf.as_mut_ptr(), info_ref.pos_len as usize),
-                    err,
-                ));
+                seg_call_read_term(read_cb, arg, buf.as_mut_ptr(), info_ref.pos_len as usize)?;
             }
         } else {
-            if let Err(st) = sw_pad4(w.sw, err) {
-                return st;
-            }
+            sw_pad4(w.sw)?;
             info_ref.post_off = seg_sw_tell(w.sw);
             let mut left = info_ref.post_len;
             while left > 0 {
                 let n = (left as usize).min(buf.len());
-                crate::try_status!(crate::host::res_to_status(
-                    seg_call_read_term(read_cb, arg, buf.as_mut_ptr(), n),
-                    err,
-                ));
-                crate::try_status!(crate::host::res_to_status(
-                    seg_sw_write(w.sw, buf.as_ptr().cast(), n),
-                    err,
-                ));
+                seg_call_read_term(read_cb, arg, buf.as_mut_ptr(), n)?;
+                seg_sw_write(w.sw, buf.as_ptr().cast(), n)?;
                 left -= n as u64;
             }
         }
-        let st = crate::dict_api::dict_add_status(w.dw.cast(), term.cast(), len, info, err);
-        crate::try_status!(st);
+        crate::dict_api::dict_add(w.dw.cast(), term.cast(), len, info)?;
         w.nterms += 1;
-        if (w.nterms & 1023) == 0
-            && let Err(st) = report_write(w, err)
-        {
-            return st;
+        if (w.nterms & 1023) == 0 {
+            report_write(w)?;
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
 pub unsafe fn sift_rs_r3_segw_adopt_fst(
     w: *mut CSiftSegmentWriter,
     sp: *mut sift_abi::handles::SiftAggSpec,
     estimate: u64,
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
+) {
     unsafe { seg_dictw_adopt_fst((*w).dw, sp, estimate) };
-    SiftStatus::Ok
 }
 pub unsafe fn sift_rs_r3_segw_range_entry(
     ent: *mut c_void,
     term: *mut u8,
     info: *mut SiftTermInfo,
-    out_len: *mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<c_int, SiftError> {
     unsafe {
         let mut tlen = 0u8;
-        crate::try_status!(pg_spool_read(ent, (&raw mut tlen).cast(), 1, err));
-        crate::try_status!(pg_spool_read(ent, term.cast(), usize::from(tlen), err));
-        crate::try_status!(pg_spool_read(
-            ent,
-            info.cast(),
-            size_of::<SiftTermInfo>(),
-            err
-        ));
-        *out_len = c_int::from(tlen);
+        spool_read(ent, (&raw mut tlen).cast(), 1)?;
+        spool_read(ent, term.cast(), usize::from(tlen))?;
+        spool_read(ent, info.cast(), size_of::<SiftTermInfo>())?;
+        Ok(c_int::from(tlen))
     }
-    SiftStatus::Ok
 }
 pub unsafe fn sift_rs_r3_segw_adopt_range(
     w: *mut CSiftSegmentWriter,
@@ -253,16 +180,13 @@ pub unsafe fn sift_rs_r3_segw_adopt_range(
     ent: *mut c_void,
     nterms: u64,
     rf: *const CSiftScoreRef,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let w = &mut *w;
         let r = &*rf;
         let post_len = sift_pg_core::sys::runtime::spool::sift_spool_len(post.cast());
-        if w.pw.is_null()
-            && let Err(st) = start_terms(w, err)
-        {
-            return st;
+        if w.pw.is_null() {
+            start_terms(w)?;
         }
         let avg_eq = w.rf.avgdl == r.avgdl
             && w.rf
@@ -271,47 +195,31 @@ pub unsafe fn sift_rs_r3_segw_adopt_range(
                 .zip(r.avgdl_ref.iter())
                 .all(|(a, b)| a.to_bits() == b.to_bits());
         if !avg_eq {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
+            return Err(SiftError::invariant(
                 "sift: segment ranges have different average lengths than its documents",
-            );
+            ));
         }
         if post_len > 0 {
-            if let Err(st) = sw_pad4(w.sw, err) {
-                return st;
-            }
-            crate::try_status!(crate::host::res_to_status(
-                seg_sw_write_spool(w.sw, post.cast()),
-                err,
-            ));
+            sw_pad4(w.sw)?;
+            seg_sw_write_spool(w.sw, post.cast())?;
         } else {
             pg_spool_close(post);
         }
-        if let Err(st) = report_write(w, err) {
-            return st;
-        }
+        report_write(w)?;
         let base = seg_sw_tell(w.sw) - post_len;
-        crate::try_status!(pg_spool_rewind(ent, err));
+        spool_rewind(ent)?;
         let mut pos_buf: Vec<u8> = Vec::new();
         for _ in 0..nterms {
             let mut info: SiftTermInfo = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut term = [0u8; SIFT_MAX_TERM_BYTES];
-            let mut tlen = 0;
-            crate::try_status!(sift_rs_r3_segw_range_entry(
-                ent,
-                term.as_mut_ptr(),
-                &raw mut info,
-                &raw mut tlen,
-                err,
-            ));
+            let tlen = sift_rs_r3_segw_range_entry(ent, term.as_mut_ptr(), &raw mut info)?;
             if (info.flags & SIFT_TERM_INLINE) != 0 {
                 if (info.flags & SIFT_TERM_POS) != 0 {
                     let need = info.pos_len as usize;
                     if pos_buf.len() < need {
                         pos_buf.resize(need.max(256), 0);
                     }
-                    crate::try_status!(pg_spool_read(ent, pos_buf.as_mut_ptr().cast(), need, err));
+                    spool_read(ent, pos_buf.as_mut_ptr().cast(), need)?;
                 }
                 info.inline_pos = if pos_buf.is_empty() {
                     ptr::null()
@@ -321,80 +229,51 @@ pub unsafe fn sift_rs_r3_segw_adopt_range(
             } else {
                 info.post_off += base;
             }
-            crate::try_status!(crate::dict_api::dict_add_status(
-                w.dw.cast(),
-                term.as_ptr().cast(),
-                tlen,
-                &raw const info,
-                err
-            ));
+            crate::dict_api::dict_add(w.dw.cast(), term.as_ptr().cast(), tlen, &raw const info)?;
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
 pub unsafe fn sift_rs_r3_segw_finish(
     w: *mut CSiftSegmentWriter,
     entry: *mut SiftSegEntry,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let w = &mut *w;
-        if w.pw.is_null()
-            && let Err(st) = start_terms(w, err)
-        {
-            return st;
+        if w.pw.is_null() {
+            start_terms(w)?;
         }
         w.hdr.sections[SIFT_SEC_POSTINGS].len =
             seg_sw_tell(w.sw) - w.hdr.sections[SIFT_SEC_POSTINGS].off;
-        if let Err(st) = report_write(w, err) {
-            return st;
-        }
-        let mut nslots = 0;
-        let st = crate::dict_api::dict_writer_finish_status(
-            w.dw.cast(),
-            &raw mut w.hdr,
-            &mut nslots,
-            err,
-        );
-        crate::try_status!(st);
-        if let Err(st) = report_write(w, err) {
-            return st;
-        }
+        report_write(w)?;
+        let nslots = crate::dict_api::dict_writer_finish(w.dw.cast(), &raw mut w.hdr)?;
+        report_write(w)?;
         let (mut ext, mut n) = (ptr::null_mut(), 0);
-        crate::try_status!(crate::host::res_to_status(
-            seg_sw_finish(w.sw, &raw mut ext, &raw mut n),
-            err,
-        ));
+        seg_sw_finish(w.sw, &raw mut ext, &raw mut n)?;
         let nsb = w.hdr.sb_hi - w.hdr.sb_lo + 1;
         if !w.liverows.is_null() {
             let fields = w.fmt >= SIFT_SEGFMT_FIELDLIVE && w.nf > 0;
-            crate::try_status!(crate::host::res_to_status(
-                seg_live2_write(
-                    w.wt,
-                    w.seg_gen,
-                    nsb,
-                    nslots,
-                    w.reg.cast(),
-                    w.liverows.cast(),
-                    fields,
-                    &raw mut w.hdr.live_first,
-                    &raw mut w.hdr.live_npages,
-                ),
-                err,
-            ));
+            seg_live2_write(
+                w.wt,
+                w.seg_gen,
+                nsb,
+                nslots,
+                w.reg.cast(),
+                w.liverows.cast(),
+                fields,
+                &raw mut w.hdr.live_first,
+                &raw mut w.hdr.live_npages,
+            )?;
             w.liverows = ptr::null_mut();
         } else {
-            crate::try_status!(crate::host::res_to_status(
-                seg_live_write(
-                    w.wt,
-                    w.seg_gen,
-                    nsb,
-                    w.ndocs,
-                    &raw mut w.hdr.live_first,
-                    &raw mut w.hdr.live_npages,
-                ),
-                err,
-            ));
+            seg_live_write(
+                w.wt,
+                w.seg_gen,
+                nsb,
+                w.ndocs,
+                &raw mut w.hdr.live_first,
+                &raw mut w.hdr.live_npages,
+            )?;
         }
         w.hdr.seg_gen = w.seg_gen;
         w.hdr.ndocs = w.ndocs;
@@ -405,10 +284,7 @@ pub unsafe fn sift_rs_r3_segw_finish(
         for i in 0..(n.max(0) as usize) {
             blocks += u64::from((*ext.add(i)).nblocks);
         }
-        let hdr_blk = match seg_wt_write_seghdr(w.wt, &raw const w.hdr, ext, n) {
-            Ok(b) => b,
-            Err(e) => return sift_pg_base::guard::write_error(err, &e),
-        };
+        let hdr_blk = seg_wt_write_seghdr(w.wt, &raw const w.hdr, ext, n)?;
         *entry = SiftSegEntry {
             seg_gen: w.seg_gen,
             kind: SIFT_SEG_IMMUTABLE,
@@ -424,11 +300,8 @@ pub unsafe fn sift_rs_r3_segw_finish(
             bytes: blocks * (BLCKSZ as u64),
         };
         if let Some(close_cb) = w.attr.close {
-            crate::try_status!(crate::host::res_to_status(
-                seg_call_attr_close(close_cb, w.attr.arg),
-                err,
-            ));
+            seg_call_attr_close(close_cb, w.attr.arg)?;
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }

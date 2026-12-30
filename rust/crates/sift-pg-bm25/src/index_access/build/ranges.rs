@@ -138,24 +138,21 @@ pub(crate) fn ranges_stitch_impl(
         if rinfo.external_fst {
             bm25a_ranges_segw_ext_fst(sw);
         }
-        let mut next = 0i32;
-        while next < rinfo.nranges {
-            if bm25a_ranges_spin_op(shared, SPIN_RANGE_FIN_POLL, next) != 0 {
-                ranges_stitch_one_rs(shared, sw, rinfo.seg_gen, next)?;
-                next += 1;
-            } else if budget > 0
-                && budget >= rinfo.writer_mem
-                && bm25a_ranges_spin_op(shared, SPIN_RANGE_TAKEN_POLL, next) == 0
-            {
-                let i = bm25a_ranges_spin_op(shared, SPIN_TAKE_RANGE, rinfo.seg_gen);
-                if i >= 0 {
-                    ranges_write_one_rs(shared, index, rinfo.seg_gen, i, budget)?;
-                } else {
-                    bm25a_ranges_wait_try(shared, WAIT_RANGE_FIN, next)?;
+        for next in 0..rinfo.nranges {
+            while bm25a_ranges_spin_op(shared, SPIN_RANGE_FIN_POLL, next) == 0 {
+                if budget > 0
+                    && budget >= rinfo.writer_mem
+                    && bm25a_ranges_spin_op(shared, SPIN_RANGE_TAKEN_POLL, next) == 0
+                {
+                    let i = bm25a_ranges_spin_op(shared, SPIN_TAKE_RANGE, rinfo.seg_gen);
+                    if i >= 0 {
+                        ranges_write_one_rs(shared, index, rinfo.seg_gen, i, budget)?;
+                        continue;
+                    }
                 }
-            } else {
                 bm25a_ranges_wait_try(shared, WAIT_RANGE_FIN, next)?;
             }
+            ranges_stitch_one_rs(shared, sw, rinfo.seg_gen, next)?;
         }
         ranges_stitch_finish_rs(shared, sw, rinfo.seg_gen, rinfo.external_fst, entry)
     }

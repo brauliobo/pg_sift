@@ -1,9 +1,8 @@
 use crate::SiftSegEntry;
 use crate::host::{
-    host_in_temp_mcxt, pg_alloc, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_pfree,
-    pg_spool_budget, pg_spool_close,
+    host_in_temp_mcxt, mcxt_create, pg_alloc_res, pg_mcxt_current, pg_mcxt_delete, pg_pfree,
+    pg_spool_close, spool_budget, spool_open, spool_shared_named, unwrap_or_raise,
 };
-use crate::query_api::{check_r3, checked_call};
 /// C-ABI mirror of `RunHome` in `src/bm25/runs.h`.
 pub use crate::runs::CRunHome;
 use crate::runs::io::io_varint_rs;
@@ -20,7 +19,8 @@ use crate::writer::{CSiftSegmentWriter, sift_segw_spool, sift_segw_track, sift_s
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostWriteTarget, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostWriteTarget};
+use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::shm::bm25_runs::{
@@ -53,10 +53,8 @@ pub struct CSiftRunPlan {
 }
 sift_pg_base::from_zeros!(CSiftRunPlan);
 use crate::dispatch::eval::runs_report_progress;
-use crate::dispatch::io::{
-    pg_attr_src_try, pg_seg_postings_knob, pg_spool_limit_resident, pg_spool_open,
-};
-pub(super) use crate::dispatch::io::{pg_spool_delete, pg_spool_shared_named, runs_spool_export};
+pub(super) use crate::dispatch::io::pg_spool_delete;
+use crate::dispatch::io::{pg_attr_src_try, pg_seg_postings_knob, pg_spool_limit_resident};
 use crate::dispatch::pg_chunk_mcxt;
 #[cfg(feature = "testing")]
 pub(super) use crate::dispatch::pg_mcxt_allocated;
@@ -112,12 +110,8 @@ pub unsafe fn run_new(
     nfields: c_int,
 ) -> *mut CSiftRun {
     unsafe {
-        let mut raw = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
         let total = size_of::<CSiftRun>() + (nfields.max(0) as usize) * size_of::<u64>();
-        let st = pg_alloc(mcxt, total, true, false, &mut raw, &mut eb);
-        check_r3(st, &eb);
-        let run = raw.cast::<CSiftRun>();
+        let run = unwrap_or_raise(pg_alloc_res::<CSiftRun>(mcxt, total, true, false));
         (*run).nfields = nfields;
         (*run).resident_limit = usize::MAX;
         (*run).fileset = fileset;
@@ -154,58 +148,38 @@ pub unsafe fn run_new_home(
         run
     }
 }
-pub(crate) unsafe fn run_open_write_status(
-    run: *mut CSiftRun,
-    out: *mut *mut c_void,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn run_open_write_res(run: *mut CSiftRun) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let mut sp = ptr::null_mut();
-        if !(*run).fileset.is_null() {
+        let sp = if !(*run).fileset.is_null() {
             let name = fmt_run_file_stack((*run).worker, (*run).id);
-            crate::try_status!(pg_spool_shared_named(
-                (*run).arena,
-                (*run).fileset,
-                name.as_ptr().cast(),
-                &mut sp,
-                eb,
-            ));
+            let sp = spool_shared_named((*run).arena, (*run).fileset, name.as_ptr().cast())?;
             pg_spool_limit_resident(sp.cast(), (*run).resident_limit);
+            sp
         } else {
             let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(pg_chunk_mcxt(run.cast()));
-            let st = pg_spool_budget(0, &mut sp, eb);
+            let res = spool_budget(0);
             drop(_old_mcxt);
-            sift_pg_base::try_status!(st);
-        }
+            res?
+        };
         (*run).spool = sp;
-        *out = sp;
-        SiftStatus::Ok
+        Ok(sp)
     }
 }
 pub unsafe fn run_open_write(run: *mut CSiftRun) -> *mut c_void {
-    let mut sp = ptr::null_mut();
-    unsafe { checked_call(|eb| run_open_write_status(run, &mut sp, eb)) };
-    sp
+    unwrap_or_raise(unsafe { run_open_write_res(run) })
 }
-pub(crate) unsafe fn run_open_read_status(
-    run: *mut CSiftRun,
-    out: *mut *mut c_void,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn run_open_read_res(run: *mut CSiftRun) -> Result<*mut c_void, SiftError> {
     unsafe {
         if (*run).spool.is_null() {
             let name = fmt_run_file_stack((*run).worker, (*run).id);
-            crate::try_status!(pg_spool_open(
+            (*run).spool = spool_open(
                 (*run).arena,
                 (*run).fileset,
                 name.as_ptr().cast(),
                 (*run).storage,
-                &raw mut (*run).spool,
-                eb,
-            ));
+            )?;
         }
-        *out = (*run).spool;
-        SiftStatus::Ok
+        Ok((*run).spool)
     }
 }
 fn run_close_local(run: &mut CSiftRun) {
@@ -225,69 +199,41 @@ pub unsafe fn runs_run_release(run: *mut CSiftRun) {
         (*run).spool = ptr::null_mut();
     }
 }
-unsafe fn merge_to_run_status(
+unsafe fn merge_to_run_res(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
     budget: usize,
     home: *mut CRunHome,
-    out_run: *mut *mut CSiftRun,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut CSiftRun, SiftError> {
     unsafe {
         let out = run_new_home(pg_mcxt_current(), home, (**runs).nfields);
-        let mut cxt = ptr::null_mut();
-        crate::try_status!(pg_mcxt_create(
-            pg_mcxt_current(),
-            c"sift run merge".as_ptr(),
-            true,
-            &mut cxt,
-            eb,
-        ));
+        let cxt = mcxt_create(pg_mcxt_current(), c"sift run merge", true)?;
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt);
-        let res = (|| -> SiftStatus {
-            let mut mo = CMergeOut::default();
-            mo.run = out;
-            mo.home = home;
-            let (mut positions, mut rd) = (false, ptr::null_mut());
-            crate::try_status!(sift_rs_r3_io_init_write(&raw mut mo.io, out, budget, eb));
-            crate::try_status!(sift_rs_r3_runs_open_readers(
-                runs,
-                nruns,
-                budget,
-                &mut positions,
-                &raw mut (*out).ndocs,
-                &mut rd,
-                eb,
-            ));
-            if let Err(s) = io_varint_rs(&mut mo.io, (*out).ndocs, eb) {
-                return s;
-            }
-            if let Err(s) = io_varint_rs(&mut mo.io, u64::from(positions), eb) {
-                return s;
-            }
-            if let Err(s) = io_varint_rs(&mut mo.io, (*rd).nf as u64, eb) {
-                return s;
-            }
-            if let Err(s) = io_varint_rs(&mut mo.io, u64::from((*rd).attr_layout), eb) {
-                return s;
-            }
-            crate::try_status!(sift_rs_r3_runs_merge_readers(
-                rd, nruns, positions, &mut mo, eb
-            ));
+        let res = (|| -> Result<*mut CSiftRun, SiftError> {
+            let mut mo = CMergeOut {
+                run: out,
+                home,
+                ..CMergeOut::default()
+            };
+            sift_rs_r3_io_init_write(&raw mut mo.io, out, budget)?;
+            let (rd, positions, ndocs) = sift_rs_r3_runs_open_readers(runs, nruns, budget)?;
+            (*out).ndocs = ndocs;
+            io_varint_rs(&mut mo.io, ndocs)?;
+            io_varint_rs(&mut mo.io, u64::from(positions))?;
+            io_varint_rs(&mut mo.io, (*rd).nf as u64)?;
+            io_varint_rs(&mut mo.io, u64::from((*rd).attr_layout))?;
+            sift_rs_r3_runs_merge_readers(rd, nruns, positions, &mut mo)?;
             (*home).merge_done += (*out).ndocs;
             if let Some(cb) = (*home).progress
                 && (*home).merge_total > 0
             {
-                crate::try_status!(crate::host::res_to_status(
-                    runs_report_progress(
-                        cb,
-                        (*home).merge_done.min((*home).merge_total),
-                        (*home).merge_total,
-                    ),
-                    eb,
-                ));
+                runs_report_progress(
+                    cb,
+                    (*home).merge_done.min((*home).merge_total),
+                    (*home).merge_total,
+                )?;
             }
-            crate::try_status!(sift_rs_r3_run_finish(out, &raw mut mo.io, eb));
+            sift_rs_r3_run_finish(out, &raw mut mo.io)?;
             let nf = (*rd).nf as usize;
             let out_fdl = out.add(1).cast::<u64>();
             for &r in opt_slice(runs, nruns.max(0) as usize) {
@@ -301,20 +247,17 @@ unsafe fn merge_to_run_status(
                         sift_pg_core::sys::runtime::spool::sift_spool_resident((*r).storage),
                     );
                 }
-                run_close_local(&mut *(r));
+                run_close_local(&mut *r);
                 pg_pfree(r);
             }
             if (*home).resident_budget != 0 {
                 (*home).resident_used +=
                     sift_pg_core::sys::runtime::spool::sift_spool_resident((*out).storage);
             }
-            SiftStatus::Ok
+            Ok(out)
         })();
         drop(_old_mcxt);
         pg_mcxt_delete(cxt);
-        if res == SiftStatus::Ok {
-            *out_run = out;
-        }
         res
     }
 }
@@ -324,23 +267,7 @@ pub unsafe fn sift_merge_to_run(
     budget: usize,
     home: *mut CRunHome,
 ) -> *mut CSiftRun {
-    let mut out = ptr::null_mut();
-    unsafe { checked_call(|eb| merge_to_run_status(runs, nruns, budget, home, &mut out, eb)) };
-    out
-}
-struct ShrinkCtx {
-    budget: usize,
-    home: *mut CRunHome,
-}
-unsafe fn shrink_merge_cb(
-    arg: *mut c_void,
-    sel: *mut *mut CSiftRun,
-    n: c_int,
-    out: *mut *mut CSiftRun,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    let sc = arg.cast::<ShrinkCtx>();
-    unsafe { merge_to_run_status(sel, n, (*sc).budget, (*sc).home, out, &mut *eb) }
+    unwrap_or_raise(unsafe { merge_to_run_res(runs, nruns, budget, home) })
 }
 pub unsafe fn sift_shrink_work(
     runs: *mut *mut CSiftRun,
@@ -351,21 +278,13 @@ pub unsafe fn sift_shrink_work(
     if nruns <= target {
         return 0;
     }
-    let mut docs_raw = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
     unsafe {
-        check_r3(
-            pg_alloc(
-                pg_mcxt_current(),
-                (nruns as usize) * size_of::<u64>(),
-                false,
-                false,
-                &mut docs_raw,
-                &mut eb,
-            ),
-            &eb,
-        );
-        let docs = docs_raw.cast::<u64>();
+        let docs = unwrap_or_raise(pg_alloc_res::<u64>(
+            pg_mcxt_current(),
+            (nruns as usize) * size_of::<u64>(),
+            false,
+            false,
+        ));
         for i in 0..(nruns as usize) {
             *docs.add(i) = (**runs.add(i)).ndocs;
         }
@@ -375,7 +294,7 @@ pub unsafe fn sift_shrink_work(
             target,
             sift_merge_fanin(budget),
         );
-        pg_pfree(docs_raw);
+        pg_pfree(docs);
         work
     }
 }
@@ -389,19 +308,15 @@ pub unsafe fn sift_shrink_runs(
     if nruns <= target {
         return nruns;
     }
-    let mut sc = ShrinkCtx { budget, home };
-    unsafe {
-        crate::query_api::checked_result(|| {
-            sift_rs_r3_runs_shrink(
-                opt_slice_mut(runs, nruns.max(0) as usize),
-                nruns,
-                target,
-                sift_merge_fanin(budget),
-                (&raw mut sc).cast(),
-                shrink_merge_cb,
-            )
-        })
-    };
+    unwrap_or_raise(unsafe {
+        sift_rs_r3_runs_shrink(
+            opt_slice_mut(runs, nruns.max(0) as usize),
+            nruns,
+            target,
+            sift_merge_fanin(budget),
+            |sel, n| merge_to_run_res(sel, n, budget, home),
+        )
+    });
     target
 }
 #[allow(clippy::too_many_arguments)]
@@ -446,23 +361,9 @@ pub(super) unsafe fn runs_open_and_begin(
     mcxt: *mut HostMemCtx,
     progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     arg: *mut c_void,
-    eb: &mut SiftErrBuf,
-) -> (SiftStatus, *mut CRunReader, bool, CMergeOut) {
+) -> Result<(*mut CRunReader, bool, CMergeOut), SiftError> {
     unsafe {
-        let (mut positions, mut ndocs, mut rd) = (false, 0u64, ptr::null_mut());
-        let mut mo = CMergeOut::default();
-        let st = sift_rs_r3_runs_open_readers(
-            runs,
-            nruns,
-            budget,
-            &mut positions,
-            &mut ndocs,
-            &mut rd,
-            eb,
-        );
-        if st != SiftStatus::Ok {
-            return (st, ptr::null_mut(), false, mo);
-        }
+        let (rd, positions, _ndocs) = sift_rs_r3_runs_open_readers(runs, nruns, budget)?;
         let sw = runs_segw_begin(
             wt,
             seg_gen,
@@ -474,10 +375,13 @@ pub(super) unsafe fn runs_open_and_begin(
             budget,
             (**runs).arena,
         );
-        mo.budget = budget;
-        mo.sw = sw.cast();
+        let mo = CMergeOut {
+            budget,
+            sw: sw.cast(),
+            ..CMergeOut::default()
+        };
         sift_segw_track(&mut *sw, progress, arg);
-        (SiftStatus::Ok, rd, positions, mo)
+        Ok((rd, positions, mo))
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -493,35 +397,34 @@ pub unsafe fn sift_runs_write_tracked(
     arg: *mut c_void,
 ) {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        let st = host_in_temp_mcxt(c"sift run merge", true, |cxt, _e| {
-            let (st1, rd, positions, mut mo) = runs_open_and_begin(
-                runs,
-                nruns,
-                budget,
-                wt,
-                seg_gen,
-                ref_p,
-                cxt.cast(),
-                progress,
-                arg,
-                &mut eb,
-            );
-            sift_pg_base::try_status!(st1);
-            sift_segw_spool(
-                &mut *mo.sw.cast::<CSiftSegmentWriter>(),
-                sift_merge_term_bytes(budget),
-            );
-            crate::try_status!(sift_rs_r3_runs_merge_readers(
-                rd, nruns, positions, &mut mo, &mut eb
-            ));
-            sift_segw_finish(mo.sw.cast(), entry);
-            for i in 0..(nruns as usize) {
-                run_close_local(&mut *(*runs.add(i)));
-            }
-            SiftStatus::Ok
-        });
-        check_r3(st, &eb);
+        let res = host_in_temp_mcxt(
+            c"sift run merge",
+            true,
+            |cxt, _e| -> Result<(), SiftError> {
+                let (rd, positions, mut mo) = runs_open_and_begin(
+                    runs,
+                    nruns,
+                    budget,
+                    wt,
+                    seg_gen,
+                    ref_p,
+                    cxt.cast(),
+                    progress,
+                    arg,
+                )?;
+                sift_segw_spool(
+                    &mut *mo.sw.cast::<CSiftSegmentWriter>(),
+                    sift_merge_term_bytes(budget),
+                );
+                sift_rs_r3_runs_merge_readers(rd, nruns, positions, &mut mo)?;
+                sift_segw_finish(mo.sw.cast(), entry);
+                for i in 0..(nruns as usize) {
+                    run_close_local(&mut *(*runs.add(i)));
+                }
+                Ok(())
+            },
+        );
+        unwrap_or_raise(res);
     }
 }
 pub unsafe extern "C" fn sift_runs_write(

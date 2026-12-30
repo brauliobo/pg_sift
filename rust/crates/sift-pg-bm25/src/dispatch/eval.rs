@@ -539,9 +539,8 @@ pub(crate) unsafe fn rank_hitspill_begin(
 ) -> Result<*mut c_void, SiftError> {
     #[cfg(feature = "host-pg")]
     {
-        sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
-            crate::entry::cache_api::hitspill_begin_st(mcxt, work_mem_kb, ordered, out, eb)
-        })
+        unsafe { crate::entry::cache_api::hitspill_begin(mcxt, work_mem_kb, ordered) }
+            .map(|p| p.cast())
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -558,9 +557,7 @@ pub(crate) unsafe fn rank_hitspill_put(
 ) -> Result<(), SiftError> {
     #[cfg(feature = "host-pg")]
     {
-        sift_pg_base::guard::call_host(|eb| unsafe {
-            crate::entry::cache_api::hitspill_put_st(s.cast(), key, root, score, eb)
-        })
+        unsafe { crate::entry::cache_api::hitspill_put(s.cast(), key, root, score) }
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -572,9 +569,7 @@ pub(crate) unsafe fn rank_hitspill_put(
 pub(crate) unsafe fn rank_hitspill_finish(s: *mut c_void) -> Result<(), SiftError> {
     #[cfg(feature = "host-pg")]
     {
-        sift_pg_base::guard::call_host(|eb| unsafe {
-            crate::entry::cache_api::hitspill_finish_st(s.cast(), eb)
-        })
+        unsafe { crate::entry::cache_api::hitspill_finish(s.cast()) }
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -591,9 +586,7 @@ pub(crate) unsafe fn rank_hitspill_next_pair(
 ) -> Result<bool, SiftError> {
     #[cfg(feature = "host-pg")]
     {
-        sift_pg_base::guard::host_out(false, |out_ok, eb| unsafe {
-            crate::entry::cache_api::hitspill_next_pair_st(s.cast(), key, root, score, out_ok, eb)
-        })
+        unsafe { crate::entry::cache_api::hitspill_next_pair(s.cast(), key, root, score) }
     }
     #[cfg(not(feature = "host-pg"))]
     {

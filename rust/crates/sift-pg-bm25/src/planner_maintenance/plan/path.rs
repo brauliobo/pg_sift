@@ -1,7 +1,7 @@
 use crate::planner_maintenance::plan::ast::{
     NT_OPEXPR, SIFT_ATTR_MAXCOLS, SIFT_MODE_COUNT, SIFT_MODE_RANKED, SIFT_PRIV_GATE,
-    SIFT_PRIV_GATE_TO, SIFT_PRIV_K, bms_is_singleton, list_append, list_len, list_nth,
-    make_float8_const, make_int4_const, make_int8_const, make_oid_const, node_inspect,
+    SIFT_PRIV_GATE_TO, SIFT_PRIV_K, bms_is_singleton, list_append, list_iter, list_len,
+    list_ptr_at, make_float8_const, make_int4_const, make_int8_const, make_oid_const, node_inspect,
     planner_globals, root_info,
 };
 use crate::planner_maintenance::plan::attr::{FilterEst, filter_estimate};
@@ -133,18 +133,15 @@ pub(crate) fn query_estimate(
 fn qual_query_exprs(path: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgList, SiftError> {
     let pi = node_inspect(path);
     let mut queries = ptr::null_mut();
-    let nic = list_len(pi.detail.cast());
-    for i in 0..nic {
-        let ic =
-            crate::planner_maintenance::plan::ast::index_clause_info(list_nth(pi.detail.cast(), i));
-        let nq = list_len(ic.quals);
-        for j in 0..nq {
-            let clause = node_inspect(list_nth(ic.quals, j)).child;
+    for item in list_iter(pi.detail.cast()) {
+        let ic = crate::planner_maintenance::plan::ast::index_clause_info(item);
+        for q in list_iter(ic.quals) {
+            let clause = node_inspect(q).child;
             let ci = node_inspect(clause);
             if ci.tag != NT_OPEXPR {
                 return Ok(ptr::null_mut());
             }
-            queries = list_append(queries, list_nth(ci.child.cast(), 1))?;
+            queries = list_append(queries, list_ptr_at(ci.child.cast(), 1))?;
         }
     }
     Ok(queries)
@@ -490,7 +487,7 @@ pub(crate) fn cheaper(
     let g = planner_globals();
     let cost_of = |p: *mut sift_abi::PgNode| -> Result<f64, SiftError> {
         let pi = node_inspect(p);
-        let k_c = node_inspect(list_nth(pi.detail.cast(), SIFT_PRIV_K as usize));
+        let k_c = node_inspect(list_ptr_at(pi.detail.cast(), SIFT_PRIV_K as usize));
         let hinted = (k_c.value as i64) > 0;
         Ok(if hinted && pi.number == 0 {
             pi.startup + pi.rows * g.cpu_tuple_cost
@@ -655,8 +652,8 @@ pub(super) fn unknown_query_path(
     host::attach_child(
         cp,
         filter,
-        list_nth(priv_l.cast(), SIFT_PRIV_GATE as usize),
-        list_nth(priv_l.cast(), SIFT_PRIV_GATE_TO as usize),
+        list_ptr_at(priv_l.cast(), SIFT_PRIV_GATE as usize),
+        list_ptr_at(priv_l.cast(), SIFT_PRIV_GATE_TO as usize),
         from,
         to,
     )?;

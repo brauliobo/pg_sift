@@ -71,7 +71,8 @@ pub(crate) use crate::seg_abi::{
 pub(crate) use host::{catalog as catalog_oids, settings as planner_globals};
 pub(crate) use host::{idx_info, index_clause_info, node_info as node_inspect, root_info};
 pub(crate) use host::{
-    list_len, list_nth, list_nth_int, list_nth_oid, list_set_nth, list_set_nth_int,
+    list_int_at, list_iter, list_len, list_oid_first, list_pair, list_ptr_at, list_set_nth,
+    list_set_nth_int,
 };
 pg_function!(list_append(list: *mut sift_abi::PgList, elem: *mut sift_abi::PgNode) -> *mut sift_abi::PgList => pg::lappend(list, elem.cast()));
 pg_function!(list_concat(a: *mut sift_abi::PgList, b: *mut sift_abi::PgList) -> *mut sift_abi::PgList => pg::list_concat(a, b));

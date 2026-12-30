@@ -5,15 +5,16 @@ use crate::fst::{
     sift_rs_fst_scan_collect,
 };
 use crate::host::{
-    host_alloc_zero_checked, pg_mcxt_current, pg_pfree, pg_spool_close, pg_spool_write,
+    host_alloc_zero_checked, pg_mcxt_current, pg_pfree, pg_spool_close, spool_write,
+    unwrap_or_raise,
 };
 use crate::posblk::sift_rs_vec_u8_free;
-use crate::query_api::checked_call;
-use crate::query_api::{check_bm25, check_r3};
+use crate::query_api::check_bm25;
 use crate::{SiftFst, SiftQNode};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_host::SiftError;
 const FST_FLUSH_CHUNK: usize = 4096;
 /// C-ABI mirror of `SiftFstHeader` in `src/bm25/dict/fst.h`.
 #[repr(C)]
@@ -33,29 +34,23 @@ pub struct CSiftFstBuilder {
 }
 use crate::dispatch::io::pos_sr_read_try;
 use crate::dispatch::sift_bm25_host_fst_block_cb_try;
-pub(crate) unsafe fn fst_flush_chunk_status(
-    b: *mut CSiftFstBuilder,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn fst_flush_chunk(b: *mut CSiftFstBuilder) -> Result<(), SiftError> {
     let mut ptr_u8 = ptr::null_mut();
     let mut len: usize = 0;
     let mut cap: usize = 0;
     unsafe {
         sift_rs_fst_builder_take_chunk((*b).rs, &mut ptr_u8, &mut len, &mut cap);
-        let st = if len > 0 && !ptr_u8.is_null() {
+        let res = if len > 0 && !ptr_u8.is_null() {
             if !(*b).sw.is_null() {
-                crate::host::res_to_status(
-                    crate::dispatch::io::seg_sw_write((*b).sw, ptr_u8.cast(), len),
-                    eb,
-                )
+                crate::dispatch::io::seg_sw_write((*b).sw, ptr_u8.cast(), len)
             } else {
-                pg_spool_write((*b).spool, ptr_u8.cast(), len, eb)
+                spool_write((*b).spool, ptr_u8.cast(), len)
             }
         } else {
-            SiftStatus::Ok
+            Ok(())
         };
         sift_rs_vec_u8_free(ptr_u8, len, cap);
-        st
+        res
     }
 }
 pub unsafe fn sift_fst_builder_stream(
@@ -68,24 +63,18 @@ pub unsafe fn sift_fst_builder_stream(
         b
     }
 }
-pub(crate) unsafe fn fst_builder_add_status(
+pub(crate) unsafe fn fst_builder_add(
     b: *mut CSiftFstBuilder,
     term: *const c_char,
     len: c_int,
     val: u64,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        crate::try_status!(crate::guard::run_ffi(eb, || sift_rs_fst_builder_add(
-            (*b).rs,
-            term,
-            len,
-            val
-        )));
+        sift_rs_fst_builder_add((*b).rs, term, len, val)?;
         if sift_rs_fst_builder_buffered((*b).rs) >= FST_FLUSH_CHUNK {
-            return fst_flush_chunk_status(b, eb);
+            return fst_flush_chunk(b);
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_fst_builder_add(
@@ -94,7 +83,7 @@ pub unsafe fn sift_fst_builder_add(
     len: c_int,
     val: u64,
 ) {
-    unsafe { checked_call(|eb| fst_builder_add_status(b, term, len, val, eb)) };
+    unwrap_or_raise(unsafe { fst_builder_add(b, term, len, val) });
 }
 pub unsafe fn sift_fst_builder_bytes(b: &CSiftFstBuilder) -> u64 {
     unsafe { sift_rs_fst_builder_bytes(b.rs) }
@@ -109,16 +98,15 @@ pub(crate) unsafe fn sift_fst_builder_abort(b: *mut CSiftFstBuilder) {
     }
 }
 pub unsafe fn sift_fst_builder_finish_stream(b: *mut CSiftFstBuilder) -> u64 {
-    let mut eb = SiftErrBuf::default();
-    let (st, bytes) = unsafe {
+    let (res, bytes) = unsafe {
         sift_rs_fst_builder_seal((*b).rs);
-        let st = fst_flush_chunk_status(b, &mut eb);
+        let res = fst_flush_chunk(b);
         let bytes = sift_rs_fst_builder_written((*b).rs);
         sift_rs_fst_builder_drop((*b).rs);
         pg_pfree(b);
-        (st, bytes)
+        (res, bytes)
     };
-    check_r3(st, &eb);
+    unwrap_or_raise(res);
     bytes
 }
 pub unsafe fn sift_fst_open_mem(data: *const u8, len: u64, mcxt: *mut HostMemCtx) -> *mut SiftFst {

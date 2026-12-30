@@ -145,7 +145,10 @@ fn verify_disjoint_pair(
         let hi = a_hi.min(b_hi);
         let mut da = <CSiftDocChunk as FromZeros>::new_zeroed();
         let mut db = <CSiftDocChunk as FromZeros>::new_zeroed();
-        while sb <= hi {
+        loop {
+            if sb > hi {
+                break;
+            }
             let ok_a = run_eb(|eb| seg_docs_next_rs(&mut *seg_a, sb, &mut da, eb))?;
             if !ok_a || da.sb > hi {
                 break;
@@ -243,7 +246,10 @@ pub(crate) fn verify_step_segment(
                 }
                 let hi = rhi.min(seg_sb_hi);
                 let mut sb = rlo.max(seg_sb_lo);
-                while sb <= hi && !clash {
+                loop {
+                    if sb > hi || clash {
+                        break;
+                    }
                     let ok = run_eb(|eb| seg_docs_next_rs(&mut *seg, sb, &mut dc, eb))?;
                     if !ok || dc.sb > hi {
                         break;

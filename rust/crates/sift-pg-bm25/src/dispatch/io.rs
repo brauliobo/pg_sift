@@ -13,20 +13,22 @@ use sift_pg_core::sys::runtime::spool::{
     sift_spool_rewind, sift_spool_seek, sift_spool_shared, sift_spool_write,
 };
 /* ---- Spool (direct C calls under pg_try) & LZ4 (op 21) ---- */
-crate::dispatch::bm25_try_fns! {
-    out pg_spool_budget(bytes: usize) -> *mut c_void => sift_spool_budget(bytes).cast();
-    out pg_spool_shared_named(arena: *mut c_void, fileset: *mut sift_abi::handles::FileSet, name: *const c_char) -> *mut c_void
+crate::dispatch::bm25_res_fns! {
+    spool_budget(bytes: usize) -> *mut c_void => sift_spool_budget(bytes).cast();
+    spool_shared_named(arena: *mut c_void, fileset: *mut sift_abi::handles::FileSet, name: *const c_char) -> *mut c_void
         => sift_spool_shared(arena.cast(), fileset.cast(), name).cast();
-    out pg_spool_open(arena: *mut c_void, fileset: *mut sift_abi::handles::FileSet, name: *const c_char, storage: CSiftSpoolRef) -> *mut c_void
+    spool_open(arena: *mut c_void, fileset: *mut sift_abi::handles::FileSet, name: *const c_char, storage: CSiftSpoolRef) -> *mut c_void
         => sift_spool_open(arena.cast(), fileset.cast(), name, storage).cast();
-    out seg_spool_pool(pool: *mut CSiftSpoolPool) -> *mut c_void => sift_spool_pool(pool).cast();
-    out runs_spool_export(sp: *mut sift_abi::handles::SiftAggSpec) -> CSiftSpoolRef => sift_spool_export(sp.cast());
+    spool_pool(pool: *mut CSiftSpoolPool) -> *mut c_void => sift_spool_pool(pool).cast();
+    spool_export(sp: *mut sift_abi::handles::SiftAggSpec) -> CSiftSpoolRef => sift_spool_export(sp.cast());
+    spool_write(s: *mut c_void, src: *const u8, bytes: usize) -> () => sift_spool_write(s.cast(), src.cast(), bytes);
+    spool_read(s: *mut c_void, dst: *mut u8, bytes: usize) -> () => sift_spool_read(s.cast(), dst.cast(), bytes);
+    spool_seek(s: *mut c_void, off: u64) -> () => sift_spool_seek(s.cast(), off);
+    spool_rewind(s: *mut c_void) -> () => sift_spool_rewind(s.cast());
 }
-crate::dispatch::bm25_try_fns! {
-    void pg_spool_write(s: *mut c_void, src: *const u8, bytes: usize) => sift_spool_write(s.cast(), src.cast(), bytes);
-    void pg_spool_read(s: *mut c_void, dst: *mut u8, bytes: usize) => sift_spool_read(s.cast(), dst.cast(), bytes);
-    void pg_spool_seek(s: *mut c_void, off: u64) => sift_spool_seek(s.cast(), off);
-    void pg_spool_rewind(s: *mut c_void) => sift_spool_rewind(s.cast());
+#[inline]
+pub(crate) unsafe fn spool_shared(arena: *mut c_void) -> Result<*mut c_void, sift_host::SiftError> {
+    unsafe { spool_shared_named(arena, ptr::null_mut(), ptr::null()) }
 }
 #[inline]
 pub(crate) unsafe fn pg_spool_close(s: *mut c_void) {
@@ -51,14 +53,6 @@ pub(crate) unsafe fn pg_spool_delete(
     let _ = unsafe {
         crate::dispatch::host_try(|| sift_spool_delete(arena.cast(), fileset.cast(), name, storage))
     };
-}
-#[inline]
-pub(crate) unsafe fn seg_spool_shared(
-    arena: *mut c_void,
-    out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pg_spool_shared_named(arena, ptr::null_mut(), ptr::null(), out, err) }
 }
 #[inline]
 pub(crate) fn pg_lz4_supported() -> bool {

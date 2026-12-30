@@ -8,7 +8,8 @@ use crate::dispatch::rs_register_drop_handle;
 #[cfg(feature = "host-pg")]
 use crate::host::pg_pfree;
 use crate::host::{
-    check_interrupts_err, host_alloc_zero_checked, pg_alloc, pg_mcxt_create, pg_mcxt_delete,
+    alloc_typed, check_interrupts_err, host_alloc_zero_checked, mcxt_create, pg_mcxt_delete,
+    unwrap_or_raise,
 };
 #[cfg(feature = "host-pg")]
 use crate::inv_driver::sift_rs_ib_admit;
@@ -20,7 +21,6 @@ use crate::inv_driver::{
 use crate::inv_driver::{
     sift_rs_ib_after, sift_rs_ib_attrs, sift_rs_ib_lifecycle, sift_rs_ib_write_fits,
 };
-use crate::query_api::{check_r3, checked_call};
 use crate::runs::entry::run_new;
 #[cfg(feature = "host-pg")]
 use crate::runs::entry::run_new_home;
@@ -37,7 +37,7 @@ use crate::writer::{
 use crate::{SiftSegEntry, SiftTermFreq};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostWriteTarget, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostWriteTarget};
 use sift_bm25::inv_driver::InvHost;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
@@ -92,8 +92,8 @@ impl InvHost for CSiftInvBuf {
                     live: usize,
                     bytes: usize,
                     limit: usize,
-                    eb: *mut SiftErrBuf,
-                ) -> SiftStatus;
+                    eb: *mut sift_abi::SiftErrBuf,
+                ) -> sift_abi::SiftStatus;
             }
             if build_limit == 0 {
                 return Ok(());
@@ -130,7 +130,7 @@ impl InvHost for CSiftInvBuf {
         attrs: Option<&[i64]>,
         nulls: Option<&[u8]>,
     ) -> Result<(), SiftError> {
-        crate::host::call_host(|eb| unsafe {
+        unsafe {
             sift_rs_r3_segw_add_docs_attrs(
                 self.sw,
                 keys.as_ptr(),
@@ -139,15 +139,12 @@ impl InvHost for CSiftInvBuf {
                 attrs.map_or(ptr::null(), <[i64]>::as_ptr),
                 nulls.map_or(ptr::null(), <[u8]>::as_ptr),
                 keys.len() as i32,
-                eb,
             )
-        })
+        }
     }
 
     fn segw_begin_term(&mut self, term: &[u8], haspos: bool) -> Result<(), SiftError> {
-        let pw = crate::host::host_out(ptr::null_mut(), |pw, eb| unsafe {
-            sift_rs_r3_segw_begin_term(self.sw, term.as_ptr(), term.len() as i32, pw, eb)
-        })?;
+        let pw = unsafe { sift_rs_r3_segw_begin_term(self.sw, term.as_ptr(), term.len() as i32)? };
         // SAFETY: `self.bt` is valid for the duration of `write_segment`.
         unsafe {
             (*self.bt).pw = pw;
@@ -174,9 +171,7 @@ impl InvHost for CSiftInvBuf {
                 ptr::null()
             };
             let rlen = if haspos && i < plen.len() { plen[i] } else { 0 };
-            crate::host::call_host(|eb| unsafe {
-                sift_rs_r3_batch_put(self.bt, keys[i], tf[i], dl[i], rec, rlen, eb)
-            })?;
+            unsafe { sift_rs_r3_batch_put(self.bt, keys[i], tf[i], dl[i], rec, rlen)? };
             if haspos {
                 off += rlen as usize;
             }
@@ -185,20 +180,18 @@ impl InvHost for CSiftInvBuf {
     }
 
     fn segw_end_term(&mut self) -> Result<(), SiftError> {
-        crate::host::call_host(|eb| unsafe { sift_rs_r3_batch_flush(self.bt, eb) })?;
-        crate::host::call_host(|eb| unsafe { sift_rs_r3_segw_end_term(self.sw, eb) })
+        unsafe {
+            sift_rs_r3_batch_flush(self.bt)?;
+            sift_rs_r3_segw_end_term(self.sw)
+        }
     }
 
     fn run_sample(&mut self, term: &[u8]) -> Result<(), SiftError> {
-        crate::host::call_host(|eb| unsafe {
-            sift_rs_r3_run_sample(self.io, term.as_ptr(), term.len() as i32, eb)
-        })
+        unsafe { sift_rs_r3_run_sample(self.io, term.as_ptr(), term.len() as i32) }
     }
 
     fn run_put(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        crate::host::call_res(|eb| unsafe {
-            io_put_rs(&mut *self.io, data.as_ptr(), data.len(), eb)
-        })
+        unsafe { io_put_rs(&mut *self.io, data.as_ptr(), data.len()) }
     }
 }
 
@@ -369,32 +362,25 @@ unsafe fn inv_add_common(
     nulls: u8,
     resolve_first: bool,
 ) -> bool {
-    let mut full = false;
-    let mut eb = SiftErrBuf::default();
     // SAFETY: `b` and `(*b).rs` are disjoint allocations; `terms` has `nterms` elements.
-    let st = unsafe {
+    unwrap_or_raise(unsafe {
         let rs = (*b).rs;
         let f21 = sift_rs_ib_stat(&*rs, 6) != 0;
-        crate::guard::run_ffi(&mut eb, || {
-            full = sift_rs_ib_add(
-                &mut *rs,
-                &mut *b,
-                tid_to_key(tid),
-                opt_slice_mut(terms, nterms.max(0) as usize),
-                nterms,
-                dl,
-                attrs,
-                nulls,
-                resolve_first,
-                pool_max(),
-                pg_inv_run_docs_limit(),
-                pg_dict_max(f21),
-            )?;
-            Ok(())
-        })
-    };
-    check_r3(st, &eb);
-    full
+        sift_rs_ib_add(
+            &mut *rs,
+            &mut *b,
+            tid_to_key(tid),
+            opt_slice_mut(terms, nterms.max(0) as usize),
+            nterms,
+            dl,
+            attrs,
+            nulls,
+            resolve_first,
+            pool_max(),
+            pg_inv_run_docs_limit(),
+            pg_dict_max(f21),
+        )
+    })
 }
 
 #[cfg(feature = "host-pg")]
@@ -422,18 +408,16 @@ pub unsafe extern "C" fn sift_inv_add(
     unsafe { inv_add_common(b, tid, terms, nterms, dl, ptr::null(), 0, true) }
 }
 
-unsafe fn with_temp_mcxt(
+unsafe fn with_temp_mcxt<T>(
     parent: *mut HostMemCtx,
     name: &'static core::ffi::CStr,
-    eb: &mut SiftErrBuf,
-    body: impl FnOnce(*mut HostMemCtx, &mut SiftErrBuf) -> SiftStatus,
-) -> SiftStatus {
-    let mut cx = ptr::null_mut();
+    body: impl FnOnce(*mut HostMemCtx) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
     // SAFETY: creates a temporary child memory context, switches to it, runs `body`, and restores/deletes it.
     unsafe {
-        crate::try_status!(pg_mcxt_create(parent, name.as_ptr(), false, &mut cx, eb));
+        let cx = mcxt_create(parent, name, false)?;
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cx);
-        let res = body(cx, eb);
+        let res = body(cx);
         drop(_old_mcxt);
         pg_mcxt_delete(cx);
         res
@@ -449,55 +433,39 @@ unsafe fn inv_write_tracked_inner(
     entry: *mut SiftSegEntry,
     progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     arg: *mut c_void,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: runs segment emission inside a scratch child memory context.
     unsafe {
-        with_temp_mcxt((*b).parent, c"sift segment write", eb, |cxt, eb| {
+        with_temp_mcxt((*b).parent, c"sift segment write", |cxt| {
             let rs = (*b).rs;
             let budget = sift_rs_ib_stat(&*rs, 2);
             let nf = sift_rs_ib_stat(&*rs, 3) as i32;
             let layout = sift_rs_ib_stat(&*rs, 4) as u16;
             let positions = sift_rs_ib_stat(&*rs, 5) != 0;
-            let mut sw = ptr::null_mut();
-            crate::try_status!(sift_rs_r3_segw_begin(
-                wt, seg_gen, ref_p, cxt, positions, budget, &mut sw, eb
-            ));
+            let sw = sift_rs_r3_segw_begin(wt, seg_gen, ref_p, cxt, positions, budget)?;
             let attr_src = if layout == 0 {
-                match pg_attr_src_try(wt, cxt) {
-                    Ok(p) => p,
-                    Err(e) => return sift_pg_base::guard::write_error(eb, &e),
-                }
+                pg_attr_src_try(wt, cxt)?
             } else {
                 ptr::null_mut()
             };
-            let mut bt_raw = ptr::null_mut();
-            crate::try_status!(pg_alloc(
-                cxt,
-                core::mem::size_of::<CBatch>(),
-                true,
-                false,
-                &mut bt_raw,
-                eb,
-            ));
-            let bt = bt_raw.cast::<CBatch>();
+            let bt = alloc_typed::<CBatch>(cxt, 1, true, false)?;
             (*bt).pos_limit = batch_pos_limit(budget);
             if !attr_src.is_null() {
-                crate::try_status!(sift_rs_r3_segw_attrs(sw, attr_src.cast(), eb));
+                sift_rs_r3_segw_attrs(sw, attr_src.cast())?;
             } else if layout != 0 {
-                crate::try_status!(sift_rs_r3_segw_captured_attrs(sw, layout, eb));
+                sift_rs_r3_segw_captured_attrs(sw, layout)?;
             }
             if nf != 0 {
-                crate::try_status!(sift_rs_r3_segw_fields(sw, nf, eb));
+                sift_rs_r3_segw_fields(sw, nf)?;
             }
             sift_segw_track(&mut *sw, progress, arg);
             (*b).sw = sw;
             (*b).bt = bt;
-            let st4 = crate::guard::run_ffi(eb, || sift_rs_ib_write(&mut *rs, &mut *b));
+            let res = sift_rs_ib_write(&mut *rs, &mut *b);
             (*b).sw = ptr::null_mut();
             (*b).bt = ptr::null_mut();
-            crate::try_status!(st4);
-            sift_rs_r3_segw_finish(sw, entry, eb)
+            res?;
+            sift_rs_r3_segw_finish(sw, entry)
         })
     }
 }
@@ -511,11 +479,9 @@ pub(crate) unsafe fn sift_inv_write_tracked(
     progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     arg: *mut c_void,
 ) {
-    let mut eb = SiftErrBuf::default();
-    // SAFETY: delegates to `inv_write_tracked_inner`.
-    let st =
-        unsafe { inv_write_tracked_inner(b, wt, seg_gen, ref_p, entry, progress, arg, &mut eb) };
-    check_r3(st, &eb);
+    unwrap_or_raise(unsafe {
+        inv_write_tracked_inner(b, wt, seg_gen, ref_p, entry, progress, arg)
+    });
 }
 
 pub unsafe extern "C" fn sift_inv_write(
@@ -529,26 +495,18 @@ pub unsafe extern "C" fn sift_inv_write(
     unsafe { sift_inv_write_tracked(b, wt, seg_gen, ref_p, entry, None, ptr::null_mut()) };
 }
 
-unsafe fn spill_to_inner(
-    b: *mut CSiftInvBuf,
-    run: *mut CSiftRun,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn spill_to_inner(b: *mut CSiftInvBuf, run: *mut CSiftRun) -> Result<(), SiftError> {
     // SAFETY: runs spill inside a scratch child memory context.
     unsafe {
-        with_temp_mcxt((*b).parent, c"sift inv spill", eb, |_cx, eb| {
+        with_temp_mcxt((*b).parent, c"sift inv spill", |_cx| {
             let rs = (*b).rs;
             let mut io = CRunIO::default();
             let budget = sift_rs_ib_stat(&*rs, 2);
-            crate::try_status!(sift_rs_r3_io_init_write(&mut io, run, budget, eb));
+            sift_rs_r3_io_init_write(&mut io, run, budget)?;
             (*b).io = &mut io;
-            let mut meta = Default::default();
-            let st2 = crate::guard::run_ffi(eb, || {
-                meta = sift_rs_ib_spill(&mut *rs, &mut *b)?;
-                Ok(())
-            });
+            let meta_res = sift_rs_ib_spill(&mut *rs, &mut *b);
             (*b).io = ptr::null_mut();
-            crate::try_status!(st2);
+            let meta = meta_res?;
             (*run).ndocs = u64::from(meta.ndocs);
             (*run).sum_dl = meta.sum_dl;
             if (*run).nfields > 0 {
@@ -559,11 +517,11 @@ unsafe fn spill_to_inner(
                     (*run).nfields.max(0) as usize,
                 );
             }
-            crate::try_status!(sift_rs_r3_run_finish(run, &mut io, eb));
+            sift_rs_r3_run_finish(run, &mut io)?;
             (*run).maxdf = meta.maxdf;
             (*run).maxblob = meta.maxblob;
             (*run).dict = meta.dict_bytes;
-            SiftStatus::Ok
+            Ok(())
         })
     }
 }
@@ -573,7 +531,7 @@ pub unsafe extern "C" fn sift_inv_spill(b: *mut CSiftInvBuf) -> *mut CSiftRun {
     unsafe {
         let nf = sift_rs_ib_stat(&*(*b).rs, 3) as i32;
         let run = run_new((*b).parent, ptr::null_mut(), ptr::null_mut(), 0, 0, nf);
-        checked_call(|eb| spill_to_inner(b, run, eb));
+        unwrap_or_raise(spill_to_inner(b, run));
         run
     }
 }
@@ -587,7 +545,7 @@ pub(crate) unsafe fn sift_inv_spill_fileset(
     unsafe {
         let nf = sift_rs_ib_stat(&*(*b).rs, 3) as i32;
         let run = run_new_home((*b).parent, home.cast(), nf);
-        checked_call(|eb| spill_to_inner(b, run, eb));
+        unwrap_or_raise(spill_to_inner(b, run));
         run
     }
 }

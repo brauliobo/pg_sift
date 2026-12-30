@@ -4,8 +4,8 @@ use crate::eval_abi::{
     eval_doc_pass, sift_key_to_tid,
 };
 use crate::host::{
-    check_interrupts, pg_alloc, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset,
-    pg_pfree, pg_repalloc,
+    check_interrupts, pg_alloc, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, pg_pfree,
+    pg_repalloc,
 };
 use crate::iter::{
     filter_page_mask, iter_begin_rs, iter_filter_sb, iter_find_sb_rs, iter_next_rs, sift_iter_end,
@@ -438,7 +438,10 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                 sb: u32::MAX,
                 allvis: [0; SIFT_PAGEMASK_WORDS],
             };
-            let it = sift_pg_base::try_status!(value, iter_begin_rs(plan, false, err));
+            let it = match iter_begin_rs(plan, false, err) {
+                Ok(it) => it,
+                Err(st) => return st,
+            };
             let (mut sb, mut total) = (0u32, 0i64);
             let res = (|| -> Result<(), SiftStatus> {
                 while iter_find_sb_rs(&mut *it, &mut sb, err)? {
@@ -489,15 +492,12 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
             *out_n = total;
             return SiftStatus::Ok;
         }
-        let mut tmpcx = ptr::null_mut();
-        let st = pg_mcxt_create(
-            pg_mcxt_current(),
-            c"sift group count".as_ptr(),
-            false,
-            &raw mut tmpcx,
-            err,
-        );
-        crate::try_status!(st);
+        let tmpcx =
+            match crate::host::host_mcxt_create(pg_mcxt_current(), c"sift group count", false, err)
+            {
+                Ok(cx) => cx,
+                Err(st) => return st,
+            };
         let mut cc = CountCtx {
             plan,
             vis,

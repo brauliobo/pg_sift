@@ -7,9 +7,10 @@ use crate::planner_maintenance::plan::ast::{
     NT_BITMAPOR, NT_BITMAPORPATH, NT_BOOLEXPR, NT_CONST, NT_INDEXPATH, NT_NULLTEST, NT_OPEXPR,
     NT_PARAM, NT_SAOP, NT_VAR, SIFT_AT_EQ, SIFT_AT_ISNULL, SIFT_AT_NE, SIFT_AT_NOT_IN,
     SIFT_AT_NOTNULL, SIFT_ATTR_MAXCOLS, SIFT_PUSHDOWN_OFF, bms_add_member, bms_is_member,
-    bms_is_singleton, bms_singleton_member, copy_object, index_clause_info, list_append, list_len,
-    list_nth, list_nth_oid, list_truncate, make_int8_blob_const, make_int8_const, make_oid_const,
-    node_inspect, planner_globals, root_info, strip_implicit, strip_relabel,
+    bms_is_singleton, bms_singleton_member, copy_object, index_clause_info, list_append, list_iter,
+    list_len, list_oid_first, list_pair, list_ptr_at, list_truncate, make_int8_blob_const,
+    make_int8_const, make_oid_const, node_inspect, planner_globals, root_info, strip_implicit,
+    strip_relabel,
 };
 use crate::planner_maintenance::plan_match::rinfo_pushable;
 use core::ptr;
@@ -136,7 +137,7 @@ fn qual_test(
             }
         }
         NT_BOOLEXPR if ci.kind == NOT_EXPR => {
-            let arg = list_nth(ci.child.cast(), 0);
+            let arg = list_ptr_at(ci.child.cast(), 0);
             if node_inspect(arg).tag == NT_VAR {
                 let (col, ty) = scan_include_col(ii, arg)?;
                 if col >= 0 && ty == BOOLOID {
@@ -161,8 +162,7 @@ fn qual_test(
             }
         }
         NT_OPEXPR if list_len(ci.child.cast()) == 2 => {
-            let l = list_nth(ci.child.cast(), 0);
-            let r = list_nth(ci.child.cast(), 1);
+            let (l, r) = list_pair(ci.child.cast());
             let opno = ci.oid as u32;
             let (col, ty, val, code) = {
                 let (lc, lt) = scan_include_col(ii, l)?;
@@ -200,7 +200,8 @@ fn qual_test(
             return Ok(true);
         }
         NT_SAOP if list_len(ci.child.cast()) == 2 => {
-            let (col, ty) = scan_include_col(ii, list_nth(ci.child.cast(), 0))?;
+            let (lhs, rhs) = list_pair(ci.child.cast());
+            let (col, ty) = scan_include_col(ii, lhs)?;
             if col < 0 {
                 return Ok(false);
             }
@@ -208,7 +209,6 @@ fn qual_test(
             if op < 0 {
                 return Ok(false);
             }
-            let rhs = list_nth(ci.child.cast(), 1);
             let ri = node_inspect(rhs);
             if ri.tag == NT_CONST {
                 if ri.is_null {
@@ -268,8 +268,7 @@ pub(crate) fn scan_attr_tests(
     let mut params = ptr::null_mut();
     let mut tested = ptr::null_mut();
     let nres = list_len(residual);
-    for i in 0..nres {
-        let rinfo = list_nth(residual, i);
+    for rinfo in list_iter(residual) {
         let clause = node_inspect(rinfo).child;
         let before = tests;
         let pbefore = list_len(params);
@@ -333,9 +332,7 @@ fn add_semi(
         return Ok(false);
     }
     let mut quals = ptr::null_mut();
-    let nri = list_len(dim_info.restricts);
-    for i in 0..nri {
-        let ri = list_nth(dim_info.restricts, i);
+    for ri in list_iter(dim_info.restricts) {
         let clause = node_inspect(ri).child;
         let bad = host::semi_bad(clause)?;
         if bad || !rinfo_pushable(ri)? {
@@ -379,10 +376,8 @@ fn semi_pair_safe(
     relid: u32,
     dim_relid: u32,
 ) -> Result<bool, SiftError> {
-    let join_info = root_info(root).joins;
-    let n = list_len(join_info);
-    for i in 0..n {
-        let sj = host::join_info(list_nth(join_info, i));
+    for join in list_iter(root_info(root).joins) {
+        let sj = host::join_info(join);
         let dim_only = bms_is_singleton(sj.min_right)?
             && bms_singleton_member(sj.min_right)? as u32 == dim_relid;
         let ok = attr_semi_sj_safe(
@@ -418,13 +413,14 @@ pub(crate) fn scan_semi_tests(
     let mut rels = ptr::null_mut();
     let mut sel = 1.0f64;
     for idx in unsafe { sift_pg_base::pg::ast::bms_iter(rel_info.eclasses.cast()) } {
-        let ec = list_nth(ri.classes, idx as usize);
+        let ec = list_ptr_at(ri.classes, idx as usize);
         let eci = host::class_info(ec);
         if eci.has_const || eci.broken || list_len(eci.members) != 2 {
             continue;
         }
-        let em1 = host::member_info(list_nth(eci.members, 0));
-        let em2 = host::member_info(list_nth(eci.members, 1));
+        let (m1, m2) = list_pair(eci.members);
+        let em1 = host::member_info(m1);
+        let em2 = host::member_info(m2);
         if em1.child || em2.child {
             continue;
         }
@@ -436,7 +432,7 @@ pub(crate) fn scan_semi_tests(
         if !semi_pair_safe(root, relid, ovar.kind as u32)? {
             continue;
         }
-        let opfam = list_nth_oid(eci.families, 0);
+        let opfam = list_oid_first(eci.families);
         let opno = planner::family_member(
             u64::from(opfam),
             mvar.oid,
@@ -449,9 +445,8 @@ pub(crate) fn scan_semi_tests(
             )?;
         }
     }
-    let nj = list_len(ri.joins);
-    for i in 0..nj {
-        let sj = host::join_info(list_nth(ri.joins, i));
+    for join in list_iter(ri.joins) {
+        let sj = host::join_info(join);
         if sj.kind != i64::from(pg_layout().join_semi)
             || !bms_is_singleton(sj.min_right)?
             || !bms_is_member(relid as i32, sj.min_left)?
@@ -462,9 +457,7 @@ pub(crate) fn scan_semi_tests(
         if !semi_pair_safe(root, relid, dim_relid)? {
             continue;
         }
-        let nji = list_len(rel_info.joins);
-        for j in 0..nji {
-            let rinfo = list_nth(rel_info.joins, j);
+        for rinfo in list_iter(rel_info.joins) {
             let rni = node_inspect(rinfo);
             if rni.detail.is_null() {
                 continue;
@@ -473,12 +466,8 @@ pub(crate) fn scan_semi_tests(
             if op.tag != NT_OPEXPR || list_len(op.child.cast()) != 2 {
                 continue;
             }
-            let Some((mine, other, swapped)) = semi_var_pair(
-                list_nth(op.child.cast(), 0),
-                list_nth(op.child.cast(), 1).cast(),
-                relid,
-                dim_relid,
-            )?
+            let (op0, op1) = list_pair(op.child.cast());
+            let Some((mine, other, swapped)) = semi_var_pair(op0, op1.cast(), relid, dim_relid)?
             else {
                 continue;
             };
@@ -490,7 +479,7 @@ pub(crate) fn scan_semi_tests(
             let mvar = node_inspect(mine);
             let ovar = node_inspect(other);
             let eq_opno = planner::family_member(
-                u64::from(list_nth_oid(rni.detail.cast(), 0)),
+                u64::from(list_oid_first(rni.detail.cast())),
                 mvar.oid,
                 ovar.oid,
                 i64::from(BTEQUAL_STRAT),
@@ -519,9 +508,7 @@ pub(crate) fn filter_bitmap_path(
     }
     let cat = crate::planner_maintenance::plan::ast::catalog_oids()?;
     let mut usable = ptr::null_mut();
-    let ni = list_len(rel_info.indexes);
-    for i in 0..ni {
-        let ii = list_nth(rel_info.indexes, i);
+    for ii in list_iter(rel_info.indexes) {
         let info = crate::planner_maintenance::plan::ast::idx_info(ii.cast());
         if info.am as u32 != cat.am && info.bitmap {
             usable = list_append(usable, ii)?;
@@ -533,9 +520,7 @@ pub(crate) fn filter_bitmap_path(
     let paths = host::index_paths(root, rel, usable)?;
     let mut best: *mut sift_abi::PgNode = ptr::null_mut();
     let mut best_cost = f64::INFINITY;
-    let np = list_len(paths);
-    for i in 0..np {
-        let p = list_nth(paths, i);
+    for p in list_iter(paths) {
         let pi = node_inspect(p);
         if pi.tag == NT_BITMAPHEAPPATH
             && pi.detail.is_null()
@@ -598,17 +583,15 @@ fn path_span(
     match pi.tag {
         NT_BITMAPANDPATH => {
             let mut span = WHOLE_HEAP;
-            let n = list_len(pi.child.cast());
-            for i in 0..n {
-                span = span_intersect(span, path_span(root, rel, list_nth(pi.child.cast(), i))?);
+            for child in list_iter(pi.child.cast()) {
+                span = span_intersect(span, path_span(root, rel, child)?);
             }
             Ok(span)
         }
         NT_BITMAPORPATH => {
             let mut span = PushdownSpan { lo: 1.0, hi: 0.0 };
-            let n = list_len(pi.child.cast());
-            for i in 0..n {
-                span = span_union(span, path_span(root, rel, list_nth(pi.child.cast(), i))?);
+            for child in list_iter(pi.child.cast()) {
+                span = span_union(span, path_span(root, rel, child)?);
             }
             Ok(span)
         }
@@ -625,16 +608,11 @@ fn path_span(
             }
             let rho = index_correlation(root, rel, ii.cast())?;
             let mut span = WHOLE_HEAP;
-            let nic = list_len(pi.detail.cast());
-            for i in 0..nic {
-                let ic = crate::planner_maintenance::plan::ast::index_clause_info(list_nth(
-                    pi.detail.cast(),
-                    i,
-                ));
+            for item in list_iter(pi.detail.cast()) {
+                let ic = crate::planner_maintenance::plan::ast::index_clause_info(item);
                 if ic.column == 0 {
-                    let nq = list_len(ic.quals);
-                    for j in 0..nq {
-                        let clause = node_inspect(list_nth(ic.quals, j)).child;
+                    for q in list_iter(ic.quals) {
+                        let clause = node_inspect(q).child;
                         span = span_intersect(span, qual_span(root, rel, ii.cast(), clause)?);
                     }
                 }
@@ -652,9 +630,8 @@ fn saop_saving_calc(
     let pi = node_inspect(path);
     if pi.tag == NT_BITMAPANDPATH || pi.tag == NT_BITMAPORPATH {
         let mut sum = 0.0;
-        let n = list_len(pi.child.cast());
-        for i in 0..n {
-            sum += saop_saving_calc(root, rel, list_nth(pi.child.cast(), i))?;
+        for child in list_iter(pi.child.cast()) {
+            sum += saop_saving_calc(root, rel, child)?;
         }
         return Ok(sum);
     }
@@ -673,13 +650,13 @@ fn saop_saving_calc(
     };
     let mut scans = 1.0f64;
     let mut range = 1.0f64;
-    for i in 0..list_len(pi.detail.cast()) {
-        let ic = index_clause_info(list_nth(pi.detail.cast(), i));
-        for j in 0..list_len(ic.quals) {
-            let clause = node_inspect(list_nth(ic.quals, j)).child;
+    for item in list_iter(pi.detail.cast()) {
+        let ic = index_clause_info(item);
+        for q in list_iter(ic.quals) {
+            let clause = node_inspect(q).child;
             let ci = node_inspect(clause);
             if ci.tag == NT_SAOP {
-                scans *= planner::array_length(root, list_nth(ci.child.cast(), 1))?;
+                scans *= planner::array_length(root, list_ptr_at(ci.child.cast(), 1))?;
                 if ic.column == 0 && key0 != 0 {
                     let vals = qual_span(root, rel, ii.cast(), clause)?;
                     range = range.min((vals.hi - vals.lo).max(0.0));
@@ -758,9 +735,8 @@ pub(crate) fn filter_plan_deps(
             host::depend_on(root, bi.oid)?;
         }
         NT_BITMAPAND | NT_BITMAPOR => {
-            let n = list_len(bi.child.cast());
-            for i in 0..n {
-                filter_plan_deps(root, list_nth(bi.child.cast(), i))?;
+            for child in list_iter(bi.child.cast()) {
+                filter_plan_deps(root, child)?;
             }
         }
         _ => {}

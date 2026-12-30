@@ -383,14 +383,7 @@ pub unsafe fn sift_fallback_publish(root: *mut HostPlannerInfo, rel: *mut HostRe
     unsafe {
         pg_call(ptr::null_mut(), || {
             let (seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple) =
-                sift_pg_base::guard::host_out(
-                    (0.0, 0.0, 0.0, 0.0, 0.0),
-                    |(seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple), eb| {
-                        bm25a_fb_publish_leaf_try(
-                            root, rel, seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple, eb,
-                        )
-                    },
-                )?;
+                bm25a_fb_publish_leaf_try(root, rel)?;
             let (startup, total) =
                 fb_path_costs(seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple);
             bm25a_fb_publish_finish_try(rel.cast(), startup, total)

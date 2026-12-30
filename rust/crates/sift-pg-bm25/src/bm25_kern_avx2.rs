@@ -302,8 +302,7 @@ unsafe extern "C" fn tf_decode_avx2(
         let x17 = _mm_set1_epi8(17);
         let p = &mut *pos;
         let mut nibs = [0u8; 64 + 16];
-        let mut i = 0u32;
-        while i < count {
+        for i in (0..count).step_by(64) {
             let bits = _bzhi_u64(
                 bits64(l1, u64::from(p.rank) + u64::from(i)),
                 (count - i).min(64),
@@ -312,7 +311,6 @@ unsafe extern "C" fn tf_decode_avx2(
                 let v1 = _mm256_set1_epi8(1);
                 _mm256_storeu_si256(tf.add(i as usize).cast(), v1);
                 _mm256_storeu_si256(tf.add(i as usize + 32).cast(), v1);
-                i += 64;
                 continue;
             }
             nibbles64_avx2(nibs.as_mut_ptr(), nib, p.nib);
@@ -337,7 +335,6 @@ unsafe extern "C" fn tf_decode_avx2(
                     em &= em - 1;
                 }
             }
-            i += 64;
         }
         p.rank += count;
     }
@@ -423,11 +420,9 @@ pub(crate) unsafe extern "C" fn attr_mask_avx2(
             let lo2 = _mm256_set1_epi32(codes.lo2 as i32);
             let len2 = _mm256_set1_epi32(codes.hi2.wrapping_sub(codes.lo2) as i32);
             let unk = _mm256_set1_epi32(codes.unk as i32);
-            let mut w = 0i32;
-            while w * 64 < nslots {
+            for w in 0..(nslots.max(0) + 63) / 64 {
                 let mut pass = !0u64;
-                let mut gi = 0i32;
-                while gi < 8 && w * 8 + gi < ngroups {
+                for gi in 0..8.min(ngroups - w * 8) {
                     let g = w * 8 + gi;
                     let base_ptr = row.add((g as usize) * (width as usize)).cast::<i32>();
                     let raw = _mm256_i32gather_epi32::<1>(base_ptr, off);
@@ -457,10 +452,8 @@ pub(crate) unsafe extern "C" fn attr_mask_avx2(
                     }
                     let shift = (8 * gi) as u32;
                     pass &= !(0xFFu64 << shift) | (u64::from(m) << shift);
-                    gi += 1;
                 }
                 *mask.add(w as usize) &= pass;
-                w += 1;
             }
         }
         let _ = ptr::null::<u8>();

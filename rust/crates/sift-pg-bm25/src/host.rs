@@ -1,6 +1,7 @@
 pub(crate) use crate::dispatch::io::{
-    pg_lz4_bound, pg_lz4_compress, pg_lz4_decompress, pg_lz4_supported, pg_spool_budget,
-    pg_spool_close, pg_spool_read, pg_spool_rewind, pg_spool_seek, pg_spool_write,
+    pg_lz4_bound, pg_lz4_compress, pg_lz4_decompress, pg_lz4_supported, pg_spool_close,
+    spool_budget, spool_export, spool_open, spool_pool, spool_read, spool_rewind, spool_seek,
+    spool_shared, spool_shared_named, spool_write,
 };
 pub(crate) use crate::dispatch::{
     bm25_raise, pg_alloc, pg_alloc_aligned, pg_check_interrupts, pg_check_stack, pg_mcxt_create,
@@ -40,6 +41,61 @@ pub(crate) unsafe fn pg_alloc_res<T>(
     .map(|p| p.cast())
 }
 #[inline]
+pub(crate) unsafe fn alloc_typed<T>(
+    cx: *mut HostMemCtx,
+    count: usize,
+    zero: bool,
+    huge: bool,
+) -> Result<*mut T, sift_host::SiftError> {
+    unsafe { pg_alloc_res(cx, count * core::mem::size_of::<T>(), zero, huge) }
+}
+#[inline]
+pub(crate) unsafe fn alloc_aligned<T>(
+    cx: *mut HostMemCtx,
+    count: usize,
+    align: usize,
+    zero: bool,
+) -> Result<*mut T, sift_host::SiftError> {
+    let bytes = count * core::mem::size_of::<T>();
+    host_out(core::ptr::null_mut(), |out, eb| unsafe {
+        pg_alloc_aligned(cx, bytes, align, zero, out, eb)
+    })
+    .map(|p| p.cast())
+}
+#[inline]
+pub(crate) unsafe fn repalloc_res<T>(
+    ptr: *mut T,
+    bytes: usize,
+    huge: bool,
+) -> Result<*mut T, sift_host::SiftError> {
+    host_out(core::ptr::null_mut(), |out, eb| unsafe {
+        pg_repalloc(ptr.cast(), bytes, huge, out, eb)
+    })
+    .map(|p| p.cast())
+}
+#[inline]
+pub(crate) unsafe fn mcxt_create(
+    parent: *mut HostMemCtx,
+    name: &'static core::ffi::CStr,
+    small: bool,
+) -> Result<*mut HostMemCtx, sift_host::SiftError> {
+    host_out(core::ptr::null_mut(), |out, eb| unsafe {
+        pg_mcxt_create(parent, name.as_ptr(), small, out, eb)
+    })
+}
+#[inline]
+pub(crate) unsafe fn alloc_cur_pair<T>(
+    cx: *mut HostMemCtx,
+    buf_bytes: usize,
+    align: usize,
+) -> Result<(*mut T, *mut u8), sift_host::SiftError> {
+    unsafe {
+        let raw = alloc_typed::<T>(cx, 1, true, false)?;
+        let buf = alloc_aligned::<u8>(cx, buf_bytes, align, false)?;
+        Ok((raw, buf))
+    }
+}
+#[inline]
 pub(crate) unsafe fn res_to_status(
     res: Result<(), sift_host::SiftError>,
     err: *mut SiftErrBuf,
@@ -57,14 +113,6 @@ pub(crate) unsafe fn res_val_to_status<T>(
     match res {
         Ok(v) => Ok(v),
         Err(e) => Err(unsafe { sift_pg_base::guard::write_error(err, &e) }),
-    }
-}
-#[inline]
-pub(crate) fn status_to_err(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), sift_host::SiftError> {
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(sift_host::SiftError::from_err_buf(st, eb))
     }
 }
 #[inline]

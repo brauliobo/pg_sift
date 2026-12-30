@@ -247,23 +247,18 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
         );
         let mut streams: Vec<TermStream> = Vec::with_capacity(ns + 1);
         for &seg in sift_pg_base::guard::opt_slice(p.seg, ns) {
-            let mut it = ptr::null_mut();
-            let st = seg_dict_iter_new(
-                (*seg).dict,
-                lo,
-                lolen,
-                crate::host::pg_mcxt_current(),
-                &raw mut it,
-                err,
-            );
-            if st != SiftStatus::Ok {
-                for prev in &streams {
-                    if !prev.it.is_null() {
-                        crate::dict_read_api::sift_dict_iter_close(prev.it.cast());
+            let it = match seg_dict_iter_new((*seg).dict, lo, lolen, crate::host::pg_mcxt_current())
+            {
+                Ok(it) => it,
+                Err(e) => {
+                    for prev in &streams {
+                        if !prev.it.is_null() {
+                            crate::dict_read_api::sift_dict_iter_close(prev.it.cast());
+                        }
                     }
+                    return Err(sift_pg_base::guard::write_error(err, &e));
                 }
-                return Err(st);
-            }
+            };
             streams.push(TermStream {
                 seg,
                 it,

@@ -193,20 +193,14 @@ fn union_spill_start(u: &mut UnionCtx) -> Result<(), SiftStatus> {
         for (gid, vals) in old {
             let pidx = ((gid - u.from) / w) as usize;
             let sp = &mut parts[pidx];
-            let mut j = 0usize;
-            while j < vals.len() {
-                let k = (vals.len() - j).min(SPILL_IO_CAP);
-                for r in 0..k {
-                    buf[r] = SpillRec {
-                        gid,
-                        val: vals[j + r],
-                    };
+            for chunk in vals.chunks(SPILL_IO_CAP) {
+                for (slot, &val) in buf.iter_mut().zip(chunk) {
+                    *slot = SpillRec { gid, val };
                 }
-                if let Err(st) = spill_write(sp, &buf[..k], u.err) {
+                if let Err(st) = spill_write(sp, &buf[..chunk.len()], u.err) {
                     spill_close_all(&mut parts);
                     return Err(st);
                 }
-                j += k;
             }
         }
         u.parts = parts;
@@ -267,8 +261,7 @@ fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftStatu
             if u.spilled {
                 u.check_key(g.gid, 1)?;
                 let pidx = ((g.gid - u.from) / u.width) as usize;
-                let mut j = 0usize;
-                while j < k {
+                for j in (0..k).step_by(SPILL_IO_CAP) {
                     let m = (k - j).min(SPILL_IO_CAP);
                     for (r, slot) in buf.iter_mut().enumerate().take(m) {
                         let key = u.tids[j + r];
@@ -280,7 +273,6 @@ fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftStatu
                         };
                     }
                     spill_write(&mut u.parts[pidx], &buf[..m], u.err)?;
-                    j += m;
                 }
             } else {
                 for j in 0..k {
@@ -338,8 +330,8 @@ fn union_dl(u: &mut UnionCtx, gid: u32, n: usize) -> Result<(), SiftStatus> {
             ));
         }
         let mut j = 0usize;
-        while j < n {
-            let blk = sift_key_block(u.keys[j]);
+        for group in u.keys[..n].chunk_by(|a, b| sift_key_block(*a) == sift_key_block(*b)) {
+            let blk = sift_key_block(group[0]);
             let mut present = [0u64; SIFT_OFFMASK_WORDS];
             let mut row = ptr::null();
             let page = (blk as usize) & (SIFT_SB_PAGES - 1);
@@ -365,8 +357,8 @@ fn union_dl(u: &mut UnionCtx, gid: u32, n: usize) -> Result<(), SiftStatus> {
                 )?;
                 row = rows[pg];
             }
-            while j < n && sift_key_block(u.keys[j]) == blk {
-                let off = (u.keys[j] & 0xFFFF) as i32 - 1;
+            for &key in group {
+                let off = (key & 0xFFFF) as i32 - 1;
                 if row.is_null()
                     || off < 0
                     || (off as usize) >= SIFT_OFFMASK_WORDS * 64
@@ -397,15 +389,9 @@ fn union_emit(u: &mut UnionCtx, gid: u32) -> Result<(), SiftStatus> {
     if let Some(mut vals) = vals_opt {
         if vals.len() <= UNION_SPARSE_MAX {
             vals.sort_unstable();
-            let mut j = 0usize;
-            while j < vals.len() {
-                let slot = vals[j] >> 8;
-                let mut best = (vals[j] & 0xFF) as u8;
-                j += 1;
-                while j < vals.len() && (vals[j] >> 8) == slot {
-                    best = (vals[j] & 0xFF) as u8;
-                    j += 1;
-                }
+            for group in vals.chunk_by(|a, b| (a >> 8) == (b >> 8)) {
+                let slot = group[0] >> 8;
+                let best = (group[group.len() - 1] & 0xFF) as u8;
                 u.keys.push(
                     base | (u64::from(slot / SLOT_OFFS) << 16) | u64::from(slot % SLOT_OFFS + 1),
                 );
@@ -620,13 +606,16 @@ pub unsafe fn sift_rs_r3_prefix_union_build(
 ) -> SiftStatus {
     unsafe {
         let mut cx = ptr::null_mut();
-        crate::try_status!(pg_mcxt_create(
+        let st = pg_mcxt_create(
             pg_mcxt_current(),
             c"sift prefix union".as_ptr(),
             false,
             &raw mut cx,
             err,
-        ));
+        );
+        if st != SiftStatus::Ok {
+            return st;
+        }
         let mut tcxt = ptr::null_mut();
         let st = pg_mcxt_create(cx, c"sift prefix term".as_ptr(), false, &raw mut tcxt, err);
         if st != SiftStatus::Ok {
@@ -710,13 +699,10 @@ pub unsafe fn sift_rs_r3_prefix_union_build(
             }
             let mut blob = ptr::null();
             if u.any {
-                status_ok(crate::postw_api::postw_end_term_mem_status(
-                    u.w.cast(),
-                    info,
-                    mcxt,
-                    &raw mut blob,
+                blob = crate::host::res_val_to_status(
+                    crate::postw_api::postw_end_term_mem(u.w.cast(), info, mcxt),
                     err,
-                ))?;
+                )?;
             }
             (*info).ldf = (*info).df;
             (*info).slot = -1;

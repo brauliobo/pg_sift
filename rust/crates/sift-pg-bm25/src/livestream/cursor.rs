@@ -15,7 +15,6 @@ use crate::seg_abi::{
     seg_post_pos_record, sift_field_term,
 };
 use crate::segment::{seg_docs_next_rs, seg_page_rs, sift_seg_release_sb};
-use crate::status::status_ok;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -75,13 +74,16 @@ pub unsafe fn sift_rs_r3_seg_cursor(
 ) -> SiftStatus {
     unsafe {
         let mut cxt = ptr::null_mut();
-        crate::try_status!(pg_mcxt_create(
+        let st = pg_mcxt_create(
             pg_mcxt_current(),
             c"sift cursor".as_ptr(),
             true,
             &raw mut cxt,
             err,
-        ));
+        );
+        if st != SiftStatus::Ok {
+            return st;
+        }
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt);
         let res = (|| -> Result<*mut CSiftSegCursor, SiftStatus> {
             let raw = crate::host::host_alloc_typed::<CSiftSegCursor>(cxt, 1, true, false, err)?;
@@ -101,14 +103,10 @@ pub unsafe fn sift_rs_r3_seg_cursor(
             c.wd = SIFT_OFFMASK_WORDS as i32;
             c.next_sb = (*(*seg).hdr).sb_lo;
             if !pool.is_null() {
-                status_ok(seg_dict_iter_new(
-                    (*seg).dict,
-                    lo,
-                    lolen,
-                    cxt,
-                    &raw mut c.dit,
+                c.dit = crate::host::res_val_to_status(
+                    seg_dict_iter_new((*seg).dict, lo, lolen, cxt),
                     err,
-                ))?;
+                )?;
             }
             Ok(raw)
         })();
@@ -244,9 +242,10 @@ pub unsafe fn sift_rs_r3_seg_cursor_term(
             );
         }
         loop {
-            let mut ok = false;
-            let st = seg_dict_iter_next(c.dit, term, len, &raw mut c.found, &raw mut ok, err);
-            crate::try_status!(st);
+            let ok = match seg_dict_iter_next(c.dit, term, len, &raw mut c.found) {
+                Ok(v) => v,
+                Err(e) => return sift_pg_base::guard::write_error(err, &e),
+            };
             if !ok {
                 *out_ok = false;
                 return SiftStatus::Ok;
@@ -377,14 +376,10 @@ pub unsafe fn sift_rs_r3_seg_live_stats(
                 .unwrap_or(SiftStatus::Ok);
         }
         let mut c = ptr::null_mut();
-        crate::try_status!(sift_rs_r3_seg_cursor(
-            s,
-            ptr::null_mut(),
-            ptr::null(),
-            0,
-            &raw mut c,
-            &mut *err
-        ));
+        let st = sift_rs_r3_seg_cursor(s, ptr::null_mut(), ptr::null(), 0, &raw mut c, &mut *err);
+        if st != SiftStatus::Ok {
+            return st;
+        }
         let (mut n, mut sum) = (0u64, 0u64);
         loop {
             let (mut key, mut dl, mut fdl, mut ok) = (0u64, 0u16, ptr::null(), false);

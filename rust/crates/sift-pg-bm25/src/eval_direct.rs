@@ -4,8 +4,8 @@ use crate::bitmap_api::{
 };
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 use crate::dict_read_api::{
-    dict_iter_next_skipping_status, matcher_create_status, sift_dict_scan_matcher,
-    sift_matcher_match, sift_matcher_skip,
+    dict_iter_next_skipping, matcher_create, sift_dict_scan_matcher, sift_matcher_match,
+    sift_matcher_skip,
 };
 use crate::dispatch::pos_text_slice;
 use crate::eval_abi::{
@@ -15,8 +15,8 @@ use crate::eval_abi::{
 use crate::eval_api::sift_leaf_ub_weight;
 use crate::fielddl_api::sift_seg_field_avgdl_ref;
 use crate::host::{
-    DictVisitU8Wrap, dict_visit_u8_tramp, host_alloc_cur_pair, pg_alloc, pg_mcxt_create,
-    pg_mcxt_current, pg_mcxt_delete, set_err,
+    DictVisitU8Wrap, alloc_cur_pair, alloc_typed, dict_visit_u8_tramp, mcxt_create,
+    pg_mcxt_current, pg_mcxt_delete, pg_pfree, res_to_status, set_err,
 };
 use crate::livebounds_api::seg_post_open_local;
 use crate::phrase_api::{doc_pass, phrase_cursor, phrases_hold, posctx_create, posctx_group};
@@ -25,12 +25,11 @@ use crate::posting_api::{
     sift_post_open, sift_post_open_blob,
 };
 use crate::posting_tf_api::sift_post_bounds;
-use crate::postw_api::{postw_add_status, sift_postw_begin, sift_postw_field};
+use crate::postw_api::{postw_add, sift_postw_begin, sift_postw_field};
 use crate::query_api::{sift_query_analyze, sift_query_parse, sift_query_parse_any};
 use crate::seg_abi::{CSiftScoreRef, CSiftSegment, seg_sr_release};
 use crate::{SIFT_OR_HEAP_MIN, SiftCur, SiftTermInfo};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_core::bm25::simd::SiftGrp;
@@ -53,39 +52,30 @@ pub(crate) unsafe fn eval_state_query_any(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let cnt = n.max(0) as usize;
-        let (mut s_raw, mut l_raw) = (ptr::null_mut(), ptr::null_mut());
-        crate::try_status!(pg_alloc(
-            pg_mcxt_current(),
-            cnt.max(1) * size_of::<*const c_char>(),
-            false,
-            false,
-            &mut s_raw,
+        res_to_status(
+            (|| -> Result<(), sift_host::SiftError> {
+                let cnt = n.max(0) as usize;
+                let srcs =
+                    alloc_typed::<*const c_char>(pg_mcxt_current(), cnt.max(1), false, false)?;
+                let lens = match alloc_typed::<c_int>(pg_mcxt_current(), cnt.max(1), false, false) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        pg_pfree(srcs);
+                        return Err(e);
+                    }
+                };
+                for i in 0..cnt {
+                    pos_text_slice((*texts.add(i)).cast(), srcs.add(i), lens.add(i));
+                }
+                let parsed = sift_query_parse_any(srcs, lens, n);
+                pg_pfree(srcs);
+                pg_pfree(lens);
+                *out = sift_query_analyze(parsed, (*st).analyzer.cast()).cast();
+                Ok(())
+            })(),
             err,
-        ));
-        let st2 = pg_alloc(
-            pg_mcxt_current(),
-            cnt.max(1) * size_of::<c_int>(),
-            false,
-            false,
-            &mut l_raw,
-            err,
-        );
-        if st2 != SiftStatus::Ok {
-            crate::host::pg_pfree(s_raw);
-            return st2;
-        }
-        let srcs = s_raw.cast::<*const c_char>();
-        let lens = l_raw.cast::<c_int>();
-        for i in 0..cnt {
-            pos_text_slice((*texts.add(i)).cast(), srcs.add(i), lens.add(i));
-        }
-        let parsed = sift_query_parse_any(srcs, lens, n);
-        crate::host::pg_pfree(s_raw);
-        crate::host::pg_pfree(l_raw);
-        *out = sift_query_analyze(parsed, (*st).analyzer.cast()).cast();
+        )
     }
-    SiftStatus::Ok
 }
 #[inline]
 pub(crate) unsafe fn eval_term_encode_field(
@@ -103,12 +93,13 @@ pub(crate) unsafe fn eval_matcher_create(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut m = ptr::null_mut();
-        let st = matcher_create_status(node.cast(), &mut m, err);
-        if st == SiftStatus::Ok {
-            *out = m.cast();
+        match matcher_create(node.cast()) {
+            Ok(m) => {
+                *out = m.cast();
+                SiftStatus::Ok
+            }
+            Err(e) => sift_pg_base::guard::write_error(err, &e),
         }
-        st
     }
 }
 #[inline]
@@ -160,7 +151,7 @@ pub(crate) unsafe fn eval_dict_iter_next_skipping(
         None
     };
     unsafe {
-        dict_iter_next_skipping_status(
+        match dict_iter_next_skipping(
             it.cast(),
             hi.cast(),
             hilen,
@@ -169,9 +160,13 @@ pub(crate) unsafe fn eval_dict_iter_next_skipping(
             term.cast(),
             len,
             info,
-            out_ok,
-            err,
-        )
+        ) {
+            Ok(v) => {
+                *out_ok = v;
+                SiftStatus::Ok
+            }
+            Err(e) => sift_pg_base::guard::write_error(err, &e),
+        }
     }
 }
 #[inline]
@@ -195,7 +190,12 @@ pub(crate) unsafe fn eval_postw_mem_add(
     n: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { postw_add_status(w.cast(), keys, tf, dl, n, ptr::null(), ptr::null(), err) }
+    unsafe {
+        crate::host::res_to_status(
+            postw_add(w.cast(), keys, tf, dl, n, ptr::null(), ptr::null()),
+            err,
+        )
+    }
 }
 #[inline]
 pub(crate) unsafe fn eval_post_open_blob_or_seg(
@@ -222,36 +222,34 @@ pub(crate) unsafe fn eval_post_bounds_span(
     out_hi: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut tcxt = ptr::null_mut();
     unsafe {
-        crate::try_status!(pg_mcxt_create(
-            pg_mcxt_current(),
-            c"sift conj sb".as_ptr(),
-            false,
-            &mut tcxt,
+        res_to_status(
+            (|| -> Result<(), sift_host::SiftError> {
+                let tcxt = mcxt_create(pg_mcxt_current(), c"sift conj sb", false)?;
+                let pc = if !blob.is_null() {
+                    sift_post_open_blob(info, blob, tcxt)
+                } else {
+                    seg_post_open_local(seg, info, tcxt)
+                };
+                let mut ngb: c_int = 0;
+                let gb = sift_post_bounds(pc, &mut ngb);
+                *out_has = !gb.is_null();
+                if !gb.is_null() {
+                    if ngb == 0 {
+                        *out_lo = 1;
+                        *out_hi = 0;
+                    } else {
+                        *out_lo = (*gb).gid;
+                        *out_hi = (*gb.add((ngb - 1) as usize)).gid;
+                    }
+                }
+                pg_mcxt_delete(tcxt);
+                seg_sr_release(&raw mut (*seg).sr);
+                Ok(())
+            })(),
             err,
-        ));
-        let pc = if !blob.is_null() {
-            sift_post_open_blob(info, blob, tcxt)
-        } else {
-            seg_post_open_local(seg, info, tcxt)
-        };
-        let mut ngb: c_int = 0;
-        let gb = sift_post_bounds(pc, &mut ngb);
-        *out_has = !gb.is_null();
-        if !gb.is_null() {
-            if ngb == 0 {
-                *out_lo = 1;
-                *out_hi = 0;
-            } else {
-                *out_lo = (*gb).gid;
-                *out_hi = (*gb.add((ngb - 1) as usize)).gid;
-            }
-        }
-        pg_mcxt_delete(tcxt);
-        seg_sr_release(&raw mut (*seg).sr);
+        )
     }
-    SiftStatus::Ok
 }
 #[inline]
 pub(crate) unsafe fn eval_post_blob_range_uncached(
@@ -277,6 +275,18 @@ pub(crate) unsafe fn eval_leaf_ub_weight(
 ) -> f32 {
     unsafe { sift_leaf_ub_weight(p, l, s, w) }
 }
+unsafe fn finish_op_cursor(
+    cs: *mut CSegCurs,
+    cx: *mut HostMemCtx,
+    c: *mut SiftCur,
+    out: *mut *mut c_void,
+) -> Result<(), sift_host::SiftError> {
+    if !cs.is_null() {
+        unsafe { eval_cs_append(&raw mut (*cs).ops, c.cast(), cx)? };
+    }
+    unsafe { *out = c.cast() };
+    Ok(())
+}
 pub(crate) unsafe fn eval_op_cursor(
     cs: *mut CSegCurs,
     cx: *mut HostMemCtx,
@@ -291,37 +301,23 @@ pub(crate) unsafe fn eval_op_cursor(
             *out = *kids;
             return SiftStatus::Ok;
         }
-        let (c, buf) = match host_alloc_cur_pair::<SiftCur>(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN, err)
-        {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        if kind == EN_AND {
-            sift_cur_and(c, kids.cast(), k, buf);
-        } else {
-            sift_cur_or(c, kids.cast(), k, buf);
-            if k > SIFT_OR_HEAP_MIN {
-                let mut hraw = ptr::null_mut();
-                crate::try_status!(pg_alloc(
-                    cx,
-                    (k as usize) * size_of::<*mut SiftCur>(),
-                    false,
-                    false,
-                    &mut hraw,
-                    err,
-                ));
-                sift_cur_or_heap(c, hraw.cast());
-            }
-        }
-        if !cs.is_null() {
-            crate::try_status!(crate::host::res_to_status(
-                eval_cs_append(&raw mut (*cs).ops, c.cast(), cx),
-                err,
-            ));
-        }
-        *out = c.cast();
+        res_to_status(
+            (|| -> Result<(), sift_host::SiftError> {
+                let (c, buf) = alloc_cur_pair::<SiftCur>(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN)?;
+                if kind == EN_AND {
+                    sift_cur_and(c, kids.cast(), k, buf);
+                } else {
+                    sift_cur_or(c, kids.cast(), k, buf);
+                    if k > SIFT_OR_HEAP_MIN {
+                        let hraw = alloc_typed::<*mut SiftCur>(cx, k as usize, false, false)?;
+                        sift_cur_or_heap(c, hraw);
+                    }
+                }
+                finish_op_cursor(cs, cx, c, out)
+            })(),
+            err,
+        )
     }
-    SiftStatus::Ok
 }
 #[inline]
 pub(crate) unsafe fn eval_andnot_cursor(
@@ -333,33 +329,18 @@ pub(crate) unsafe fn eval_andnot_cursor(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut kraw = ptr::null_mut();
-        crate::try_status!(pg_alloc(
-            cx,
-            2 * size_of::<*mut SiftCur>(),
-            false,
-            false,
-            &mut kraw,
+        res_to_status(
+            (|| -> Result<(), sift_host::SiftError> {
+                let kid = alloc_typed::<*mut SiftCur>(cx, 2, false, false)?;
+                let (an, buf) = alloc_cur_pair::<SiftCur>(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN)?;
+                *kid = keep.cast();
+                *kid.add(1) = drop_c.cast();
+                sift_cur_andnot(an, kid, buf);
+                finish_op_cursor(cs, cx, an, out)
+            })(),
             err,
-        ));
-        let (an, buf) = match host_alloc_cur_pair::<SiftCur>(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN, err)
-        {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        let kid = kraw.cast::<*mut SiftCur>();
-        *kid = keep.cast();
-        *kid.add(1) = drop_c.cast();
-        sift_cur_andnot(an, kid, buf);
-        if !cs.is_null() {
-            crate::try_status!(crate::host::res_to_status(
-                eval_cs_append(&raw mut (*cs).ops, an.cast(), cx),
-                err,
-            ));
-        }
-        *out = an.cast();
+        )
     }
-    SiftStatus::Ok
 }
 #[inline]
 #[allow(clippy::too_many_arguments)]

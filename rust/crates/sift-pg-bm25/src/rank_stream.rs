@@ -301,13 +301,16 @@ unsafe fn lbcur_skip_windows(
             if pos < t.ngb {
                 let g = (*rank_group_bound(t, pos, err)?).gid;
                 if g == c.cur_gid {
-                    while pos < t.ngb {
-                        let wi = (pos as u32) / SIFT_POST_WINDOW as u32;
-                        let wm = term_win_max_bound(t, wi);
-                        if wm < 0 {
+                    loop {
+                        if pos >= t.ngb {
                             break;
                         }
-                        if (other_max + f64::from(t.ubw * (wm as f32))) * slack > f64::from(theta) {
+                        let wi = (pos as u32) / SIFT_POST_WINDOW as u32;
+                        let wm = term_win_max_bound(t, wi);
+                        if wm < 0
+                            || (other_max + f64::from(t.ubw * (wm as f32))) * slack
+                                > f64::from(theta)
+                        {
                             break;
                         }
                         pos = (((wi + 1) * SIFT_POST_WINDOW as u32) as i32).min(t.ngb);

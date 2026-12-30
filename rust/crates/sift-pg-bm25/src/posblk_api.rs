@@ -1,7 +1,8 @@
 use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_seek};
 use crate::consts::BLK_RAW;
 use crate::host::{
-    check_interrupts, pg_alloc, pg_mcxt_current, pg_pfree, pg_repalloc, pg_spool_write, set_err,
+    call_host, check_interrupts_err, pg_alloc_res, pg_mcxt_current, pg_pfree, repalloc_res,
+    spool_write, unwrap_or_raise,
 };
 use crate::pos_phrase::{
     sift_rs_posblk_bits_free, sift_rs_posblk_bits_gap, sift_rs_posblk_bits_new,
@@ -10,45 +11,35 @@ use crate::pos_phrase::{
 use crate::posblk::{sift_rs_posblk_encode, sift_rs_posblk_record_vec, sift_rs_vec_u8_free};
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 use crate::query_api::check_bm25;
-use crate::query_api::check_r3;
 use crate::{SIFT_POS_EVERY, SiftPosBlk, SiftPosBuf, SiftPosBytes};
 use core::ptr;
+use sift_abi::HostBufFile;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
 use sift_bm25::posting::posblk_stream::PosStreamBits;
+use sift_host::SiftError;
 use sift_pg_base::abi::consts::SEEK_SET;
 use sift_pg_base::guard::opt_slice;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_posbuf_grow(out: &mut SiftPosBuf, n: u32) {
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
+    unsafe {
         let cap = n.max(64).max(out.cap.saturating_mul(2));
         let bytes = (cap as usize) * core::mem::size_of::<u32>();
-        let mut nb = ptr::null_mut();
-        let ast = if out.v.is_null() {
+        let nb = unwrap_or_raise(if out.v.is_null() {
             let cx = if out.mcxt.is_null() {
                 pg_mcxt_current()
             } else {
                 out.mcxt
             };
-            pg_alloc(cx, bytes, false, false, &mut nb, &mut eb)
+            pg_alloc_res(cx, bytes, false, false)
         } else {
-            pg_repalloc(out.v.cast(), bytes, false, &mut nb, &mut eb)
-        };
-        if ast == SiftStatus::Ok {
-            out.v = nb.cast::<u32>();
-            out.cap = cap;
-        }
-        ast
-    };
-    check_r3(st, &eb);
+            repalloc_res(out.v, bytes, false)
+        });
+        out.v = nb;
+        out.cap = cap;
+    }
 }
-unsafe fn posbytes_grow(
-    b: &mut SiftPosBytes,
-    need: usize,
-    eb: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+unsafe fn posbytes_grow(b: &mut SiftPosBytes, need: usize) -> Result<(), SiftError> {
     unsafe {
         if need <= b.cap {
             return Ok(());
@@ -58,19 +49,16 @@ unsafe fn posbytes_grow(
         } else {
             need.max(1024).max(b.cap * 2)
         };
-        let mut nb = ptr::null_mut();
-        let st = if b.data.is_null() {
+        b.data = if b.data.is_null() {
             let cx = if b.mcxt.is_null() {
                 pg_mcxt_current()
             } else {
                 b.mcxt
             };
-            pg_alloc(cx, want, false, true, &mut nb, eb)
+            pg_alloc_res(cx, want, false, true)?
         } else {
-            pg_repalloc(b.data.cast(), want, true, &mut nb, eb)
+            repalloc_res(b.data, want, true)?
         };
-        st.into_result()?;
-        b.data = nb.cast::<u8>();
         b.cap = want;
         Ok(())
     }
@@ -80,10 +68,9 @@ unsafe fn append_vec_to_posbytes(
     vec: *mut u8,
     vlen: usize,
     vcap: usize,
-    eb: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
-        let res = posbytes_grow(&mut *out, (*out).len + vlen, eb);
+        let res = posbytes_grow(&mut *out, (*out).len + vlen);
         if res.is_ok() {
             if vlen > 0 {
                 sift_pg_base::guard::copy_opt(vec, (*out).data.add((*out).len), vlen);
@@ -99,12 +86,10 @@ unsafe fn append_vec_to_posbytes(
 pub(crate) unsafe fn sift_posblk_put(p: *const u8, len: usize, k: u32, out: *mut SiftPosBytes) {
     unsafe {
         let (mut vec, mut vlen, mut vcap) = (ptr::null_mut(), 0usize, 0usize);
-        let mut eb = SiftErrBuf::default();
+        let mut eb = sift_abi::SiftErrBuf::default();
         let st = sift_rs_posblk_encode(p, len, k, &mut vec, &mut vlen, &mut vcap, &mut eb);
         check_bm25(st, &eb);
-        if let Err(gst) = append_vec_to_posbytes(out, vec, vlen, vcap, &mut eb) {
-            check_r3(gst, &eb);
-        }
+        unwrap_or_raise(append_vec_to_posbytes(out, vec, vlen, vcap));
     }
 }
 pub unsafe fn sift_posblk_record(bk: *mut SiftPosBlk, i: u32, out: *mut SiftPosBytes) -> bool {
@@ -113,10 +98,7 @@ pub unsafe fn sift_posblk_record(bk: *mut SiftPosBlk, i: u32, out: *mut SiftPosB
         if !sift_rs_posblk_record_vec(bk, i, &mut vec, &mut vlen, &mut vcap) {
             return false;
         }
-        let mut eb = SiftErrBuf::default();
-        if let Err(gst) = append_vec_to_posbytes(out, vec, vlen, vcap, &mut eb) {
-            check_r3(gst, &eb);
-        }
+        unwrap_or_raise(append_vec_to_posbytes(out, vec, vlen, vcap));
         true
     }
 }
@@ -144,34 +126,27 @@ pub(crate) unsafe fn sift_posblk_leb(
         true
     }
 }
-unsafe fn pos_bits_flush(
-    w: *mut PosStreamBits,
-    dst: *mut u8,
-    pad: bool,
-    eb: &mut SiftErrBuf,
-) -> Result<u64, SiftStatus> {
+unsafe fn pos_bits_flush(w: *mut PosStreamBits, dst: *mut u8, pad: bool) -> Result<u64, SiftError> {
     let (mut vec, mut vlen, mut vcap) = (ptr::null_mut(), 0usize, 0usize);
     unsafe {
         sift_rs_posblk_bits_take(w, pad, &mut vec, &mut vlen, &mut vcap);
-        let st = if vlen > 0 {
-            pg_spool_write(dst.cast(), vec.cast(), vlen, eb)
+        let res = if vlen > 0 {
+            spool_write(dst.cast(), vec.cast(), vlen)
         } else {
-            SiftStatus::Ok
+            Ok(())
         };
         sift_rs_vec_u8_free(vec, vlen, vcap);
-        st.into_result()?;
+        res?;
         Ok(vlen as u64)
     }
 }
-unsafe fn pos_file_leb(file: *mut HostBufFile, eb: &mut SiftErrBuf) -> Result<u32, SiftStatus> {
+unsafe fn pos_file_leb(file: *mut HostBufFile) -> Result<u32, SiftError> {
     let (mut v, mut bits) = (0u32, 0u32);
     loop {
         let mut byte = 0u8;
-        unsafe { sift_host_buffile_read_exact(file, &mut byte, 1, eb) }.into_result()?;
+        call_host(|eb| unsafe { sift_host_buffile_read_exact(file, &mut byte, 1, eb) })?;
         if bits >= 35 {
-            return Err(set_err(
-                eb,
-                SiftStatus::ErrInvariant,
+            return Err(SiftError::invariant(
                 "sift: invalid spooled position varint",
             ));
         }
@@ -182,14 +157,11 @@ unsafe fn pos_file_leb(file: *mut HostBufFile, eb: &mut SiftErrBuf) -> Result<u3
         bits += 7;
     }
 }
-unsafe fn pos_file_first_and_gaps(
-    file: *mut HostBufFile,
-    eb: &mut SiftErrBuf,
-) -> Result<(u32, u32), SiftStatus> {
+unsafe fn pos_file_first_and_gaps(file: *mut HostBufFile) -> Result<(u32, u32), SiftError> {
     unsafe {
-        let f = pos_file_leb(file, eb)?;
+        let f = pos_file_leb(file)?;
         let g = if (f & 1) != 0 {
-            pos_file_leb(file, eb)? + 1
+            pos_file_leb(file)? + 1
         } else {
             0
         };
@@ -203,91 +175,64 @@ unsafe fn pos_stream_gaps(
     dst: *mut u8,
     kr: i32,
     upper: bool,
-    eb: &mut SiftErrBuf,
-) -> Result<u64, SiftStatus> {
+) -> Result<u64, SiftError> {
     unsafe {
         let mut flushed = 0u64;
         for _ in 0..k {
-            let (_first, gaps) = pos_file_first_and_gaps(src, eb)?;
+            let (_first, gaps) = pos_file_first_and_gaps(src)?;
             for j in 0..gaps {
-                let gap = pos_file_leb(src, eb)?;
+                let gap = pos_file_leb(src)?;
                 if sift_rs_posblk_bits_gap(w, gap, kr, upper) >= BLCKSZ {
-                    flushed += pos_bits_flush(w, dst, false, eb)?;
+                    flushed += pos_bits_flush(w, dst, false)?;
                 }
                 if (j & 8191) == 0 {
-                    check_interrupts(eb)?;
+                    check_interrupts_err()?;
                 }
             }
         }
         Ok(flushed)
     }
 }
-pub(crate) unsafe fn posblk_stream_status(
+pub(crate) unsafe fn posblk_stream(
     src: *mut sift_pg_base::abi::engine::CStreamWriter,
     dst: *mut u8,
     len: usize,
     k: u32,
-    written_out: *mut usize,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
-    match unsafe { posblk_stream_inner(src, dst, len, k, eb) } {
-        Ok(n) => {
-            unsafe { *written_out = n };
-            SiftStatus::Ok
-        }
-        Err(st) => st,
-    }
-}
-unsafe fn posblk_stream_inner(
-    src: *mut sift_pg_base::abi::engine::CStreamWriter,
-    dst: *mut u8,
-    len: usize,
-    k: u32,
-    eb: &mut SiftErrBuf,
-) -> Result<usize, SiftStatus> {
+) -> Result<usize, SiftError> {
     unsafe {
         let file = src.cast::<HostBufFile>();
-        sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb).into_result()?;
+        call_host(|eb| sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb))?;
         if len <= 1024 * 1024 {
-            let mut raw_ptr = ptr::null_mut();
-            pg_alloc(
-                pg_mcxt_current(),
-                len.max(1),
-                false,
-                false,
-                &mut raw_ptr,
-                eb,
-            )
-            .into_result()?;
-            let raw = raw_ptr.cast::<u8>();
-            if len > 0 {
-                let rst = sift_host_buffile_read_exact(file, raw, len, eb);
-                if rst != SiftStatus::Ok {
-                    pg_pfree(raw_ptr);
-                    return Err(rst);
-                }
+            let raw = pg_alloc_res::<u8>(pg_mcxt_current(), len.max(1), false, false)?;
+            if len > 0
+                && let Err(e) = call_host(|eb| sift_host_buffile_read_exact(file, raw, len, eb))
+            {
+                pg_pfree(raw);
+                return Err(e);
             }
             let (mut vec, mut vlen, mut vcap) = (ptr::null_mut(), 0usize, 0usize);
-            let est = sift_rs_posblk_encode(raw, len, k, &mut vec, &mut vlen, &mut vcap, eb);
-            pg_pfree(raw_ptr);
-            est.into_result()?;
-            let wst = pg_spool_write(dst.cast(), vec.cast(), vlen, eb);
+            let enc = call_host(|eb| {
+                sift_rs_posblk_encode(raw, len, k, &mut vec, &mut vlen, &mut vcap, eb)
+            });
+            pg_pfree(raw);
+            enc?;
+            let wres = spool_write(dst.cast(), vec.cast(), vlen);
             sift_rs_vec_u8_free(vec, vlen, vcap);
-            wst.into_result()?;
+            wres?;
             return Ok(vlen);
         }
         let mut first = [0u32; SIFT_POS_EVERY];
         let mut count = [0u32; SIFT_POS_EVERY];
         let (mut ngaps, mut sum) = (0u32, 0u64);
         for i in 0..(k as usize) {
-            let (f, g) = pos_file_first_and_gaps(file, eb)?;
+            let (f, g) = pos_file_first_and_gaps(file)?;
             first[i] = f;
             count[i] = g;
             ngaps += g;
             for j in 0..g {
-                sum += u64::from(pos_file_leb(file, eb)?);
+                sum += u64::from(pos_file_leb(file)?);
                 if (j & 8191) == 0 {
-                    check_interrupts(eb)?;
+                    check_interrupts_err()?;
                 }
             }
         }
@@ -303,21 +248,21 @@ unsafe fn posblk_stream_inner(
             &mut multi,
             &mut kr,
         ) {
-            sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb).into_result()?;
+            call_host(|eb| sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb))?;
             let raw_hdr = BLK_RAW;
-            pg_spool_write(dst.cast(), (&raw const raw_hdr).cast(), 1, eb).into_result()?;
+            spool_write(dst.cast(), (&raw const raw_hdr).cast(), 1)?;
             let mut buf = [0u8; BLCKSZ];
             let mut left = len;
             while left > 0 {
-                check_interrupts(eb)?;
+                check_interrupts_err()?;
                 let take = left.min(BLCKSZ);
-                sift_host_buffile_read_exact(file, buf.as_mut_ptr(), take, eb).into_result()?;
-                pg_spool_write(dst.cast(), buf.as_ptr().cast(), take, eb).into_result()?;
+                call_host(|eb| sift_host_buffile_read_exact(file, buf.as_mut_ptr(), take, eb))?;
+                spool_write(dst.cast(), buf.as_ptr().cast(), take)?;
                 left -= take;
             }
             return Ok(len + 1);
         }
-        pg_spool_write(dst.cast(), (&raw const header).cast(), 1, eb).into_result()?;
+        spool_write(dst.cast(), (&raw const header).cast(), 1)?;
         let w = sift_rs_posblk_bits_new();
         sift_rs_posblk_bits_preamble(
             w,
@@ -328,17 +273,17 @@ unsafe fn posblk_stream_inner(
             opt_slice(first.as_ptr(), k as usize),
             opt_slice(count.as_ptr(), k as usize),
         );
-        let res = (|| -> Result<u64, SiftStatus> {
+        let res = (|| -> Result<u64, SiftError> {
             let mut written = 0u64;
             if multi != 0 {
                 if kr != 0 {
-                    sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb).into_result()?;
-                    written += pos_stream_gaps(file, k, w, dst, kr, false, eb)?;
+                    call_host(|eb| sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb))?;
+                    written += pos_stream_gaps(file, k, w, dst, kr, false)?;
                 }
-                sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb).into_result()?;
-                written += pos_stream_gaps(file, k, w, dst, kr, true, eb)?;
+                call_host(|eb| sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb))?;
+                written += pos_stream_gaps(file, k, w, dst, kr, true)?;
             }
-            written += pos_bits_flush(w, dst, true, eb)?;
+            written += pos_bits_flush(w, dst, true)?;
             Ok(written)
         })();
         sift_rs_posblk_bits_free(w);

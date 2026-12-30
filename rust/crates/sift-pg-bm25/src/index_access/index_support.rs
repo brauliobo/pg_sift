@@ -2,7 +2,6 @@ use crate::bm25::{sift_par_end, sift_par_enter, sift_par_launch, sift_par_setup}
 use crate::entry::build_plan::SiftBuildParLayoutC;
 use crate::entry::misc_api::sift_estimate_cached;
 use crate::host::pg_mcxt_reset;
-use crate::index_access::guarded_status;
 use crate::index_access::host::system::{
     Bm25aIndexInfo, bm25a_check_interrupts_try, bm25a_ereport_try, bm25a_index_info,
 };
@@ -19,11 +18,12 @@ use crate::planner_maintenance::pg_syms::{
     shm_mq_set_receiver, shm_mq_set_sender, sift_spool_arena_init, table_close, table_open,
     table_slot_create, try_index_open, tuplestore_putvalues,
 };
-use crate::planner_maintenance::plan::ast::{list_len, list_nth, node_inspect};
+use crate::planner_maintenance::plan::ast::node_inspect;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, PgNode, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr, list_len};
 pub(crate) unsafe fn type_outfn_setup_rs(
     typid: u32,
     mcxt: *mut HostMemCtx,
@@ -52,8 +52,15 @@ pub(crate) unsafe fn match_selectivity_rs(
     named_oid: Option<u32>,
 ) -> Result<f64, SiftError> {
     let mut oids = [0u32; 64];
-    let request = sift_pg_base::req!(requests::Selectivity; capacity: oids.len() as i64, root: root.cast(), relation: (stats.rel).cast(), indexes: (stats.expr).cast(), output: (oids.as_mut_ptr()).cast());
-    let a = unsafe { request.invoke() }?;
+    let a = unsafe {
+        requests::Selectivity::run_ok(|r| {
+            r.capacity = oids.len() as i64;
+            r.root = root.cast();
+            r.relation = stats.rel.cast();
+            r.indexes = stats.expr.cast();
+            r.output = oids.as_mut_ptr().cast();
+        })
+    }?;
     let n = (a.count.max(0) as usize).min(oids.len());
     let rel_tuples = a.tuples;
     let mut sel = crate::index_access::funcs::DEFAULT_MATCH_SEL;
@@ -97,10 +104,8 @@ pub(crate) unsafe fn match_selectivity_rs(
 }
 pub(crate) unsafe fn build_info_srf_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = sift_pg_base::req!(requests::BuildInfoRows; call: fcinfo.cast());
-    crate::try_status!(unsafe { a.call(err) });
+) -> Result<(), SiftError> {
+    let a = unsafe { requests::BuildInfoRows::run_ok(|r| r.call = fcinfo.cast()) }?;
     let (res, desc, ver, pg, lz4, zstd, asserts) = (
         a.store,
         a.descriptor,
@@ -117,26 +122,23 @@ pub(crate) unsafe fn build_info_srf_rs(
         (c"zstd", zstd),
         (c"assertions", asserts),
     ];
-    unsafe {
-        guarded_status(err, || {
-            for (k, v) in rows {
-                let mut vs = [
-                    cstring_to_text(k.as_ptr()) as usize,
-                    cstring_to_text(v) as usize,
-                ];
-                let mut ns = [false, false];
-                tuplestore_putvalues(res.cast(), desc.cast(), vs.as_mut_ptr(), ns.as_mut_ptr());
-            }
-        })
-    }
+    guarded_call(|| unsafe {
+        for (k, v) in rows {
+            let mut vs = [
+                cstring_to_text(k.as_ptr()) as usize,
+                cstring_to_text(v) as usize,
+            ];
+            let mut ns = [false, false];
+            tuplestore_putvalues(res.cast(), desc.cast(), vs.as_mut_ptr(), ns.as_mut_ptr());
+        }
+    })
 }
-pub(crate) unsafe fn doctext_wcx_reset_rs(dt: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    let mut a = sift_pg_base::req!(requests::TextState; state: dt.cast());
-    let st = unsafe { a.call(err) };
-    if st == SiftStatus::Ok && !a.context.is_null() {
+pub(crate) unsafe fn doctext_wcx_reset_rs(dt: *mut c_void) -> Result<(), SiftError> {
+    let a = unsafe { requests::TextState::run_ok(|r| r.state = dt.cast()) }?;
+    if !a.context.is_null() {
         unsafe { pg_mcxt_reset(a.context.cast()) };
     }
-    st
+    Ok(())
 }
 pub(super) enum QueueEndpoint {
     Receiver { context: *mut c_void, worker: c_int },
@@ -146,17 +148,21 @@ pub(super) unsafe fn attach_queue(
     shared: *mut c_void,
     endpoint: QueueEndpoint,
 ) -> *mut sift_abi::handles::ShmMqHandle {
-    let mut args = match endpoint {
-        QueueEndpoint::Receiver { context, worker } => {
-            sift_pg_base::req!(requests::AttachQueue; action: 0, worker: i64::from(worker), shared: shared.cast(), leader: context.cast())
-        }
-        QueueEndpoint::Sender { segment } => {
-            sift_pg_base::req!(requests::AttachQueue; action: 1, shared: shared.cast(), leader: segment.cast())
-        }
-    };
-    let mut err = SiftErrBuf::default();
     unsafe {
-        check_st(args.call(&mut err), &err);
+        let args = requests::AttachQueue::run_checked(|r| {
+            r.shared = shared.cast();
+            match endpoint {
+                QueueEndpoint::Receiver { context, worker } => {
+                    r.action = 0;
+                    r.worker = i64::from(worker);
+                    r.leader = context.cast();
+                }
+                QueueEndpoint::Sender { segment } => {
+                    r.action = 1;
+                    r.leader = segment.cast();
+                }
+            }
+        });
         let requests::AttachQueue {
             queue,
             process,
@@ -216,10 +222,7 @@ pub(crate) unsafe fn build_wt_begin_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut a = sift_pg_base::req!(requests::BuildOptions; index: index.cast());
-            let mut eb = SiftErrBuf::zero();
-            check_st(a.call(&mut eb), &eb);
-            let opts = a.options;
+            let opts = requests::BuildOptions::run_checked(|r| r.index = index.cast()).options;
             let wt = crate::bm25::sift_wt_begin(index, if init_only { 2 } else { 0 });
             if !init_only {
                 crate::bm25::sift_wt_bulk_pages(wt, bulk_pages_bytes);
@@ -268,17 +271,13 @@ pub(crate) unsafe fn am_bitmap_open_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut a = sift_pg_base::req!(requests::CountScan; scan: scan.cast());
-            let mut eb = SiftErrBuf::zero();
-            check_st(a.call(&mut eb), &eb);
-            let idx = a.index;
+            let idx = requests::CountScan::run_checked(|r| r.scan = scan.cast()).index;
             let _ec = crate::planner_maintenance::pg_syms::memory_context_alloc_zero(
                 cxt,
                 core::mem::size_of::<sift_pg_base::abi::engine::CErrCtx>(),
             );
             let is = crate::eval_api::sift_state_open(idx.cast(), cxt);
-            let mut m = sift_pg_base::req!(requests::IndexFlags; state: is.cast());
-            check_st(m.call(&mut eb), &eb);
+            let m = requests::IndexFlags::run_checked(|r| r.state = is.cast());
             let flags = m.flags as u32;
             let _relid = m.relid as u32;
             crate::bm25::sift_quarantine_net(idx.cast(), flags);
@@ -289,9 +288,7 @@ pub(crate) unsafe fn am_bitmap_open_rs(
 pub(crate) unsafe fn doctext_close_rs(dt: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut a = sift_pg_base::req!(requests::CloseText; state: dt.cast());
-            let mut eb = SiftErrBuf::zero();
-            check_st(a.call(&mut eb), &eb);
+            let a = requests::CloseText::run_checked(|r| r.state = dt.cast());
             if a.snapshot {
                 PopActiveSnapshot();
             }
@@ -322,11 +319,14 @@ pub(crate) unsafe fn attr_src_alloc_rs(
             *ncols_out = nc;
             if nc > 0 {
                 let h = table_open(info.heap_relid, ACCESS_SHARE_LOCK);
-                let mut a = sift_pg_base::req!(requests::HeapColumns; index: idx.cast(), heap: h.cast(), attributes: attnos_out.cast(), types: types_out.cast());
-                a.keys = i64::from(info.nkeyatts);
-                a.count = i64::from(nc);
-                let mut eb = SiftErrBuf::zero();
-                check_st(a.call(&mut eb), &eb);
+                let a = requests::HeapColumns::run_checked(|r| {
+                    r.index = idx.cast();
+                    r.heap = h.cast();
+                    r.attributes = attnos_out.cast();
+                    r.types = types_out.cast();
+                    r.keys = i64::from(info.nkeyatts);
+                    r.count = i64::from(nc);
+                });
                 let sl = if !a.standard {
                     let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(mcxt);
                     let s = table_slot_create(h, ptr::null_mut());
@@ -348,9 +348,7 @@ pub(crate) unsafe fn support_make_match_idx_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut a = sift_pg_base::req!(requests::Simplify; request: req.cast());
-            let mut eb = SiftErrBuf::zero();
-            check_st(a.call(&mut eb), &eb);
+            let a = requests::Simplify::run_checked(|r| r.request = req.cast());
             let (match_idx_fn, args, inputcollid) = (a.function as u32, a.args, a.collation as u32);
             let cnst = crate::planner_maintenance::pg_syms::make_const(
                 26,
@@ -372,9 +370,7 @@ pub(crate) unsafe fn support_make_index_cond_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut a = sift_pg_base::req!(requests::IndexCondition; request: req.cast());
-            let mut eb = SiftErrBuf::default();
-            check_st(a.call(&mut eb), &eb);
+            let a = requests::IndexCondition::run_checked(|r| r.request = req.cast());
             let op = make_opclause(
                 a.operator as u32,
                 16,
@@ -397,9 +393,10 @@ pub(crate) unsafe fn keyed_indexes_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut a = sift_pg_base::req!(requests::KeyedRelation; root: root.cast(), expression: expr.cast());
-            let mut eb = SiftErrBuf::zero();
-            check_st(a.call(&mut eb), &eb);
+            let a = requests::KeyedRelation::run_checked(|r| {
+                r.root = root.cast();
+                r.expression = expr.cast();
+            });
             if !a.valid {
                 *n_out = 0;
                 return;
@@ -407,8 +404,11 @@ pub(crate) unsafe fn keyed_indexes_rs(
             let (relid, tbl_oid) = (a.relid as c_int, a.oid as u32);
             let h = relation_open(tbl_oid, ACCESS_SHARE_LOCK);
             let mut idx_oids = [0u32; 128];
-            let mut il = sift_pg_base::req!(requests::ListIndexes; capacity: idx_oids.len() as i64, relation: h.cast(), indexes: (idx_oids.as_mut_ptr()).cast());
-            check_st(il.call(&mut eb), &eb);
+            let il = requests::ListIndexes::run_checked(|r| {
+                r.capacity = idx_oids.len() as i64;
+                r.relation = h.cast();
+                r.indexes = idx_oids.as_mut_ptr().cast();
+            });
             let nidx = (il.count.max(0) as usize).min(idx_oids.len());
             let mut n = 0usize;
             let cap_u = cap.max(0) as usize;
@@ -421,8 +421,10 @@ pub(crate) unsafe fn keyed_indexes_rs(
                 bm25a_index_info(idx, &mut info);
                 if info.is_sift_am && info.is_valid && !info.has_pred {
                     let mut ks = [0i32; 32];
-                    let mut ki = sift_pg_base::req!(requests::IndexKeys; index: idx.cast(), keys: (ks.as_mut_ptr()).cast());
-                    check_st(ki.call(&mut eb), &eb);
+                    let ki = requests::IndexKeys::run_checked(|r| {
+                        r.index = idx.cast();
+                        r.keys = ks.as_mut_ptr().cast();
+                    });
                     let ex = ki.descriptor;
                     ChangeVarNodes(ex.cast(), 1, relid, 0);
                     if crate::planner_maintenance::exports_plan::sift_key_is_whole(
@@ -453,45 +455,27 @@ unsafe fn conjunct_matches_rs(
     if n.is_null() {
         return false;
     }
-    let mut a = sift_pg_base::req!(requests::Conjunction; node: n.cast());
-    let mut eb = SiftErrBuf::zero();
-    unsafe { check_st(a.call(&mut eb), &eb) };
+    let mut a = unsafe { requests::Conjunction::run_checked(|r| r.node = n.cast()) };
     match a.kind {
-        1 => {
-            let list = a.args;
-            let len = list_len(list.cast());
-            for i in 0..len {
-                let elem = list_nth(list.cast(), i);
-                if unsafe { conjunct_matches_rs(elem, varno, match_fn, match_idx_fn) } {
-                    return true;
-                }
-            }
-            false
-        }
+        1 => unsafe { list_iter_ptr::<PgNode>(a.args.cast()) }
+            .any(|elem| unsafe { conjunct_matches_rs(elem, varno, match_fn, match_idx_fn) }),
         2 => {
             if a.count == 1 {
                 unsafe { set_opfuncid(n.cast()) };
-                let mut b = sift_pg_base::req!(requests::Conjunction; node: n.cast());
-                unsafe { check_st(b.call(&mut eb), &eb) };
-                a.oid = b.oid;
+                a.oid = unsafe { requests::Conjunction::run_checked(|r| r.node = n.cast()) }.oid;
             }
             let fid = a.oid;
             if fid != match_fn && fid != match_idx_fn {
                 return false;
             }
-            let arg0 = list_nth(a.args.cast(), 0);
+            let arg0 = unsafe { list_iter_ptr::<PgNode>(a.args.cast()) }
+                .next()
+                .unwrap_or(ptr::null_mut());
             let vars = unsafe { pull_vars_of_level(arg0, 0) };
-            let nv = list_len(vars);
-            if nv == 0 {
-                return false;
-            }
-            for i in 0..nv {
-                let v = list_nth(vars, i);
-                if node_inspect(v).kind != varno {
-                    return false;
-                }
-            }
-            true
+            let nv = unsafe { list_len(vars.cast()) };
+            nv > 0
+                && unsafe { list_iter_ptr::<PgNode>(vars.cast()) }
+                    .all(|v| node_inspect(v).kind == varno)
         }
         _ => false,
     }
@@ -506,9 +490,11 @@ pub(crate) unsafe fn call_quiet_check_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut a = sift_pg_base::req!(requests::QuietCheck; function: u64::from(fid), args: args.cast(), query: query.cast_mut().cast());
-            let mut eb = SiftErrBuf::default();
-            check_st(a.call(&mut eb), &eb);
+            let a = requests::QuietCheck::run_checked(|r| {
+                r.function = u64::from(fid);
+                r.args = args.cast();
+                r.query = query.cast_mut().cast();
+            });
             *mode_out = 0;
             if a.kind == 1 {
                 let (relid, inh, is_max, varno) = (a.function as u32, a.valid, a.flag, a.count);
@@ -516,14 +502,11 @@ pub(crate) unsafe fn call_quiet_check_rs(
                 let mut ok = true;
                 if inh {
                     let rels = find_all_inheritors(relid, ACCESS_SHARE_LOCK, ptr::null_mut());
-                    let nr = list_len(rels);
-                    if is_max && nr > 1 {
+                    if is_max && list_len(rels.cast()) > 1 {
                         ok = false;
                     }
-                    for i in 0..nr {
-                        let mut o = sift_pg_base::req!(requests::ListOid; index: i as i64, list: rels.cast());
-                        check_st(o.call(&mut eb), &eb);
-                        let rk = get_rel_relkind(o.oid as u32) as u8;
+                    for oid in list_iter_oid(rels.cast()) {
+                        let rk = get_rel_relkind(oid) as u8;
                         if rk != b'r' && rk != b'm' && rk != b'p' {
                             ok = false;
                         }
@@ -564,15 +547,10 @@ pub(crate) unsafe fn build_par_enter_setup_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut eb = SiftErrBuf::zero();
             let concurrent =
                 crate::index_access::host::build::bm25a_build_index_info_concurrent(info.cast());
             let ldr = sift_par_enter(concurrent);
-            let mut sz_a = requests::PartitionSize {
-                ..Default::default()
-            };
-            check_st(sz_a.call(&mut eb), &eb);
-            let part_sz = sz_a.size as usize;
+            let part_sz = requests::PartitionSize::default().invoke_checked().size as usize;
             let lref = &*lay;
             if !sift_par_setup(
                 ldr,
@@ -584,17 +562,21 @@ pub(crate) unsafe fn build_par_enter_setup_rs(
             ) {
                 return;
             }
-            let mut init_a = sift_pg_base::req!(requests::InitParallel; heap: heap.cast(), index: index.cast(), leader: ldr.cast(), layout: lay.cast_mut().cast());
-            init_a.budget = scan_budget as u64;
-            init_a.concurrent = f21;
-            init_a.leader_participates = concurrent;
-            check_st(init_a.call(&mut eb), &eb);
+            let init_a = requests::InitParallel::run_checked(|r| {
+                r.heap = heap.cast();
+                r.index = index.cast();
+                r.leader = ldr.cast();
+                r.layout = lay.cast_mut().cast();
+                r.budget = scan_budget as u64;
+                r.concurrent = f21;
+                r.leader_participates = concurrent;
+            });
             sift_spool_arena_init(init_a.fileset.cast(), lref.spool_budget);
-            let mut sc_a = requests::ParallelScan {
+            requests::ParallelScan {
                 heap: heap.cast(),
                 scan: ldr.cast(),
-            };
-            check_st(sc_a.call(&mut eb), &eb);
+            }
+            .invoke_checked();
             if sift_par_launch(ldr, c"sift".as_ptr(), index, nworkers, ptr::null_mut()) {
                 *out_ldr = ldr;
                 *out_shared = init_a.shared.cast();
@@ -613,10 +595,10 @@ pub(crate) unsafe fn extract_key_outfn_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut eb = SiftErrBuf::default();
-            let mut a =
-                sift_pg_base::req!(requests::KeyOutput; column: i64::from(col), keys: keys.cast());
-            check_st(a.call(&mut eb), &eb);
+            let a = requests::KeyOutput::run_checked(|r| {
+                r.column = i64::from(col);
+                r.keys = keys.cast();
+            });
             let cur = crate::index_access::host::system::bm25a_mcxt_current();
             let sc = crate::planner_maintenance::pg_syms::AllocSetContextCreateInternal(
                 cur.cast(),
@@ -642,10 +624,10 @@ pub(crate) unsafe fn doc_key_to_text_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut eb = SiftErrBuf::zero();
-            let mut a =
-                sift_pg_base::req!(requests::KeyOutput; column: i64::from(col), keys: keys.cast());
-            check_st(a.call(&mut eb), &eb);
+            let a = requests::KeyOutput::run_checked(|r| {
+                r.column = i64::from(col);
+                r.keys = keys.cast();
+            });
             if a.valid {
                 let s = OutputFunctionCall(a.output.cast(), val as usize);
                 *out = cstring_to_text(s).cast();
@@ -675,11 +657,16 @@ pub(crate) unsafe fn doctext_open_rs(
             let cur = crate::index_access::host::system::bm25a_mcxt_current();
             let an = crate::analyze_api::sift_analyzer_create(cfg, cur);
             crate::analyze::sift_analyzer_set_positions(an, true);
-            let mut a = sift_pg_base::req!(requests::OpenText; index: index.cast(), heap: h.cast(), analyzer: ii.cast(), keys: es.cast(), state: sl.cast(), context: an.cast());
-            a.snapshot = settle;
-            a.window = windowed;
-            let mut eb = SiftErrBuf::zero();
-            check_st(a.call(&mut eb), &eb);
+            let a = requests::OpenText::run_checked(|r| {
+                r.index = index.cast();
+                r.heap = h.cast();
+                r.analyzer = ii.cast();
+                r.keys = es.cast();
+                r.state = sl.cast();
+                r.context = an.cast();
+                r.snapshot = settle;
+                r.window = windowed;
+            });
             crate::index_access::doc::sift_bm25_doc_keys(index, a.info.cast(), cur);
             *out_dt = a.slot.cast();
         })
@@ -694,10 +681,10 @@ pub(crate) unsafe fn build_par_scan_end_rs(
     unsafe {
         guarded_call(|| {
             let ldr = sift_par_enter(concurrent);
-            let mut a =
-                sift_pg_base::req!(requests::ParallelSize; heap: heap.cast(), leader: ldr.cast());
-            let mut eb = SiftErrBuf::zero();
-            check_st(a.call(&mut eb), &eb);
+            let a = requests::ParallelSize::run_checked(|r| {
+                r.heap = heap.cast();
+                r.leader = ldr.cast();
+            });
             *out_scan_end = a.size as usize;
             *out_spool_ref_sz = a.offset as usize;
             sift_par_end(ldr);

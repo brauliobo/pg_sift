@@ -114,15 +114,16 @@ pub(crate) fn cur_ended(c: &mut SiftCur) -> *const SiftGrp {
 }
 #[inline]
 unsafe fn next_set(bits: *const u8, mut from: u32, n: u32) -> u32 {
-    while from < n {
+    loop {
+        if from >= n {
+            return n;
+        }
         let x = unsafe { ld64u(bits.add((from >> 3) as usize)) } >> (from & 7);
         if x != 0 {
-            let pos = from + x.trailing_zeros();
-            return if pos < n { pos } else { n };
+            return (from + x.trailing_zeros()).min(n);
         }
         from += 64 - (from & 7);
     }
-    n
 }
 #[inline]
 pub(crate) fn gr_poff(c: &SiftCur, i: u32) -> u64 {
@@ -173,20 +174,21 @@ unsafe fn packed_decode(
                     );
                     return ptr::null();
                 }
+                let kend = e.saturating_add(1).min(n);
                 if w <= 8 {
                     let mut cur = 0u64;
-                    while k <= e && k < n {
+                    for _ in k..kend {
                         let o =
                             ((ld64u(offs.add((bit >> 3) as usize)) >> (bit & 7)) & omask) as u32;
                         bad |= o >= olim;
                         cur |= 1u64 << (o & 63);
-                        k += 1;
                         bit += u64::from(ob);
                     }
+                    k = kend;
                     sift_stn(row, w, cur);
                 } else {
                     sift_pg_base::guard::opt_slice_mut(row, w as usize).fill(0);
-                    while k <= e && k < n {
+                    for _ in k..kend {
                         let o =
                             ((ld64u(offs.add((bit >> 3) as usize)) >> (bit & 7)) & omask) as u32;
                         bad |= o >= olim;
@@ -194,9 +196,9 @@ unsafe fn packed_decode(
                             let dst = row.add(((o & 511) >> 3) as usize);
                             *dst |= 1u8 << (o & 7);
                         }
-                        k += 1;
                         bit += u64::from(ob);
                     }
+                    k = kend;
                 }
                 row = row.add(w as usize);
                 m &= m - 1;

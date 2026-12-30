@@ -123,9 +123,8 @@ pub(super) unsafe fn docdir_rank(
             at = dm.rank_at;
             rank = dm.rank;
         }
-        while at < i {
-            rank += u64::from(docref_rs(seg, dm, at, err)?.ndocs);
-            at += 1;
+        for cur in at..i {
+            rank += u64::from(docref_rs(seg, dm, cur, err)?.ndocs);
         }
         dm.rank_at = i;
         dm.rank = rank;

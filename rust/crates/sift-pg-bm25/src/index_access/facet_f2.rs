@@ -198,22 +198,8 @@ pub(crate) fn try_f2_facets(
             bm25a_facet_stat_inc(STAT_F2_FALLBACKS, 1);
             return Ok(false);
         }
-        let (ok, attno, leaf, col_idx, ops, tquals, fan) = sift_pg_base::guard::host_out(
-            (
-                false,
-                0i16,
-                -1,
-                ptr::null_mut(),
-                ptr::null(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            ),
-            |(ok, attno, leaf, col_idx, ops, tquals, fan), eb| {
-                bm25a_facet_f2_find_store_try(
-                    heap, findex, mcxt, ok, attno, leaf, col_idx, ops, tquals, fan, eb,
-                )
-            },
-        )?;
+        let (ok, attno, leaf, col_idx, ops, tquals, fan) =
+            bm25a_facet_f2_find_store_try(heap, findex, mcxt)?;
         if !ok {
             bm25a_facet_stat_inc(STAT_F2_FALLBACKS, 1);
             return Ok(false);

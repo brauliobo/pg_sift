@@ -11,18 +11,28 @@ pub(crate) trait Request: Default {
         crate::guard::call_host(|err| unsafe { self.call(err) })?;
         Ok(self)
     }
-    unsafe fn run(
-        err: *mut SiftErrBuf,
-        init: impl FnOnce(&mut Self),
-        extract: impl FnOnce(&Self),
-    ) -> SiftStatus {
-        let mut request = Self::default();
-        init(&mut request);
-        let status = unsafe { request.call(err) };
-        if status == SiftStatus::Ok {
-            extract(&request);
+    unsafe fn invoke_checked(mut self) -> Self {
+        let mut err = SiftErrBuf::default();
+        let st = unsafe { self.call(&mut err) };
+        if st != SiftStatus::Ok {
+            unsafe { crate::host::pg_raise_err(st, &err) };
         }
-        status
+        self
+    }
+    unsafe fn run_checked(init: impl FnOnce(&mut Self)) -> Self {
+        let mut r = Self::default();
+        init(&mut r);
+        unsafe { r.invoke_checked() }
+    }
+    unsafe fn run_ok(init: impl FnOnce(&mut Self)) -> Result<Self, SiftError> {
+        let mut r = Self::default();
+        init(&mut r);
+        unsafe { r.invoke() }
+    }
+    unsafe fn run_infallible(init: impl FnOnce(&mut Self)) -> Self {
+        let mut r = Self::default();
+        init(&mut r);
+        unsafe { r.invoke_infallible() }
     }
 }
 macro_rules! request {
@@ -144,7 +154,6 @@ request!(FunctionExtra, bm25_pg_function_extra, call: *mut c_void, extra: *mut u
 request!(KeyEqual, bm25_pg_key_equal, equal: bool, type_id: u64, collation: u64, left: u64, right: u64);
 request!(QuietCheck, bm25_pg_quiet_check, valid: bool, flag: bool, kind: i64, count: i64, args: *mut u8, query: *mut core::ffi::c_char, result: *mut u8, function: u64, oid: u64, value: u64);
 request!(Conjunction, bm25_pg_conjunction, kind: i64, count: i64, node: *mut sift_abi::PgNode, args: *mut u8, oid: u64);
-request!(ListOid, bm25_pg_list_oid, index: i64, list: *mut sift_abi::PgList, oid: u64);
 request!(Selectivity, bm25_pg_selectivity, tuples: f64, capacity: i64, count: i64, root: *mut sift_abi::HostPlannerInfo, relation: *mut sift_abi::HostRel, indexes: *mut c_void, output: *mut u8);
 request!(Restriction, bm25_pg_restriction, valid: bool, relid: i64, root: *mut sift_abi::HostPlannerInfo, args: *mut u8, rel: *mut c_void, expr: *mut sift_abi::PgNode, query: *mut core::ffi::c_char, vardata: *mut c_void);
 request!(ReleaseStats, bm25_pg_release_stats, stats: *mut u8);

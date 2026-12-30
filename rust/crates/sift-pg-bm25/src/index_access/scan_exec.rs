@@ -345,7 +345,6 @@ pub(crate) unsafe fn cscan_dsm_op_rs(
     unsafe {
         guarded_call(|| {
             let h = &mut *pg_handles;
-            let mut eb = SiftErrBuf::default();
             if op == 0 {
                 let nw = csc_op20(4, |a| {
                     a.scan = node.cast();
@@ -381,10 +380,8 @@ pub(crate) unsafe fn cscan_dsm_op_rs(
                 sift_par_init(par.sh.cast(), nw, hsbs);
             }
             if mode == SIFT_MODE_RANKED {
-                let (tmp, old) = crate::index_access::ranges_exec::mcxt_enter_small(
-                    c"sift parallel bind".as_ptr(),
-                    &mut eb,
-                );
+                let (tmp, old) =
+                    crate::index_access::ranges_exec::mcxt_enter_small(c"sift parallel bind");
                 let ist = sift_state_open(h.index, tmp.cast());
                 let pl = crate::index_access::scan_init::csc_bind_queries_inner(
                     pg_handles,
@@ -465,23 +462,22 @@ pub(crate) unsafe fn cscan_vis_filter_page_rs(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let h = &*pg_handles;
-        let sb = blk >> SIFT_SB_SHIFT;
-        let pg = (blk as usize) & (SIFT_SB_PAGES - 1);
-        if sb != *vm_sb_io {
-            *vm_sb_io = sb;
-            crate::try_status!(crate::host::res_to_status(
-                eval_vis_sb_mask(h.vis_ptr, sb, allvis),
-                err,
-            ));
-        }
-        if ((*allvis.add(pg / 64) >> (pg % 64)) & 1) == 0 {
-            return crate::host::res_to_status(
-                eval_vis_filter_page(h.vis_ptr, blk, offmask).map(|_| ()),
-                err,
-            );
-        }
-        SiftStatus::Ok
+        crate::host::res_to_status(
+            (|| -> Result<(), SiftError> {
+                let h = &*pg_handles;
+                let sb = blk >> SIFT_SB_SHIFT;
+                let pg = (blk as usize) & (SIFT_SB_PAGES - 1);
+                if sb != *vm_sb_io {
+                    *vm_sb_io = sb;
+                    eval_vis_sb_mask(h.vis_ptr, sb, allvis)?;
+                }
+                if ((*allvis.add(pg / 64) >> (pg % 64)) & 1) == 0 {
+                    eval_vis_filter_page(h.vis_ptr, blk, offmask)?;
+                }
+                Ok(())
+            })(),
+            err,
+        )
     }
 }
 #[allow(clippy::too_many_arguments)]

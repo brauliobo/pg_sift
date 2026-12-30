@@ -35,7 +35,6 @@ use sift_bm25::doc_sort::{
 use sift_bm25::jsonb_walk::{JsonbWalkHost, walk_jsonb_slices};
 use sift_bm25::{SIFT_FIELD_BASE, SIFT_FIELD_SEP, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 const DOCUMENT_SORT_KB: c_int = 64;
 const LIMIT_TERM_TF: c_int = 1;
 const LIMIT_DOC_LENGTH: c_int = 2;
@@ -278,8 +277,8 @@ impl<'a> BuildDatumSrc<'a> {
             dst.copy_from_slice(&flat[u..u + dst.len()]);
             return Ok(());
         }
-        let mut pos = 0usize;
-        while pos < dst.len() {
+        let mut rem = dst;
+        while !rem.is_empty() {
             let base = off - (off % 4096);
             let slot = if let Some(i) = self.pages.iter().position(|(o, _)| *o == base) {
                 i
@@ -289,20 +288,20 @@ impl<'a> BuildDatumSrc<'a> {
                 let take = 4096.min(total - base);
                 self.pages[i].0 = base;
                 unsafe {
-                    host_result!(extract_buffile_read_at_rs(
+                    extract_buffile_read_at_rs(
                         self.spool.file,
                         i64::from(base),
                         self.pages[i].1.as_mut_ptr(),
-                        take
-                    ))
+                        take,
+                    )
                 }?;
                 i
             };
             let in_page = (off - base) as usize;
-            let n = (dst.len() - pos).min(4096 - in_page);
-            dst[pos..pos + n].copy_from_slice(&self.pages[slot].1[in_page..in_page + n]);
+            let n = rem.len().min(4096 - in_page);
+            rem[..n].copy_from_slice(&self.pages[slot].1[in_page..in_page + n]);
             off += n as i32;
-            pos += n;
+            rem = &mut rem[n..];
         }
         Ok(())
     }
@@ -453,26 +452,14 @@ impl DocSortState {
     fn put_event(&mut self, e: &DocOccurrence) -> Result<(), SiftError> {
         let mut buf = [0u8; 2 * SIFT_MAX_TERM_BYTES + 1 + 3 * 4 + 1];
         let len = encode_event(e, &mut buf);
-        unsafe {
-            sift_pg_base::host_result!(bm25a_extract_tsort_bytea_put_try(
-                self.sort,
-                buf.as_ptr(),
-                len
-            ))
-        }
+        unsafe { bm25a_extract_tsort_bytea_put_try(self.sort, buf.as_ptr(), len) }
     }
     fn get_event(&mut self) -> Result<bool, SiftError> {
-        let (p, len, ok) = sift_pg_base::guard::host_out(
-            (ptr::null(), 0usize, false),
-            |(p, len, ok), eb| unsafe {
-                bm25a_extract_tsort_bytea_get_try(self.sort, p, len, ok, eb)
-            },
-        )?;
-        if !ok {
+        let Some((p, len)) = (unsafe { bm25a_extract_tsort_bytea_get_try(self.sort)? }) else {
             self.event.len = 0;
             self.has_event = false;
             return Ok(false);
-        }
+        };
         let slice = unsafe { opt_slice(p, len) };
         if !decode_event(slice, &mut self.event) {
             return Err(SiftError::invariant("sift: invalid term in document sort"));
@@ -596,12 +583,7 @@ unsafe extern "C" fn source_read_cb(arg: *mut c_void, off: c_int, dst: *mut u8, 
                 let u = off.max(0) as usize;
                 let out = crate::guard::opt_slice_mut(dst, n);
                 out.copy_from_slice(&sr.flat[u..u + n]);
-            } else if let Err(e) = sift_pg_base::host_result!(extract_buffile_read_at_rs(
-                sr.file,
-                i64::from(off),
-                dst,
-                len
-            )) {
+            } else if let Err(e) = extract_buffile_read_at_rs(sr.file, i64::from(off), dst, len) {
                 sr.err = Some(e);
             }
         }
@@ -684,9 +666,7 @@ pub(crate) fn build_document_run(
     unsafe {
         let fields = usize::from(bs.cfg.nfields);
         let mut fdl = [0u16; SIFT_MAX_FIELDS];
-        let sort = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            extract_tsort_begin_rs(DOCUMENT_SORT_KB, fields > 0, output, eb)
-        })?;
+        let sort = extract_tsort_begin_rs(DOCUMENT_SORT_KB, fields > 0)?;
         let blcksz = bm25a_blcksz();
         let npend = (blcksz / core::mem::size_of::<DocOccurrence>()).max(1);
         let mut ds = DocSortState {
@@ -715,7 +695,7 @@ pub(crate) fn build_document_run(
                 dl = dl.max(1);
             }
             ds.flush_pending()?;
-            host_result!(bm25a_extract_tsort_bytea_perform_try(ds.sort, false))?;
+            bm25a_extract_tsort_bytea_perform_try(ds.sort, false)?;
             ds.get_event()?;
             let max_tf = bm25a_limit(LIMIT_TERM_TF, u64::from(SIFT_MAX_TF)) as u32;
             let max_dl = bm25a_limit(LIMIT_DOC_LENGTH, SIFT_MAX_DL) as u32;
@@ -732,7 +712,7 @@ pub(crate) fn build_document_run(
                         &mut fdl[..fields],
                     );
                 }
-                host_result!(bm25a_extract_tsort_bytea_perform_try(ds.sort, true))?;
+                bm25a_extract_tsort_bytea_perform_try(ds.sort, true)?;
                 ds.get_event()?;
             }
             if bs.positions {

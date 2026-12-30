@@ -24,7 +24,7 @@ use crate::planner_maintenance::pg_syms::{
     InitMaterializedSRF, MemoryContextMemAllocated, TIDOID, cstring_to_text, index_open, palloc,
     sift_rel_must_exist,
 };
-use crate::planner_maintenance::plan::ast::{list_len, list_nth};
+use crate::planner_maintenance::plan::ast::list_iter;
 #[cfg(feature = "testing")]
 use core::ffi::c_char;
 use core::ffi::{c_int, c_void};
@@ -77,9 +77,7 @@ fn ensure_join_sources(rt: *mut sift_abi::HostPlannerInfo) -> Result<JoinSources
             if r.is_null() || ri.kind != i64::from(pg_layout().relopt_baserel) {
                 continue;
             }
-            let plist = ri.paths;
-            for j in 0..list_len(plist) {
-                let p = list_nth(plist, j);
+            for p in list_iter(ri.paths) {
                 if sift_bm25_scans_only(p.cast()) {
                     scored = lappend(scored, r.cast());
                     break;
@@ -137,7 +135,7 @@ pub(super) fn sort_put(
     size: u64,
 ) -> Result<(), SiftError> {
     let (sort, raw, len) = (sort, data.cast::<u8>(), size as usize);
-    unsafe { host_status!(bm25a_extract_tsort_bytea_put_try, sort, raw, len) }
+    unsafe { bm25a_extract_tsort_bytea_put_try(sort, raw, len) }
 }
 pub(super) fn report_exhaustion(
     index: *mut sift_abi::HostRel,
@@ -454,11 +452,8 @@ pub(super) fn add_target(
     })
 }
 pub(super) fn rewrite_returning(plan: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    let rlists = host::node_info(plan).lists;
-    let n = list_len(rlists);
     let mut out = ptr::null_mut();
-    for i in 0..n {
-        let rl = list_nth(rlists, i);
+    for rl in list_iter(host::node_info(plan).lists) {
         let m = host::mutate_returning(plan, rl)?;
         out = pg_try(|| unsafe { lappend(out, m) })?;
     }
@@ -502,13 +497,9 @@ pub(super) fn group_keys(
         result.valid = false;
         return Ok(result);
     }
-    let gclause = info.group;
-    let tlist = info.targets;
-    let ng = list_len(gclause);
     let mut gexprs = ptr::null_mut();
-    for idx in 0..ng {
-        let sgc = list_nth(gclause, idx);
-        let ge = pg_try(|| unsafe { get_sortgroupclause_expr(sgc.cast(), tlist) })?;
+    for sgc in list_iter(info.group) {
+        let ge = pg_try(|| unsafe { get_sortgroupclause_expr(sgc.cast(), info.targets) })?;
         if ge.is_null() {
             result.valid = false;
             return Ok(result);

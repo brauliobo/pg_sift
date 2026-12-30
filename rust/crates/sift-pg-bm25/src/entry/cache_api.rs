@@ -1,18 +1,19 @@
 use crate::dispatch::io::{pg_cache_limit_bytes, pg_cache_tick, pg_rel_locator};
 use crate::host::{
-    pg_alloc, pg_alloc_aligned, pg_mcxt_current, pg_pfree, pg_spool_budget, pg_spool_close,
-    pg_spool_read, pg_spool_rewind, pg_spool_write, rs_register_drop,
+    alloc_typed, pg_alloc, pg_alloc_aligned, pg_mcxt_current, pg_pfree, pg_spool_close,
+    rs_register_drop, spool_budget, spool_read, spool_rewind, spool_write, unwrap_or_raise,
 };
 use crate::index_access::build::progress::extract_tsort_begin_rs;
 use crate::index_access::requests::Request;
-use crate::query_api::{check_r3, checked_call};
+use crate::query_api::check_r3;
 use crate::seg_abi::{CSiftDocSBRef, CSiftSegment, CSiftStreamReader};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+use sift_abi::SiftErrBuf;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 #[cfg(feature = "testing")]
 use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_bytes;
 use sift_pg_core::sys::shm::bm25_cache::{
@@ -82,45 +83,20 @@ unsafe fn pg_cache_alloc_aligned_no_oom(
     }
 }
 #[inline]
-unsafe fn pg_tsort_begin_bytea(
-    work_mem_kb: c_int,
-    out: *mut *mut sift_abi::handles::Tuplesortstate,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { extract_tsort_begin_rs(work_mem_kb, false, out, err) }
-}
-#[inline]
-unsafe fn pg_tsort_perform(
-    sort: *mut sift_abi::handles::Tuplesortstate,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::index_access::host::ranges::bm25a_extract_tsort_bytea_perform_try(sort, false, err)
-    }
-}
-#[inline]
 unsafe fn pg_tsort_get_bytes(
     sort: *mut sift_abi::handles::Tuplesortstate,
     dst: *mut u8,
     len: usize,
-    ok: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut ptr_out = ptr::null();
-    let mut len_out = 0usize;
-    let st = unsafe {
-        crate::index_access::host::ranges::bm25a_extract_tsort_bytea_get_try(
-            sort,
-            &mut ptr_out,
-            &mut len_out,
-            ok,
-            err,
-        )
+) -> Result<bool, SiftError> {
+    let Some((ptr_out, len_out)) =
+        (unsafe { crate::index_access::host::ranges::bm25a_extract_tsort_bytea_get_try(sort)? })
+    else {
+        return Ok(false);
     };
-    if st == SiftStatus::Ok && (*ok) && len_out >= len {
+    if len_out >= len {
         unsafe { sift_pg_base::guard::copy_opt(ptr_out, dst, len) };
     }
-    st
+    Ok(true)
 }
 #[inline]
 unsafe fn pg_semi_snapshot_ok(snap: *mut sift_abi::HostSnap, xmax_out: &mut u64) -> bool {
@@ -165,127 +141,93 @@ fn pg_misc_stat_inc(kind: c_int) {
 /* =========================================================================
  * 3. HitSpill (`bm25/tbc_pg_host.c` part 1)
  * ========================================================================= */
-pub(crate) unsafe fn hitspill_begin_st(
+pub(crate) unsafe fn hitspill_begin(
     mcxt: *mut sift_abi::HostMemCtx,
     work_mem_kb: c_int,
     ordered: bool,
-    out: *mut *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut raw = ptr::null_mut();
+) -> Result<*mut CSiftHitSpill, SiftError> {
     unsafe {
         let _mcxt = crate::dispatch::PgMcxtGuard::switch(mcxt);
-        let st1 = pg_alloc(mcxt, size_of::<CSiftHitSpill>(), true, false, &mut raw, eb);
-        if st1 != SiftStatus::Ok {
-            return st1;
-        }
-        let s = raw.cast::<CSiftHitSpill>();
-        let st2 = if ordered {
-            pg_spool_budget(
-                (work_mem_kb.max(0) as usize) * 1024,
-                &raw mut (*s).ordered,
-                eb,
-            )
-        } else {
-            pg_tsort_begin_bytea(work_mem_kb, &raw mut (*s).sort, eb)
-        };
+        let res = (|| -> Result<*mut CSiftHitSpill, SiftError> {
+            let s = alloc_typed::<CSiftHitSpill>(mcxt, 1, true, false)?;
+            if ordered {
+                (*s).ordered = spool_budget((work_mem_kb.max(0) as usize) * 1024)?;
+            } else {
+                (*s).sort = extract_tsort_begin_rs(work_mem_kb, false)?;
+            }
+            Ok(s)
+        })();
         drop(_mcxt);
-        if st2 == SiftStatus::Ok {
-            *out = s.cast();
-        }
-        st2
+        res
     }
 }
-pub(crate) unsafe fn hitspill_put_st(
+pub(crate) unsafe fn hitspill_put(
     s: *mut CSiftHitSpill,
     key: u64,
     root: u64,
     score: f32,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut raw = [0u8; HIT_BYTES];
     unsafe {
         sift_rs_hitspill_encode(key, root, score, raw.as_mut_ptr());
         if !(*s).ordered.is_null() {
-            let st = pg_spool_write((*s).ordered, raw.as_ptr().cast(), HIT_BYTES, eb);
-            if st == SiftStatus::Ok {
-                (*s).remaining += 1;
-            }
-            st
+            spool_write((*s).ordered, raw.as_ptr().cast(), HIT_BYTES)?;
+            (*s).remaining += 1;
+            Ok(())
         } else {
             crate::index_access::host::ranges::bm25a_extract_tsort_bytea_put_try(
                 (*s).sort,
                 raw.as_ptr(),
                 HIT_BYTES,
-                eb,
             )
         }
     }
 }
-pub(crate) unsafe fn hitspill_finish_st(s: *mut CSiftHitSpill, eb: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn hitspill_finish(s: *mut CSiftHitSpill) -> Result<(), SiftError> {
     unsafe {
         if !(*s).ordered.is_null() {
-            pg_spool_rewind((*s).ordered, eb)
+            spool_rewind((*s).ordered)
         } else {
-            pg_tsort_perform((*s).sort, eb)
+            crate::index_access::host::ranges::bm25a_extract_tsort_bytea_perform_try(
+                (*s).sort,
+                false,
+            )
         }
     }
 }
-pub(crate) unsafe fn hitspill_next_pair_st(
+pub(crate) unsafe fn hitspill_next_pair(
     s: *mut CSiftHitSpill,
     key: *mut u64,
     root: *mut u64,
     score: *mut f32,
-    out_ok: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     let mut raw = [0u8; HIT_BYTES];
     unsafe {
         if !(*s).ordered.is_null() {
             if (*s).remaining == 0 {
-                *out_ok = false;
-                return SiftStatus::Ok;
+                return Ok(false);
             }
-            crate::try_status!(pg_spool_read(
-                (*s).ordered,
-                raw.as_mut_ptr().cast(),
-                HIT_BYTES,
-                eb
-            ));
+            spool_read((*s).ordered, raw.as_mut_ptr().cast(), HIT_BYTES)?;
             (*s).remaining -= 1;
-        } else {
-            let mut ok = false;
-            crate::try_status!(pg_tsort_get_bytes(
-                (*s).sort,
-                raw.as_mut_ptr(),
-                HIT_BYTES,
-                &mut ok,
-                eb
-            ));
-            if !ok {
-                *out_ok = false;
-                return SiftStatus::Ok;
-            }
+        } else if !pg_tsort_get_bytes((*s).sort, raw.as_mut_ptr(), HIT_BYTES)? {
+            return Ok(false);
         }
         sift_rs_hitspill_decode(raw.as_ptr(), key, root, score);
-        *out_ok = true;
     }
-    SiftStatus::Ok
+    Ok(true)
 }
 pub(crate) unsafe fn sift_hitspill_begin(
     mcxt: *mut sift_abi::HostMemCtx,
     work_mem_kb: c_int,
     ordered: bool,
 ) -> *mut CSiftHitSpill {
-    let mut out = ptr::null_mut();
-    unsafe { checked_call(|eb| hitspill_begin_st(mcxt, work_mem_kb, ordered, &mut out, eb)) };
-    out.cast()
+    unwrap_or_raise(unsafe { hitspill_begin(mcxt, work_mem_kb, ordered) })
 }
 pub(crate) unsafe fn sift_hitspill_put(s: *mut CSiftHitSpill, key: u64, root: u64, score: f32) {
-    unsafe { checked_call(|eb| hitspill_put_st(s, key, root, score, eb)) };
+    unwrap_or_raise(unsafe { hitspill_put(s, key, root, score) });
 }
 pub(crate) unsafe fn sift_hitspill_finish(s: *mut CSiftHitSpill) {
-    unsafe { checked_call(|eb| hitspill_finish_st(s, eb)) };
+    unwrap_or_raise(unsafe { hitspill_finish(s) });
 }
 pub(crate) unsafe fn sift_hitspill_next_pair(
     s: *mut CSiftHitSpill,
@@ -293,9 +235,7 @@ pub(crate) unsafe fn sift_hitspill_next_pair(
     root: *mut u64,
     score: &mut f32,
 ) -> bool {
-    let mut ok = false;
-    unsafe { checked_call(|eb| hitspill_next_pair_st(s, key, root, score, &mut ok, eb)) };
-    ok
+    unwrap_or_raise(unsafe { hitspill_next_pair(s, key, root, score) })
 }
 pub(crate) unsafe fn sift_hitspill_next(
     s: *mut CSiftHitSpill,

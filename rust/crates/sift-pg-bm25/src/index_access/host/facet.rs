@@ -17,8 +17,15 @@ pub(crate) unsafe fn bm25a_facet_rls_open_try(
     snap: *mut sift_abi::HostSnap,
     mcxt: *mut HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
-    let request = sift_pg_base::req!(requests::RlsOpen; heap: heap.cast(), snapshot: snap.cast(), context: mcxt.cast());
-    let a = unsafe { request.invoke() }?;
+    let a = unsafe {
+        requests::RlsOpen {
+            heap: heap.cast(),
+            snapshot: snap.cast(),
+            context: mcxt.cast(),
+            ..Default::default()
+        }
+        .invoke()
+    }?;
     Ok(a.state.cast())
 }
 pub(crate) unsafe fn bm25a_facet_rls_version_try(
@@ -26,8 +33,15 @@ pub(crate) unsafe fn bm25a_facet_rls_version_try(
     blk: u32,
     off: u16,
 ) -> Result<u64, SiftError> {
-    let request = sift_pg_base::req!(requests::RlsVersion; block: u64::from(blk), offset: u64::from(off), state: rls_ctx.cast());
-    let a = unsafe { request.invoke() }?;
+    let a = unsafe {
+        requests::RlsVersion {
+            block: u64::from(blk),
+            offset: u64::from(off),
+            state: rls_ctx.cast(),
+            ..Default::default()
+        }
+        .invoke()
+    }?;
     Ok(a.version)
 }
 pub(crate) unsafe fn bm25a_facet_state_close(st: *mut c_void) {
@@ -78,37 +92,36 @@ pub(crate) unsafe fn bm25a_facet_reduce_op_try(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) type F2FacetStore = (
+    bool,
+    i16,
+    c_int,
+    *mut c_void,
+    *const c_void,
+    *mut c_void,
+    *mut c_void,
+);
 pub(crate) unsafe fn bm25a_facet_f2_find_store_try(
     heap: *mut HostRel,
     findex: *mut c_void,
     mcxt: *mut HostMemCtx,
-    ok_out: &mut bool,
-    attno_out: &mut i16,
-    leaf_out: &mut c_int,
-    col_idx_out: &mut *mut c_void,
-    ops_out: &mut *const c_void,
-    tquals_out: &mut *mut c_void,
-    fan_out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        requests::FindStore::run(
-            err,
-            |a| {
-                *a = sift_pg_base::req!(requests::FindStore; heap: heap.cast(), index: findex.cast(), store: mcxt.cast());
-            },
-            |a| {
-                *ok_out = a.found;
-                *attno_out = a.leaf as i16;
-                *leaf_out = a.column as c_int;
-                *col_idx_out = a.ops.cast();
-                *ops_out = a.context.cast();
-                *tquals_out = a.relation.cast();
-                *fan_out = a.data.cast();
-            },
-        )
-    }
+) -> Result<F2FacetStore, SiftError> {
+    let a = unsafe {
+        requests::FindStore::run_ok(|a| {
+            a.heap = heap.cast();
+            a.index = findex.cast();
+            a.store = mcxt.cast();
+        })
+    }?;
+    Ok((
+        a.found,
+        a.leaf as i16,
+        a.column as c_int,
+        a.ops.cast(),
+        a.context.cast(),
+        a.relation.cast(),
+        a.data.cast(),
+    ))
 }
 pub(crate) unsafe fn bm25a_facet_f2_fetch_tag_try(
     rc: *mut c_void,
@@ -117,8 +130,15 @@ pub(crate) unsafe fn bm25a_facet_f2_fetch_tag_try(
     out_text: &mut *mut c_void,
     must_free_out: &mut bool,
 ) -> Result<(), SiftError> {
-    let request = sift_pg_base::req!(requests::FetchTag; tid: packed_tid, column: i64::from(attno), recheck: rc.cast());
-    let a = unsafe { request.invoke() }?;
+    let a = unsafe {
+        requests::FetchTag {
+            tid: packed_tid,
+            column: i64::from(attno),
+            recheck: rc.cast(),
+            ..Default::default()
+        }
+        .invoke()
+    }?;
     *out_text = a.tag;
     *must_free_out = a.found;
     Ok(())

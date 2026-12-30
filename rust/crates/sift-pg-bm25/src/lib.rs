@@ -1,7 +1,6 @@
 //! BM25 full-text engine: analysis, postings, ranking, its SIMD kernels and its PostgreSQL C-ABI.
 #[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_base::pg;
-pub(crate) use sift_pg_base::try_status;
 pub(crate) use sift_pg_base::{c, guard};
 pub mod abi;
 pub mod bitmap_abi;

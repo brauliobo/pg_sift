@@ -41,16 +41,10 @@ pub(crate) unsafe fn seg_lookup_rs(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
-        let mut found = false;
-        crate::dict_read_api::dict_lookup_status(
-            s.dict.cast(),
-            term.cast(),
-            len,
-            info,
-            &raw mut found,
+        let found = crate::host::res_val_to_status(
+            crate::dict_read_api::dict_lookup(s.dict.cast(), term.cast(), len, info),
             err,
-        )
-        .into_result()?;
+        )?;
         if !found {
             return Ok(false);
         }

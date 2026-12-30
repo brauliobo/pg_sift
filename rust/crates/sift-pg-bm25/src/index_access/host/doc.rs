@@ -5,7 +5,7 @@ use crate::index_access::{guarded_call, requests};
 use crate::{SiftSegEntry, SiftTermFreq};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, HostSlot, PgExecutorState, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostSlot, PgExecutorState};
 use sift_host::SiftError;
 #[repr(C)]
 pub(crate) struct CDocCursor {
@@ -106,21 +106,11 @@ pub(crate) unsafe fn bm25a_attr_index_inc_types(
 }
 pub(crate) unsafe fn bm25a_doccursor_next_datum_try(
     c: *mut c_void,
-    payload_out: &mut *const u8,
-    plen_out: &mut usize,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<Option<(*const u8, usize)>, SiftError> {
     // SAFETY: `c` is a live `CDocCursor` whose `sort` field is a live `Tuplesortstate`.
     unsafe {
         let sort = (*c.cast::<CDocCursor>()).sort;
-        crate::index_access::host::ranges::bm25a_extract_tsort_bytea_get_try(
-            sort,
-            payload_out,
-            plen_out,
-            ok_out,
-            err,
-        )
+        crate::index_access::host::ranges::bm25a_extract_tsort_bytea_get_try(sort)
     }
 }
 pub(crate) unsafe fn bm25a_doccursor_meta(
@@ -283,23 +273,18 @@ pub(crate) unsafe fn bm25a_doctext_window_store_try(
     text_ptr: *mut c_void,
     ukey: u64,
     has_ukey: bool,
-    bytes_out: &mut usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        requests::StoreText::run(
-            err,
-            |a| {
-                a.state = dt.cast();
-                a.text = text_ptr.cast();
-                a.position = u64::from(idx);
-                a.key = ukey;
-                a.unread = unread;
-                a.has_key = has_ukey;
-            },
-            |a| *bytes_out = a.size as usize,
-        )
-    }
+) -> Result<usize, SiftError> {
+    let a = unsafe {
+        requests::StoreText::run_ok(|a| {
+            a.state = dt.cast();
+            a.text = text_ptr.cast();
+            a.position = u64::from(idx);
+            a.key = ukey;
+            a.unread = unread;
+            a.has_key = has_ukey;
+        })
+    }?;
+    Ok(a.size as usize)
 }
 pub(crate) unsafe fn bm25a_doctext_window_take(
     dt: *mut c_void,
@@ -327,35 +312,32 @@ pub(crate) unsafe fn bm25a_doctext_window_take(
     }
 }
 /* ---- Unique leaves ---- */
-#[allow(clippy::too_many_arguments)]
+pub(crate) type ProberOpenTuple = (
+    *mut sift_abi::PgIndexInfo,
+    *mut PgExecutorState,
+    *mut HostSlot,
+    *mut c_void,
+    *mut c_void,
+);
 pub(crate) unsafe fn bm25a_unique_prober_open_try(
     heap: *mut HostRel,
     index: *mut HostRel,
     has_segcx: bool,
-    info_out: &mut *mut c_void,
-    estate_out: &mut *mut c_void,
-    slot_out: &mut *mut HostSlot,
-    fetch_out: &mut *mut c_void,
-    pred_out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        requests::ProbeBegin::run(
-            err,
-            |a| {
-                a.heap = heap.cast();
-                a.index = index.cast();
-                a.copy_slot = has_segcx;
-            },
-            |a| {
-                *info_out = a.info.cast();
-                *estate_out = a.estate;
-                *slot_out = a.slot.cast();
-                *fetch_out = a.fetch;
-                *pred_out = a.keys.cast();
-            },
-        )
-    }
+) -> Result<ProberOpenTuple, SiftError> {
+    let a = unsafe {
+        requests::ProbeBegin::run_ok(|a| {
+            a.heap = heap.cast();
+            a.index = index.cast();
+            a.copy_slot = has_segcx;
+        })
+    }?;
+    Ok((
+        a.info.cast(),
+        a.estate.cast(),
+        a.slot.cast(),
+        a.fetch,
+        a.keys.cast(),
+    ))
 }
 pub(crate) unsafe fn bm25a_unique_fetch_begin_try(
     heap: *mut HostRel,
@@ -386,29 +368,26 @@ pub(crate) unsafe fn bm25a_unique_probe_row_try(
     off: u16,
     values: *const u64,
     isnull: *const bool,
-    out: &mut Bm25aProbeRowOut,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = requests::ProbeRow {
-        heap: index.cast(),
-        index: info.cast(),
-        info: estate.cast(),
-        estate: slot.cast(),
-        slot: fetch.cast(),
-        fetch: pred.cast(),
-        keys: values.cast_mut().cast(),
-        output: isnull.cast_mut().cast(),
-        ..Default::default()
-    };
-    a.block = u64::from(blk);
-    a.offset = u64::from(off);
-    let st = unsafe { a.call(err) };
-    if st == SiftStatus::Ok {
-        out.status = a.count as c_int;
-        out.xwait = a.xid as u32;
-        out.token = a.token as u32;
-    }
-    st
+) -> Result<Bm25aProbeRowOut, SiftError> {
+    let a = unsafe {
+        requests::ProbeRow::run_ok(|a| {
+            a.heap = index.cast();
+            a.index = info.cast();
+            a.info = estate.cast();
+            a.estate = slot.cast();
+            a.slot = fetch.cast();
+            a.fetch = pred.cast();
+            a.keys = values.cast_mut().cast();
+            a.output = isnull.cast_mut().cast();
+            a.block = u64::from(blk);
+            a.offset = u64::from(off);
+        })
+    }?;
+    Ok(Bm25aProbeRowOut {
+        status: a.count as c_int,
+        xwait: a.xid as u32,
+        token: a.token as u32,
+    })
 }
 pub(crate) unsafe fn bm25a_unique_dir_read_try(
     index: *mut HostRel,
@@ -443,36 +422,20 @@ pub(crate) unsafe fn bm25a_unique_seg_open_try(
     entry: &SiftSegEntry,
     once: bool,
     parent_cx: *mut HostMemCtx,
-    seg_out: &mut *mut c_void,
-    seg_mcxt_out: &mut *mut HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(*mut c_void, *mut HostMemCtx), SiftError> {
     let cx = if once {
         parent_cx
     } else {
-        let mut c = ptr::null_mut();
-        crate::try_status!(unsafe {
-            crate::index_access::host::system::bm25a_mcxt_create_try(
-                parent_cx,
-                c"sift unique reader".as_ptr(),
-                false,
-                &mut c,
-                err,
-            )
-        });
-        c
+        unsafe { crate::host::mcxt_create(parent_cx, c"sift unique reader", false)? }
     };
-    unsafe {
-        crate::index_access::guarded_status(err, || {
-            let seg = if once {
-                crate::seg_api::sift_seg_open_once(index, entry, cx)
-            } else {
-                crate::seg_api::sift_seg_open(index, entry, cx)
-            };
-            *seg_out = seg.cast();
-            *seg_mcxt_out = (*seg).mcxt;
-        })
-    }
+    crate::index_access::guarded_call(|| unsafe {
+        let seg = if once {
+            crate::seg_api::sift_seg_open_once(index, entry, cx)
+        } else {
+            crate::seg_api::sift_seg_open(index, entry, cx)
+        };
+        (seg.cast(), (*seg).mcxt)
+    })
 }
 pub(crate) unsafe fn bm25a_unique_seg_close(seg: *mut c_void) {
     if !seg.is_null() {
@@ -481,25 +444,15 @@ pub(crate) unsafe fn bm25a_unique_seg_close(seg: *mut c_void) {
 }
 pub(crate) unsafe fn bm25a_unique_tsort_begin_try(
     work_kb: c_int,
-    desc_out: &mut *mut c_void,
-    sort_out: &mut *mut sift_abi::handles::Tuplesortstate,
-    put_out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        *desc_out = ptr::null_mut();
-        *put_out = ptr::null_mut();
-        extract_tsort_begin_rs(work_kb, false, sort_out, err)
-    }
+) -> Result<*mut sift_abi::handles::Tuplesortstate, SiftError> {
+    unsafe { extract_tsort_begin_rs(work_kb, false) }
 }
 pub(crate) unsafe fn bm25a_unique_tsort_put_try(
     sort: *mut sift_abi::handles::Tuplesortstate,
-    _put: *mut c_void,
     key: i64,
     blk: u32,
     off: u16,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut raw = [0u8; 14];
     raw[..8].copy_from_slice(&(key as u64).to_be_bytes());
     raw[8..12].copy_from_slice(&blk.to_be_bytes());
@@ -509,44 +462,31 @@ pub(crate) unsafe fn bm25a_unique_tsort_put_try(
             sort,
             raw.as_ptr(),
             raw.len(),
-            err,
         )
     }
 }
 pub(crate) unsafe fn bm25a_unique_tsort_perform_try(
-    _desc: *mut c_void,
     sort: *mut sift_abi::handles::Tuplesortstate,
-    got_out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        *got_out = ptr::null_mut();
-        crate::index_access::host::ranges::bm25a_extract_tsort_bytea_perform_try(sort, false, err)
-    }
+) -> Result<(), SiftError> {
+    unsafe { crate::index_access::host::ranges::bm25a_extract_tsort_bytea_perform_try(sort, false) }
 }
 pub(crate) unsafe fn bm25a_unique_tsort_next_try(
     sort: *mut sift_abi::handles::Tuplesortstate,
-    _got: *mut c_void,
-    key_out: &mut i64,
-    blk_out: &mut u32,
-    off_out: &mut u16,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut ptr = ptr::null();
-    let mut len: usize = 0;
-    let st = unsafe {
-        crate::index_access::host::ranges::bm25a_extract_tsort_bytea_get_try(
-            sort, &mut ptr, &mut len, ok_out, err,
-        )
+) -> Result<Option<(i64, u32, u16)>, SiftError> {
+    let Some((ptr, len)) =
+        (unsafe { crate::index_access::host::ranges::bm25a_extract_tsort_bytea_get_try(sort)? })
+    else {
+        return Ok(None);
     };
-    if st == SiftStatus::Ok && (*ok_out) && len >= 14 && !ptr.is_null() {
+    if len >= 14 && !ptr.is_null() {
         let raw = unsafe { sift_pg_base::guard::opt_slice(ptr, 14) };
-        *key_out = u64::from_be_bytes(raw[..8].try_into().unwrap_or([0; 8])) as i64;
-        *blk_out = u32::from_be_bytes(raw[8..12].try_into().unwrap_or([0; 4]));
-        *off_out = u16::from_be_bytes(raw[12..14].try_into().unwrap_or([0; 2]));
+        let key = u64::from_be_bytes(raw[..8].try_into().unwrap_or([0; 8])) as i64;
+        let blk = u32::from_be_bytes(raw[8..12].try_into().unwrap_or([0; 4]));
+        let off = u16::from_be_bytes(raw[12..14].try_into().unwrap_or([0; 2]));
+        Ok(Some((key, blk, off)))
+    } else {
+        Ok(Some((0, 0, 0)))
     }
-    st
 }
 pub(crate) unsafe fn bm25a_unique_tsort_end(
     sort: *mut sift_abi::handles::Tuplesortstate,
@@ -567,24 +507,19 @@ pub(crate) unsafe fn bm25a_unique_fetch_row_values_try(
     off: u16,
     values: *mut u64,
     isnull: *mut bool,
-    found_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = requests::ProbeRow {
-        heap: info.cast(),
-        index: estate.cast(),
-        info: slot.cast(),
-        estate: fetch.cast(),
-        slot: values.cast(),
-        fetch: isnull.cast(),
-        check_existing: true,
-        ..Default::default()
-    };
-    a.block = u64::from(blk);
-    a.offset = u64::from(off);
-    let st = unsafe { a.call(err) };
-    if st == SiftStatus::Ok {
-        *found_out = a.found;
-    }
-    st
+) -> Result<bool, SiftError> {
+    let a = unsafe {
+        requests::ProbeRow::run_ok(|a| {
+            a.heap = info.cast();
+            a.index = estate.cast();
+            a.info = slot.cast();
+            a.estate = fetch.cast();
+            a.slot = values.cast();
+            a.fetch = isnull.cast();
+            a.check_existing = true;
+            a.block = u64::from(blk);
+            a.offset = u64::from(off);
+        })
+    }?;
+    Ok(a.found)
 }

@@ -344,17 +344,31 @@ pub(crate) fn list_len(list: *mut PgList) -> usize {
     // SAFETY: `list` is NIL or a live PostgreSQL `List`.
     unsafe { sift_pg_base::pg::list_len(list) }
 }
-pub(crate) fn list_nth(list: *mut PgList, pos: usize) -> *mut PgNode {
+pub(crate) fn list_iter(list: *mut PgList) -> pg::ast::PgListPtrIter<PgNode> {
     // SAFETY: `list` is NIL or a live pointer `List`.
-    unsafe { sift_pg_base::pg::list_nth::<PgNode>(list, pos).unwrap_or(core::ptr::null_mut()) }
+    unsafe { pg::ast::list_iter_ptr(list.cast()) }
 }
-pub(crate) fn list_nth_int(list: *mut c_void, pos: usize) -> i32 {
+pub(crate) fn list_ptr_at(list: *mut PgList, pos: usize) -> *mut PgNode {
+    list_iter(list).nth(pos).unwrap_or(core::ptr::null_mut())
+}
+pub(crate) fn list_pair(list: *mut PgList) -> (*mut PgNode, *mut PgNode) {
+    let mut it = list_iter(list);
+    (
+        it.next().unwrap_or(core::ptr::null_mut()),
+        it.next().unwrap_or(core::ptr::null_mut()),
+    )
+}
+pub(crate) fn list_int_at(list: *mut c_void, pos: usize) -> i32 {
     // SAFETY: `list` is NIL or a live `T_IntList`.
-    unsafe { sift_pg_base::pg::list_nth_int(list.cast(), pos).unwrap_or(0) }
+    unsafe { pg::ast::list_iter_int(list.cast()) }
+        .nth(pos)
+        .unwrap_or(0)
 }
-pub(crate) fn list_nth_oid(list: *mut PgList, pos: usize) -> u32 {
+pub(crate) fn list_oid_first(list: *mut PgList) -> u32 {
     // SAFETY: `list` is NIL or a live `T_OidList`.
-    unsafe { sift_pg_base::pg::list_nth_oid(list, pos).unwrap_or(0) }
+    unsafe { pg::ast::list_iter_oid(list.cast()) }
+        .next()
+        .unwrap_or(0)
 }
 pub(crate) fn list_set_nth(list: *mut PgList, pos: usize, value: *mut PgNode) {
     // SAFETY: `list` is a live writable pointer `List`.

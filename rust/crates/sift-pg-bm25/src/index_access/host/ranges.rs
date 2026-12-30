@@ -72,8 +72,15 @@ pub(crate) unsafe fn bm25a_extract_buffile_write_try(
 }
 pub(crate) use crate::pg::externs::BufFileClose as bm25a_extract_buffile_close;
 pub(crate) unsafe fn bm25a_extract_key_fn_kind(keys: *const c_void, col: c_int) -> c_int {
-    let a = sift_pg_base::req!(requests::OutputKind; column: i64::from(col), keys: keys.cast_mut().cast());
-    unsafe { a.invoke_infallible().kind as c_int }
+    unsafe {
+        requests::OutputKind {
+            column: i64::from(col),
+            keys: keys.cast_mut().cast(),
+            ..Default::default()
+        }
+        .invoke_infallible()
+        .kind as c_int
+    }
 }
 pub(crate) unsafe fn bm25a_extract_numeric_out_try(
     raw: *const u8,
@@ -93,63 +100,46 @@ pub(crate) unsafe fn bm25a_extract_tsort_bytea_put_try(
     sort: *mut sift_abi::handles::Tuplesortstate,
     raw: *const u8,
     len: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: Packs `raw[..len]` into a temporary `bytea` and feeds `tuplesort_putdatum` inside `guarded_status`.
-    unsafe {
-        crate::index_access::guarded_status(err, || {
-            let total = 4 + len;
-            let b = crate::pg::server::MemoryContextAlloc(crate::pg::mcxt_current(), total);
-            b.cast::<u32>().write((total as u32) << 2);
-            sift_pg_base::guard::copy_opt(raw, b.add(4), len);
-            tuplesort_putdatum(sort, b as usize, false);
-            crate::pg::externs::pfree(b);
-        })
-    }
+) -> Result<(), SiftError> {
+    // SAFETY: Packs `raw[..len]` into a temporary `bytea` and feeds `tuplesort_putdatum` inside `guarded_call`.
+    guarded_call(|| unsafe {
+        let total = 4 + len;
+        let b = crate::pg::server::MemoryContextAlloc(crate::pg::mcxt_current(), total);
+        b.cast::<u32>().write((total as u32) << 2);
+        sift_pg_base::guard::copy_opt(raw, b.add(4), len);
+        tuplesort_putdatum(sort, b as usize, false);
+        crate::pg::externs::pfree(b);
+    })
 }
 pub(crate) unsafe fn bm25a_extract_tsort_bytea_perform_try(
     sort: *mut sift_abi::handles::Tuplesortstate,
     rescan: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::index_access::guarded_status(err, || {
-            if rescan {
-                tuplesort_rescan(sort);
-            } else {
-                tuplesort_performsort(sort);
-            }
-        })
-    }
+) -> Result<(), SiftError> {
+    guarded_call(|| unsafe {
+        if rescan {
+            tuplesort_rescan(sort);
+        } else {
+            tuplesort_performsort(sort);
+        }
+    })
 }
 pub(crate) unsafe fn bm25a_extract_tsort_bytea_get_try(
     sort: *mut sift_abi::handles::Tuplesortstate,
-    ptr_out: &mut *const u8,
-    len_out: &mut usize,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `sort` is a live `Tuplesortstate`; `tuplesort_getdatum` runs inside `guarded_status`.
-    unsafe {
-        crate::index_access::guarded_status(err, || {
-            let mut v = 0usize;
-            let mut isn = false;
-            let found = tuplesort_getdatum(
-                sort,
-                true,
-                false,
-                &raw mut v,
-                &raw mut isn,
-                core::ptr::null_mut(),
-            );
-            *ok_out = found;
-            if found {
-                let (p, n) = crate::index_access::host::system::varlena_slice(v as *const u8);
-                *ptr_out = p;
-                *len_out = n;
-            }
-        })
-    }
+) -> Result<Option<(*const u8, usize)>, SiftError> {
+    // SAFETY: `sort` is a live `Tuplesortstate`; `tuplesort_getdatum` runs inside `guarded_call`.
+    guarded_call(|| unsafe {
+        let mut v = 0usize;
+        let mut isn = false;
+        let found = tuplesort_getdatum(
+            sort,
+            true,
+            false,
+            &raw mut v,
+            &raw mut isn,
+            core::ptr::null_mut(),
+        );
+        found.then(|| crate::index_access::host::system::varlena_slice(v as *const u8))
+    })
 }
 pub(crate) use crate::planner_maintenance::pg_syms::tuplesort_end as bm25a_extract_tsort_end;
 pub(crate) unsafe fn bm25a_ranges_info(shared: *const c_void, out: *mut Bm25aRangesInfo) {
@@ -175,8 +165,16 @@ pub(crate) unsafe fn bm25a_ranges_wait_try(
     Ok(())
 }
 pub(crate) unsafe fn bm25a_ranges_spin_op(shared: *mut c_void, op: c_int, arg: c_int) -> c_int {
-    let a = sift_pg_base::req!(requests::RangeLock; action: i64::from(op), argument: i64::from(arg), shared: shared.cast());
-    unsafe { a.invoke_infallible().result as c_int }
+    unsafe {
+        requests::RangeLock {
+            action: i64::from(op),
+            argument: i64::from(arg),
+            shared: shared.cast(),
+            ..Default::default()
+        }
+        .invoke_infallible()
+        .result as c_int
+    }
 }
 pub(crate) unsafe fn bm25a_ranges_publish_leaf(
     shared: *mut c_void,

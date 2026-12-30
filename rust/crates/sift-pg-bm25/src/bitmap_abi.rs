@@ -267,15 +267,17 @@ pub(crate) unsafe fn sift_stn(p: *mut u8, w: u32, v: u64) {
 #[inline]
 pub(crate) unsafe fn get_varint_n(mut p: *const u8, end: *const u8) -> Option<(u64, *const u8)> {
     unsafe {
-        let (mut x, mut s) = (0u64, 0u32);
-        while p < end && s < 56 {
+        let mut x = 0u64;
+        for s in (0..56u32).step_by(7) {
+            if p >= end {
+                return None;
+            }
             let b = *p;
             p = p.add(1);
             x |= u64::from(b & 0x7f) << s;
             if (b & 0x80) == 0 {
                 return Some((x, p));
             }
-            s += 7;
         }
         None
     }
@@ -285,15 +287,14 @@ pub(crate) unsafe fn get_varint_padded(
     mut p: *const u8,
 ) -> Result<(u64, *const u8), *const c_char> {
     unsafe {
-        let (mut x, mut s) = (0u64, 0u32);
-        while s < 56 {
+        let mut x = 0u64;
+        for s in (0..56u32).step_by(7) {
             let b = *p;
             p = p.add(1);
             x |= u64::from(b & 0x7f) << s;
             if (b & 0x80) == 0 {
                 return Ok((x, p));
             }
-            s += 7;
         }
         Err(c"varint longer than 56 bits".as_ptr())
     }

@@ -123,27 +123,18 @@ macro_rules! bm25_dual_try {
     )*};
 }
 pub(crate) use bm25_dual_try;
-macro_rules! bm25_try_fns {
+macro_rules! bm25_res_fns {
     ($(
-        void $name:ident($($arg:ident: $ty:ty),* $(,)?) => $body:expr;
+        $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty => $body:expr;
     )*) => {$(
         #[inline]
         #[allow(clippy::too_many_arguments)]
-        pub(crate) unsafe fn $name($($arg: $ty,)* err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus {
-            unsafe { $crate::dispatch::host_try_void(err, || { $body; }) }
-        }
-    )*};
-    ($(
-        out $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $out_ty:ty => $body:expr;
-    )*) => {$(
-        #[inline]
-        #[allow(clippy::too_many_arguments)]
-        pub(crate) unsafe fn $name($($arg: $ty,)* out: *mut $out_ty, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus {
-            unsafe { $crate::dispatch::host_try_out(out, err, || $body) }
+        pub(crate) unsafe fn $name($($arg: $ty),*) -> Result<$ret, sift_host::SiftError> {
+            unsafe { $crate::dispatch::host_try(|| $body) }
         }
     )*};
 }
-pub(crate) use bm25_try_fns;
+pub(crate) use bm25_res_fns;
 #[cfg(not(feature = "host-pg"))]
 sift_pg_base::pg_leaf!(ContextReset, sift_host_context_reset, call(err: *mut SiftErrBuf) -> SiftStatus, in cx: *mut HostMemCtx);
 #[cfg(not(feature = "host-pg"))]

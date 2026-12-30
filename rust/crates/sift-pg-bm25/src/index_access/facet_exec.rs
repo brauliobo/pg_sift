@@ -10,8 +10,7 @@ use crate::eval_api::{
     sift_state_query,
 };
 use crate::host::{
-    check_interrupts, pg_alloc, pg_mcxt_current, pg_mcxt_reset, pg_pfree, pg_spool_budget,
-    pg_spool_close, pg_spool_read, pg_spool_rewind, pg_spool_write,
+    check_interrupts, pg_alloc, pg_mcxt_current, pg_mcxt_reset, pg_pfree, pg_spool_close,
 };
 use crate::index_access::guarded_status;
 use crate::index_access::host::build::Bm25aHybridBatch;
@@ -483,55 +482,56 @@ pub(crate) unsafe fn facet_reduce_spool_op_rs(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        if op == 6 {
-            return pg_spool_budget(kb as usize, state_slot, err);
-        }
-        if op == 7 {
-            crate::try_status!(pg_spool_write(
-                *state_slot,
-                (&raw const count).cast(),
-                size_of::<i64>(),
-                err,
-            ));
-            crate::try_status!(pg_spool_write(
-                *state_slot,
-                (&raw const term_len).cast(),
-                size_of::<c_int>(),
-                err,
-            ));
-            return pg_spool_write(*state_slot, term.cast(), term_len as usize, err);
-        }
-        if op == 8 {
-            let len = sift_pg_core::sys::runtime::spool::sift_spool_len((*state_slot).cast());
-            *out_count = len as i64;
-            bm25a_facet_stat_inc(20, len);
-            return pg_spool_rewind(*state_slot, err);
-        }
-        if op == 9 {
-            let mut cnt = 0i64;
-            let mut ln: c_int = 0;
-            crate::try_status!(pg_spool_read(
-                *state_slot,
-                (&raw mut cnt).cast(),
-                size_of::<i64>(),
-                err
-            ));
-            let st2 = pg_spool_read(*state_slot, (&raw mut ln).cast(), size_of::<c_int>(), err);
-            if st2 != SiftStatus::Ok {
-                return st2;
-            }
-            let st3 = pg_spool_read(*state_slot, out_buf.cast(), ln as usize, err);
-            if st3 == SiftStatus::Ok {
-                *out_count = cnt;
-                *out_len = ln;
-            }
-            return st3;
-        }
-        if op == 10 && !(*state_slot).is_null() {
-            pg_spool_close(*state_slot);
-            *state_slot = ptr::null_mut();
-        }
-        SiftStatus::Ok
+        crate::host::res_to_status(
+            (|| -> Result<(), SiftError> {
+                match op {
+                    6 => *state_slot = crate::host::spool_budget(kb as usize)?,
+                    7 => {
+                        crate::host::spool_write(
+                            *state_slot,
+                            (&raw const count).cast(),
+                            size_of::<i64>(),
+                        )?;
+                        crate::host::spool_write(
+                            *state_slot,
+                            (&raw const term_len).cast(),
+                            size_of::<c_int>(),
+                        )?;
+                        crate::host::spool_write(*state_slot, term.cast(), term_len as usize)?;
+                    }
+                    8 => {
+                        let len =
+                            sift_pg_core::sys::runtime::spool::sift_spool_len((*state_slot).cast());
+                        *out_count = len as i64;
+                        bm25a_facet_stat_inc(20, len);
+                        crate::host::spool_rewind(*state_slot)?;
+                    }
+                    9 => {
+                        let (mut cnt, mut ln) = (0i64, 0 as c_int);
+                        crate::host::spool_read(
+                            *state_slot,
+                            (&raw mut cnt).cast(),
+                            size_of::<i64>(),
+                        )?;
+                        crate::host::spool_read(
+                            *state_slot,
+                            (&raw mut ln).cast(),
+                            size_of::<c_int>(),
+                        )?;
+                        crate::host::spool_read(*state_slot, out_buf.cast(), ln as usize)?;
+                        *out_count = cnt;
+                        *out_len = ln;
+                    }
+                    10 if !(*state_slot).is_null() => {
+                        pg_spool_close(*state_slot);
+                        *state_slot = ptr::null_mut();
+                    }
+                    _ => {}
+                }
+                Ok(())
+            })(),
+            err,
+        )
     }
 }
 pub(crate) unsafe fn facet_f2_tidbridge_add_rs(

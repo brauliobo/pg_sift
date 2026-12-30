@@ -9,7 +9,7 @@ use crate::planner_maintenance::pg_syms::{
     PopActiveSnapshot, PushActiveSnapshot, copyObjectImpl, equal, lappend, make_const,
     makeTargetEntry, makeVar, palloc, pg_try, sift_agg_adaptive_branch, sift_agg_refuse,
 };
-use crate::planner_maintenance::plan::ast::{list_len, list_nth};
+use crate::planner_maintenance::plan::ast::{list_iter, list_len};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INT8OID;
@@ -28,10 +28,10 @@ fn append_score_target_entries(
     named: bool,
 ) -> Result<(), SiftError> {
     let found = host::find_scores(src.cast())?;
-    let nf = list_len(found);
     let mut tlen = list_len(tl) as i16;
-    for i in 0..nf {
-        let e = list_nth(found, i);
+    let mut added = false;
+    for (i, e) in list_iter(found).enumerate() {
+        added = true;
         tlen += 1;
         let nm = if named {
             Some(std::ffi::CString::new(format!("sift_returning_score_{i}")).unwrap_or_default())
@@ -54,7 +54,7 @@ fn append_score_target_entries(
             )
         })?;
     }
-    if nf > 0 {
+    if added {
         host::set_targets(query.cast(), tl);
     }
     Ok(())
@@ -172,25 +172,17 @@ pub unsafe extern "C" fn bm25_returning_lookup_rs(
 ) -> *mut sift_abi::PgNode {
     unsafe {
         let mut seen = *seen_slot;
-        let nseen = list_len(seen);
-        let mut idx: Option<usize> = None;
-        for i in 0..nseen {
-            if equal(list_nth(seen, i), node.cast()) {
-                idx = Some(i);
-                break;
-            }
-        }
-        let idx = match idx {
+        let idx = match list_iter(seen).position(|s| equal(s, node.cast())) {
             Some(i) => i,
             None => {
+                let nseen = list_len(seen);
                 seen = lappend(seen, node.cast());
                 *seen_slot = seen;
                 nseen
             }
         };
         let want = format!("sift_returning_score_{idx}");
-        for i in 0..list_len(tlist) {
-            let te = list_nth(tlist, i);
+        for te in list_iter(tlist) {
             let ti = host::node_info(te);
             if ti.junk && !ti.detail.is_null() {
                 let nm = core::ffi::CStr::from_ptr(ti.detail.cast())
@@ -239,9 +231,7 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
                 || cmd == i64::from(pg_layout().cmd_merge)
                 || q.rowmarks)
         {
-            let nrte = list_len(q.rtable);
-            for i in 0..nrte {
-                let rte = list_nth(q.rtable, i);
+            for rte in list_iter(q.rtable) {
                 pg_try(|| {
                     let subq = host::score_subquery(rte);
                     if subq.found {
@@ -250,9 +240,7 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
                     }
                 })?;
             }
-            let ncte = list_len(q.ctes);
-            for i in 0..ncte {
-                let cte = list_nth(q.ctes, i);
+            for cte in list_iter(q.ctes) {
                 host::materialize_score(cte)?;
             }
             if cmd == i64::from(pg_layout().cmd_merge) {
@@ -270,9 +258,7 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
             append_score_target_entries(qp.cast(), qi.returning.cast(), qi.targets, true)
         };
         add_ret(parse.cast())?;
-        let ncte = list_len(q.ctes);
-        for i in 0..ncte {
-            let cte = list_nth(q.ctes, i);
+        for cte in list_iter(q.ctes) {
             let cq = host::cte_query(cte);
             if !cq.is_null() {
                 add_ret(cq)?;

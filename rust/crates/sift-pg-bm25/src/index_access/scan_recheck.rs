@@ -33,7 +33,7 @@ use crate::planner_maintenance::pg_syms::{
     pull_var_clause, sift_rel_must_exist, table_close, table_open, table_slot_create,
     tuplestore_end, tuplestore_rescan,
 };
-use crate::planner_maintenance::plan::ast::{list_len, list_nth, node_inspect};
+use crate::planner_maintenance::plan::ast::node_inspect;
 use crate::query_api::{sift_doc_open, sift_query_analyze, sift_query_parse, sift_query_parse_any};
 use crate::rank_api::sift_rank_tied;
 use crate::seg_abi::{
@@ -46,6 +46,7 @@ use sift_bm25::{SIFT_DEFAULT_B, SIFT_DEFAULT_K1};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_XI_KEEP;
 use sift_pg_base::abi::engine::CSiftVis;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::sys::pg_layout;
 const SIFT_XI_SUB: c_int = 2;
 #[inline]
@@ -60,8 +61,10 @@ fn attr_datum_rs(typid: u32, d: u64) -> i64 {
 pub(crate) unsafe fn cscan_end_rs(pg_handles: *mut CScanHead, node: *mut sift_abi::PgNode) {
     let _ = unsafe {
         guarded_call(|| {
-            let mut a = sift_pg_base::req!(requests::InspectScan; scan: pg_handles.cast(), node: node.cast());
-            let _ = a.call(ptr::null_mut());
+            let a = requests::InspectScan::run_infallible(|r| {
+                r.scan = pg_handles.cast();
+                r.node = node.cast();
+            });
             let (cxt, tmpcx, idx, heap, cps, heap_opened) =
                 (a.context, a.temporary, a.index, a.heap, a.slot, a.flag);
             #[cfg(feature = "testing")]
@@ -78,9 +81,7 @@ pub(crate) unsafe fn cscan_end_rs(pg_handles: *mut CScanHead, node: *mut sift_ab
                 );
                 crate::bm25::sift_mem_assert_within(tr.as_mut_ptr().cast());
             }
-            let nps = list_len(cps.cast());
-            for i in 0..nps {
-                let ch = list_nth(cps.cast(), i);
+            for ch in list_iter_ptr::<c_void>(cps.cast()) {
                 ExecEndNode(ch.cast());
             }
             index_close(idx.cast(), sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
@@ -114,16 +115,13 @@ pub(crate) unsafe fn cscan_explain_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut a = sift_pg_base::req!(
-                requests::ExplainScan;
-                node: node.cast(),
-                scan: pg_handles.cast(),
-                state: ancestors.cast(),
-                explain: es.cast(),
-                kind: i64::from(mode)
-            );
-            let mut eb = SiftErrBuf::zero();
-            check_st(a.call(&mut eb), &eb);
+            let a = requests::ExplainScan::run_checked(|r| {
+                r.node = node.cast();
+                r.scan = pg_handles.cast();
+                r.state = ancestors.cast();
+                r.explain = es.cast();
+                r.kind = i64::from(mode);
+            });
             let (idx, q_str, sf_str, ks_list, plan_p, idx_oid) = (
                 a.node,
                 a.scan.cast::<c_char>(),
@@ -304,9 +302,11 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut a = sift_pg_base::req!(requests::SemiInfo; index: i64::from(semi_idx), scan: pg_handles.cast());
+            let a = requests::SemiInfo::run_checked(|r| {
+                r.index = i64::from(semi_idx);
+                r.scan = pg_handles.cast();
+            });
             let mut eb = SiftErrBuf::zero();
-            check_st(a.call(&mut eb), &eb);
             let (roid, col, att) = (a.relid as u32, a.column as c_int, a.attribute as i16);
             let (es, snap, qcxt, qs, key) = (
                 a.estate,
@@ -332,16 +332,26 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
                 let dim = table_open(roid, ACCESS_SHARE_LOCK);
                 let ec = CreateExprContext(es.cast());
                 let sl = table_slot_create(dim, ptr::null_mut());
-                let mut sc = sift_pg_base::req!(requests::SemiBegin; heap: dim.cast(), quals: qs.cast(), estate: es.cast(), snapshot: snap.cast(), scan: ptr::null_mut(), qual: ptr::null_mut());
-                sc.column = i64::from(att);
+                let sc = requests::SemiBegin::run_checked(|r| {
+                    r.column = i64::from(att);
+                    r.heap = dim.cast();
+                    r.quals = qs.cast();
+                    r.estate = es.cast();
+                    r.snapshot = snap.cast();
+                });
                 let mut vals: Vec<i64> = Vec::with_capacity(64);
                 let mut over = false;
-                check_st(sc.call(&mut eb), &eb);
                 let (scan, ql, kt) = (sc.scan, sc.qual, sc.type_id as u32);
                 loop {
                     check_st(bm25a_check_interrupts_try(&mut eb), &eb);
-                    let mut stp = sift_pg_base::req!(requests::SemiNext; value: u64::from(kt), column: i64::from(att), scan: scan.cast(), slot: sl.cast(), context: ec.cast(), qual: ql.cast());
-                    check_st(stp.call(&mut eb), &eb);
+                    let stp = requests::SemiNext::run_checked(|r| {
+                        r.value = u64::from(kt);
+                        r.column = i64::from(att);
+                        r.scan = scan.cast();
+                        r.slot = sl.cast();
+                        r.context = ec.cast();
+                        r.qual = ql.cast();
+                    });
                     if !stp.found {
                         break;
                     }
@@ -353,8 +363,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
                         }
                     }
                 }
-                let mut end_a = requests::SemiEnd { scan: scan.cast() };
-                check_st(end_a.call(&mut eb), &eb);
+                requests::SemiEnd { scan: scan.cast() }.invoke_checked();
                 ExecDropSingleTupleTableSlot(sl);
                 FreeExprContext(ec, true);
                 table_close(dim, ACCESS_SHARE_LOCK);
@@ -394,9 +403,10 @@ pub(crate) unsafe fn fb_bind_clause_rs(
     unsafe {
         guarded_call(|| {
             *ok_out = false;
-            let mut a = sift_pg_base::req!(requests::BindClause; action: i64::from(idx), scan: pg_handles.cast());
-            let mut eb = SiftErrBuf::zero();
-            check_st(a.call(&mut eb), &eb);
+            let a = requests::BindClause::run_checked(|r| {
+                r.action = i64::from(idx);
+                r.scan = pg_handles.cast();
+            });
             if a.valid {
                 return;
             }
@@ -409,8 +419,10 @@ pub(crate) unsafe fn fb_bind_clause_rs(
             } else {
                 let ix = index_open(sift_rel_must_exist(idx_oid), ACCESS_SHARE_LOCK);
                 sift_analyzer_config_lookup_index(idx_oid, (&raw mut cfg).cast());
-                let mut kb = sift_pg_base::req!(requests::BindClause; action: -1, scan: ix.cast());
-                check_st(kb.call(&mut eb), &eb);
+                let kb = requests::BindClause::run_checked(|r| {
+                    r.action = -1;
+                    r.scan = ix.cast();
+                });
                 k1 = kb.k1 as f32;
                 bv = kb.b as f32;
                 index_close(ix, ACCESS_SHARE_LOCK);
@@ -423,7 +435,7 @@ pub(crate) unsafe fn fb_bind_clause_rs(
                 pos_text_slice(t.cast(), &mut p, &mut l);
                 sift_query_parse(p, l)
             } else {
-                let (es, ns, n) = super::scan_init::query_array(datum, &mut eb);
+                let (es, ns, n) = super::scan_init::query_array(datum);
                 let cap = n.max(1) as usize;
                 let src =
                     palloc(cap * core::mem::size_of::<*const c_char>()).cast::<*const c_char>();
@@ -455,10 +467,13 @@ pub(crate) unsafe fn fb_bind_clause_rs(
             } else {
                 ptr::null_mut()
             };
-            let mut st_a = sift_pg_base::req!(requests::BindClause; scan: pg_handles.cast(), clause: an.cast(), data: q.cast());
-            st_a.action = -2;
-            st_a.index = i64::from(idx);
-            check_st(st_a.call(&mut eb), &eb);
+            requests::BindClause::run_checked(|r| {
+                r.action = -2;
+                r.index = i64::from(idx);
+                r.scan = pg_handles.cast();
+                r.clause = an.cast();
+                r.data = q.cast();
+            });
             drop(_old_mcxt);
         })
     }
@@ -476,12 +491,15 @@ pub(crate) unsafe fn fb_scan_op_rs(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if matches!(op, 0 | 1 | 2 | 4 | 6 | 9) {
-        let mut a = sift_pg_base::req!(requests::FallbackScan; scan: pg_handles.cast());
-        a.action = i64::from(op);
-        a.count = i64::from(idx);
-        a.score = score.into();
-        a.max_score = max_score.into();
-        a.valid = keep;
+        let mut a = requests::FallbackScan {
+            action: i64::from(op),
+            count: i64::from(idx),
+            score: score.into(),
+            max_score: max_score.into(),
+            valid: keep,
+            scan: pg_handles.cast(),
+            ..Default::default()
+        };
         let st = unsafe { a.call(err) };
         if st == SiftStatus::Ok {
             (*ok_out, *ptr_out) = (a.matched, a.slot.cast());
@@ -492,12 +510,12 @@ pub(crate) unsafe fn fb_scan_op_rs(
         guarded_status(err, || {
             *ok_out = false;
             *ptr_out = ptr::null_mut();
-            let mut eb = SiftErrBuf::default();
             if op == 3 {
-                let mut a = sift_pg_base::req!(requests::FallbackScan; scan: pg_handles.cast());
-                a.action = 3;
-                a.count = i64::from(idx);
-                check_st(a.call(&mut eb), &eb);
+                let a = requests::FallbackScan::run_checked(|r| {
+                    r.action = 3;
+                    r.count = i64::from(idx);
+                    r.scan = pg_handles.cast();
+                });
                 if a.matched {
                     let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(a.slot.cast());
                     let t = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(
@@ -509,8 +527,10 @@ pub(crate) unsafe fn fb_scan_op_rs(
                     drop(_old_mcxt);
                 }
             } else if op == 5 || op == 7 || op == 8 {
-                let mut a = sift_pg_base::req!(requests::FallbackScan; action: i64::from(op), scan: pg_handles.cast());
-                check_st(a.call(&mut eb), &eb);
+                let a = requests::FallbackScan::run_checked(|r| {
+                    r.action = i64::from(op);
+                    r.scan = pg_handles.cast();
+                });
                 let (rows, cxt, rowslot) = (a.slot, a.context, a.data);
                 if op == 5 {
                     if !rows.is_null() {
@@ -545,7 +565,6 @@ pub(crate) unsafe fn fb_plan_build_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut eb = SiftErrBuf::default();
             let (mut sec, mut pln, mut cuts, mut ds, mut qs, mut any_l, mut ixs) = (
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -560,9 +579,11 @@ pub(crate) unsafe fn fb_plan_build_rs(
                 if b == 0 {
                     continue;
                 }
-                let mut a = sift_pg_base::req!(requests::InspectClause; relation: rel.cast(), clauses: clauses.cast());
-                a.index = i64::from(*order.add(i));
-                check_st(a.call(&mut eb), &eb);
+                let a = requests::InspectClause::run_checked(|r| {
+                    r.index = i64::from(*order.add(i));
+                    r.relation = rel.cast();
+                    r.clauses = clauses.cast();
+                });
                 let cl = a.document;
                 if b == 3 {
                     cuts = lappend(cuts, cl);
@@ -591,8 +612,15 @@ pub(crate) unsafe fn fb_plan_build_rs(
                     ixs = lappend_oid(ixs, ix);
                 }
             }
-            let mut fin = sift_pg_base::req!(requests::ScoreReferences; root: root.cast(), relation: rel.cast(), target: best.cast(), expressions: tlist.cast(), refs: sec.cast(), output: pln.cast(), node: cuts.cast());
-            check_st(fin.call(&mut eb), &eb);
+            let fin = requests::ScoreReferences::run_checked(|r| {
+                r.root = root.cast();
+                r.relation = rel.cast();
+                r.target = best.cast();
+                r.expressions = tlist.cast();
+                r.refs = sec.cast();
+                r.output = pln.cast();
+                r.node = cuts.cast();
+            });
             let (rel_exprs, rel_id, score_found) = (fin.refs, fin.count, fin.output);
             let vars = pull_var_clause(
                 list_concat(
@@ -602,25 +630,21 @@ pub(crate) unsafe fn fb_plan_build_rs(
                 .cast(),
                 pg_layout().pvc_recurse_placeholders,
             );
-            let nv = list_len(vars);
             let mut ex = ptr::null_mut();
-            for i in 0..nv {
-                let v = list_nth(vars, i);
+            for v in list_iter_ptr::<sift_abi::PgNode>(vars.cast()) {
                 if node_inspect(v).kind == rel_id {
                     ex = list_append_unique(ex, v.cast());
                 }
             }
             ex = list_concat(ex, score_found.cast());
-            let ne = list_len(ex);
             let mut stl = ptr::null_mut();
-            for i in 0..ne {
-                let e = list_nth(ex, i);
+            for (i, e) in list_iter_ptr::<sift_abi::PgNode>(ex.cast()).enumerate() {
                 stl = lappend(
                     stl,
                     makeTargetEntry(e.cast(), (i + 1) as i16, ptr::null_mut(), false).cast(),
                 );
             }
-            let mut mk = requests::MakeScan {
+            let mk = requests::MakeScan {
                 root: root.cast(),
                 relation: rel.cast(),
                 target: best.cast(),
@@ -628,8 +652,8 @@ pub(crate) unsafe fn fb_plan_build_rs(
                 expressions: stl.cast(),
                 scan: any_l.cast(),
                 output: ixs.cast(),
-            };
-            check_st(mk.call(&mut eb), &mut eb);
+            }
+            .invoke_checked();
             let mut exprs = ptr::null_mut();
             for p in [ds.cast(), qs.cast(), sec.cast(), pln.cast(), cuts.cast()] {
                 exprs = crate::pg::server::lappend(exprs, p);
@@ -654,19 +678,22 @@ pub(crate) unsafe fn cscan_unordered_fetch_rs(
             *pass_out = false;
             *slot_out = ptr::null_mut();
             if sift_vis_fetch(h.vis_ptr.cast(), (&raw mut tid).cast(), h.heapslot) {
-                let mut eb = SiftErrBuf::default();
                 let mut ok = true;
                 if need_recheck {
                     let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(h.tmpcx);
-                    let mut dcall = sift_pg_base::req!(requests::ScanAction; action: 6, scan: pg_handles.cast());
-                    check_st(dcall.call(&mut eb), &eb);
+                    let dcall = requests::ScanAction::run_checked(|r| {
+                        r.action = 6;
+                        r.scan = pg_handles.cast();
+                    });
                     ok = !dcall.state.is_null() && sift_plan_recheck(h.plan, dcall.state.cast());
                     drop(_old_mcxt);
                     pg_mcxt_reset(h.tmpcx);
                 }
                 if ok {
-                    let mut q = sift_pg_base::req!(requests::ScanExpression; action: 0, scan: pg_handles.cast());
-                    check_st(q.call(&mut eb), &eb);
+                    let q = requests::ScanExpression::run_checked(|r| {
+                        r.action = 0;
+                        r.scan = pg_handles.cast();
+                    });
                     *pass_out = q.matched;
                     *slot_out = q.result.cast();
                 }
@@ -691,12 +718,13 @@ pub(crate) unsafe fn cscan_rank_check_hit_rs(
             *kept_out = false;
             *slot_out = ptr::null_mut();
             if bm25a_csc_ranked_vis(pg_handles.cast(), &mut tid) {
-                let mut q = sift_pg_base::req!(requests::ScanExpression; action: 1, scan: pg_handles.cast());
-                q.score = score.into();
-                q.max_score = max_score.into();
-                q.valid = late;
-                let mut eb = SiftErrBuf::zero();
-                check_st(q.call(&mut eb), &eb);
+                let q = requests::ScanExpression::run_checked(|r| {
+                    r.action = 1;
+                    r.scan = pg_handles.cast();
+                    r.score = score.into();
+                    r.max_score = max_score.into();
+                    r.valid = late;
+                });
                 *kept_out = q.matched;
                 *slot_out = q.result.cast();
             }
@@ -723,7 +751,6 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
             let h = &*pg_handles;
             let blk = *blk_io;
             let mut tid = CItemPointerData::new(blk, *off_io);
-            let mut eb = SiftErrBuf::default();
             let mut doc = ptr::null_mut();
             let ok = if late && !wd && !sift_plan_recheck_possible(&*h.plan) {
                 true
@@ -745,19 +772,25 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
             } else if !bm25a_csc_ranked_vis(pg_handles.cast(), &mut tid) {
                 false
             } else if !h.quals.is_null() && !late {
-                let mut q = sift_pg_base::req!(requests::ScanExpression; valid: isc, action: 2, scan: pg_handles.cast());
-                check_st(q.call(&mut eb), &eb);
+                let q = requests::ScanExpression::run_checked(|r| {
+                    r.valid = isc;
+                    r.action = 2;
+                    r.scan = pg_handles.cast();
+                });
                 if q.matched && wd {
-                    let mut d = sift_pg_base::req!(requests::ScanAction; action: 6, scan: pg_handles.cast());
-                    check_st(d.call(&mut eb), &eb);
-                    doc = d.state;
+                    doc = requests::ScanAction::run_checked(|r| {
+                        r.action = 6;
+                        r.scan = pg_handles.cast();
+                    })
+                    .state;
                 }
                 q.matched && (!wd || !doc.is_null())
             } else if wd {
-                let mut d =
-                    sift_pg_base::req!(requests::ScanAction; action: 6, scan: pg_handles.cast());
-                check_st(d.call(&mut eb), &eb);
-                doc = d.state;
+                doc = requests::ScanAction::run_checked(|r| {
+                    r.action = 6;
+                    r.scan = pg_handles.cast();
+                })
+                .state;
                 !doc.is_null()
             } else {
                 true
@@ -777,10 +810,13 @@ pub(crate) unsafe fn cscan_epq_finish_rs(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut q =
-            sift_pg_base::req!(requests::ScanExpression; action: 3, scan: pg_handles.cast());
-        q.score = score.into();
-        q.max_score = max_score.into();
+        let mut q = requests::ScanExpression {
+            action: 3,
+            scan: pg_handles.cast(),
+            score: score.into(),
+            max_score: max_score.into(),
+            ..Default::default()
+        };
         let st = q.call(err);
         if st == SiftStatus::Ok {
             *slot_out = q.result.cast();
@@ -797,14 +833,14 @@ pub(crate) unsafe fn cscan_eval_param_attrs_inner(
         let at = palloc((h.nattr as usize) * core::mem::size_of::<CSiftAttrTest>())
             .cast::<CSiftAttrTest>();
         let mut m = 0usize;
-        let mut eb = SiftErrBuf::default();
         for i in 0..(h.nattr as usize) {
             let mut t = *src.add(i);
             if (i as c_int) < h.nattr_base {
-                let mut ev = sift_pg_base::req!(requests::ScanAction; scan: pg_handles.cast());
-                ev.action = 2;
-                ev.index = i as i64;
-                check_st(ev.call(&mut eb), &eb);
+                let ev = requests::ScanAction::run_checked(|r| {
+                    r.action = 2;
+                    r.index = i as i64;
+                    r.scan = pg_handles.cast();
+                });
                 if ev.is_null {
                     let isn = ev.is_array;
                     let d = ev.value;

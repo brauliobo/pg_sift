@@ -7,7 +7,9 @@ use crate::caches_api::{
 use crate::consts::SIFT_PREFIX_KEY_MAX;
 use crate::dict_api::CSiftTermMatcher;
 use crate::eval_abi::{CEvalLeaf, CSiftPlan};
-use crate::host::{pg_alloc, pg_mcxt_current, pg_pfree, rs_register_drop};
+use crate::host::{
+    call_host, pg_alloc_res, pg_mcxt_current, pg_pfree, rs_register_drop, unwrap_or_raise,
+};
 use crate::liveness::seg_live_totals_rs;
 use crate::prefix::sift_rs_r3_prefix_union_build;
 use crate::prefix_cache::{
@@ -15,7 +17,6 @@ use crate::prefix_cache::{
     sift_rs_prefix_cache_put, sift_rs_prefix_cache_unpin, sift_rs_prefix_evict_all,
     sift_rs_prefix_evict_one, sift_rs_prefix_oldest,
 };
-use crate::query_api::check_r3;
 use crate::seg_abi::{CSiftScoreRef, CSiftSegment};
 use crate::wmemo::{
     SiftWideMemo, sift_rs_wmemo_bytes, sift_rs_wmemo_check, sift_rs_wmemo_evict_all,
@@ -27,7 +28,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::AtomicBool;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -54,10 +55,7 @@ unsafe fn memo_name_key(
     p: &CSiftPlan,
     key: *const c_char,
     keylen: c_int,
-    len_out: &mut usize,
-    out_buf: &mut *mut u8,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(*mut u8, usize), SiftError> {
     unsafe {
         let (nsegs, klen) = (p.nsegs as usize, keylen as usize);
         let total = size_of::<CRelFileLocator>()
@@ -65,16 +63,7 @@ unsafe fn memo_name_key(
             + 2 * size_of::<i32>()
             + nsegs * size_of::<MemoPart>()
             + klen;
-        let mut raw = ptr::null_mut();
-        crate::try_status!(pg_alloc(
-            pg_mcxt_current(),
-            total,
-            true,
-            false,
-            &mut raw,
-            eb
-        ));
-        let b = raw.cast::<u8>();
+        let b = pg_alloc_res::<u8>(pg_mcxt_current(), total, true, false)?;
         let out = sift_pg_base::guard::opt_slice_mut(b, total);
         let mut pos = 0usize;
         let mut put = |src: &[u8]| {
@@ -90,21 +79,23 @@ unsafe fn memo_name_key(
         put(&keylen.to_ne_bytes());
         for s in 0..nsegs {
             let seg = *p.seg.add(s);
-            let (mut live_ndocs, mut sum_dl) = (0u64, 0u64);
-            let lres = seg_live_totals_rs(&mut *seg, &mut live_ndocs, &mut sum_dl, eb);
-            seg_sr_release(&raw mut (*seg).sr);
-            if let Err(lst) = lres {
-                pg_pfree(b);
-                return lst;
-            }
+            let live_ndocs = match seg_live_ndocs(&mut *seg) {
+                Ok(n) => {
+                    seg_sr_release(&raw mut (*seg).sr);
+                    n
+                }
+                Err(e) => {
+                    seg_sr_release(&raw mut (*seg).sr);
+                    pg_pfree(b);
+                    return Err(e);
+                }
+            };
             put(&(*seg).entry.seg_gen.to_ne_bytes());
             put(&live_ndocs.to_ne_bytes());
             put(&u64::from((*seg).entry.header_blk).to_ne_bytes());
         }
         put(opt_slice(key.cast::<u8>(), klen));
-        *len_out = total;
-        *out_buf = b;
-        SiftStatus::Ok
+        Ok((b, total))
     }
 }
 pub(crate) unsafe fn sift_wide_memo_check(
@@ -122,10 +113,7 @@ pub(crate) unsafe fn sift_wide_memo_check(
         {
             return false;
         }
-        let (mut len, mut name) = (0usize, ptr::null_mut());
-        let mut eb = SiftErrBuf::default();
-        let st = memo_name_key(&*(p), key, keylen, &mut len, &mut name, &mut eb);
-        check_r3(st, &eb);
+        let (name, len) = unwrap_or_raise(memo_name_key(&*p, key, keylen));
         let hit = sift_rs_wmemo_check(opt_slice(name, len), lim as u64);
         pg_pfree(name);
         hit
@@ -140,17 +128,7 @@ unsafe fn with_memo_name(
         if !memo_eligible(p, l) {
             return;
         }
-        let (mut len, mut name) = (0usize, ptr::null_mut());
-        let mut eb = SiftErrBuf::default();
-        let st = memo_name_key(
-            &*(p),
-            (*l).wide_key,
-            (*l).wide_keylen,
-            &mut len,
-            &mut name,
-            &mut eb,
-        );
-        check_r3(st, &eb);
+        let (name, len) = unwrap_or_raise(memo_name_key(&*p, (*l).wide_key, (*l).wide_keylen));
         f(name, len);
         pg_pfree(name);
     }
@@ -210,51 +188,40 @@ pub(crate) unsafe fn sift_wide_memo_warm(
         if !memo_eligible(p, l) {
             return false;
         }
-        let (nsegs, mut mb_raw) = ((*p).nsegs as usize, ptr::null_mut());
-        let mut eb = SiftErrBuf::default();
-        let st0 = pg_alloc(pg_mcxt_current(), nsegs, false, false, &mut mb_raw, &mut eb);
-        check_r3(st0, &eb);
-        let mb = mb_raw.cast::<u8>();
-        let (mut len, mut name) = (0usize, ptr::null_mut());
-        let st1 = memo_name_key(
-            &*(p),
-            (*l).wide_key,
-            (*l).wide_keylen,
-            &mut len,
-            &mut name,
-            &mut eb,
-        );
-        if st1 != SiftStatus::Ok {
-            pg_pfree(mb_raw);
-            check_r3(st1, &eb);
-        }
+        let nsegs = (*p).nsegs as usize;
+        let mb = unwrap_or_raise(pg_alloc_res::<u8>(pg_mcxt_current(), nsegs, false, false));
+        let (name, len) = match memo_name_key(&*p, (*l).wide_key, (*l).wide_keylen) {
+            Ok(v) => v,
+            Err(e) => {
+                pg_pfree(mb);
+                crate::host::raise_sift_err(e);
+            }
+        };
         let mut m = SiftWideMemo::default();
         let hit = sift_rs_wmemo_find(opt_slice(name, len), nsegs, &mut m, mb, pg_cache_tick())
             && m.theta > f32::NEG_INFINITY;
         if hit {
-            let (mut t1, mut t2) = (ptr::null_mut(), ptr::null_mut());
-            let s1 = pg_alloc((*p).mcxt, nsegs, false, false, &mut t1, &mut eb);
-            let s2 = if s1 == SiftStatus::Ok {
-                pg_alloc((*p).mcxt, nsegs, false, false, &mut t2, &mut eb)
-            } else {
-                s1
+            let allocs = pg_alloc_res::<u8>((*p).mcxt, nsegs, false, false)
+                .and_then(|t1| Ok((t1, pg_alloc_res::<u8>((*p).mcxt, nsegs, false, false)?)));
+            let (t1, t2) = match allocs {
+                Ok(pair) => pair,
+                Err(e) => {
+                    pg_pfree(name);
+                    pg_pfree(mb);
+                    crate::host::raise_sift_err(e);
+                }
             };
-            if s2 != SiftStatus::Ok {
-                pg_pfree(name);
-                pg_pfree(mb_raw);
-                check_r3(s2, &eb);
-            }
-            sift_pg_base::guard::copy_opt(mb, t1.cast::<u8>(), nsegs);
-            sift_pg_base::guard::copy_opt(mb, t2.cast::<u8>(), nsegs);
-            (*l).tail_mb = t1.cast::<u8>();
-            (*l).all_mb = t2.cast::<u8>();
+            sift_pg_base::guard::copy_opt(mb, t1, nsegs);
+            sift_pg_base::guard::copy_opt(mb, t2, nsegs);
+            (*l).tail_mb = t1;
+            (*l).all_mb = t2;
             (*l).warm = true;
             (*l).warm_theta = m.theta;
             (*l).warm_k = m.k;
             *df_blend = m.df_blend;
         }
         pg_pfree(name);
-        pg_pfree(mb_raw);
+        pg_pfree(mb);
         hit
     }
 }
@@ -292,19 +259,9 @@ pub(crate) unsafe fn sift_prefix_cache_has(
         if sb_lo > sb_hi {
             return false;
         }
-        let mut live_ndocs = 0u64;
-        let mut eb = SiftErrBuf::default();
-        let st = seg_live_ndocs_status(&mut *seg.cast_mut(), &mut live_ndocs, &mut eb);
-        check_r3(st, &eb);
+        let live_ndocs = unwrap_or_raise(seg_live_ndocs(&mut *seg.cast_mut()));
         let probe = make_prefix_probe(
-            &*(seg),
-            live_ndocs,
-            sb_lo,
-            sb_hi,
-            scoring,
-            min_bound,
-            key,
-            keylen,
+            &*seg, live_ndocs, sb_lo, sb_hi, scoring, min_bound, key, keylen,
         );
         sift_rs_prefix_cache_has(&probe, lim)
     }
@@ -338,20 +295,17 @@ unsafe fn make_prefix_probe(
         }
     }
 }
-unsafe fn seg_live_ndocs_status(
-    seg: &mut CSiftSegment,
-    out_ndocs: &mut u64,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut sum_dl = 0u64;
-    unsafe {
-        seg_live_totals_rs(&mut *seg, out_ndocs, &mut sum_dl, eb)
+unsafe fn seg_live_ndocs(seg: &mut CSiftSegment) -> Result<u64, SiftError> {
+    let (mut ndocs, mut sum_dl) = (0u64, 0u64);
+    call_host(|eb| unsafe {
+        seg_live_totals_rs(seg, &mut ndocs, &mut sum_dl, eb)
             .err()
-            .unwrap_or(SiftStatus::Ok)
-    }
+            .unwrap_or(sift_abi::SiftStatus::Ok)
+    })?;
+    Ok(ndocs)
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn prefix_union_status(
+pub(crate) unsafe fn prefix_union(
     seg: *mut CSiftSegment,
     m: *mut CSiftTermMatcher,
     key: *const c_char,
@@ -364,37 +318,24 @@ pub(crate) unsafe fn prefix_union_status(
     mcxt: *mut sift_abi::HostMemCtx,
     info: *mut SiftTermInfo,
     left_out: *mut u8,
-    pinned: *mut bool,
-    out_blob: *mut *const u8,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(*const u8, bool), SiftError> {
     unsafe {
         let h = (*seg).hdr;
         let cached =
             !key.is_null() && keylen <= SIFT_PREFIX_KEY_MAX as i32 && pg_cache_limit_bytes() > 0;
-        *pinned = false;
         sb_lo = sb_lo.max((*h).sb_lo);
         sb_hi = sb_hi.min((*h).sb_hi);
         if sb_lo > sb_hi {
             *info = sift_pg_base::zero::FromZeros::new_zeroed();
             (*info).slot = -1;
             sift_pg_base::guard::write_opt(left_out, 0);
-            *out_blob = ptr::null();
-            return SiftStatus::Ok;
+            return Ok((ptr::null(), false));
         }
         if cached {
-            let mut live_ndocs = 0u64;
-            crate::try_status!(seg_live_ndocs_status(&mut *seg, &mut live_ndocs, eb));
+            let live_ndocs = seg_live_ndocs(&mut *seg)?;
             let mut cached_blob = ptr::null();
             let probe = make_prefix_probe(
-                &*(seg),
-                live_ndocs,
-                sb_lo,
-                sb_hi,
-                scoring,
-                min_bound,
-                key,
-                keylen,
+                &*seg, live_ndocs, sb_lo, sb_hi, scoring, min_bound, key, keylen,
             );
             let id = sift_rs_prefix_cache_pin(&probe, info, left_out, &mut cached_blob);
             if id != 0 {
@@ -403,30 +344,29 @@ pub(crate) unsafe fn prefix_union_status(
                     core::ptr::with_exposed_provenance_mut(id as usize),
                     prefix_unpin_void,
                 );
-                *pinned = true;
-                *out_blob = cached_blob;
-                return SiftStatus::Ok;
+                return Ok((cached_blob, true));
             }
         }
         let (mut left, mut nterms, mut blob) = (0u8, 0u64, ptr::null());
-        crate::try_status!(sift_rs_r3_prefix_union_build(
-            seg,
-            m.cast(),
-            ref_p,
-            scoring,
-            min_bound,
-            sb_lo,
-            sb_hi,
-            mcxt,
-            info,
-            &mut left,
-            &mut nterms,
-            &mut blob,
-            eb
-        ));
+        call_host(|eb| {
+            sift_rs_r3_prefix_union_build(
+                seg,
+                m.cast(),
+                ref_p,
+                scoring,
+                min_bound,
+                sb_lo,
+                sb_hi,
+                mcxt,
+                info,
+                &mut left,
+                &mut nterms,
+                &mut blob,
+                eb,
+            )
+        })?;
         if cached {
-            let mut live_ndocs = 0u64;
-            crate::try_status!(seg_live_ndocs_status(&mut *seg, &mut live_ndocs, eb));
+            let live_ndocs = seg_live_ndocs(&mut *seg)?;
             pg_cache_lock();
             ensure_cache_reg(
                 &PREFIX_REG,
@@ -459,7 +399,6 @@ pub(crate) unsafe fn prefix_union_status(
             pg_cache_unlock();
         }
         sift_pg_base::guard::write_opt(left_out, left);
-        *out_blob = blob;
-        SiftStatus::Ok
+        Ok((blob, false))
     }
 }

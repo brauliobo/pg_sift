@@ -2,14 +2,13 @@ use super::io::{batch_pos_limit, io_put_rs, io_varint_rs};
 use super::merge_docs::{batch_flush_rs, batch_put_rs, put_run_posting_rs, runs_merge_docs_rs};
 use super::reader::{post_next_rs, post_read_rs, reader_next_term_rs, run_sample_rs};
 use super::*;
-use crate::host::{check_interrupts, pg_pfree};
-use crate::status::status_ok;
+use crate::host::{check_interrupts_err, pg_pfree};
 use crate::views::RunReaderView;
 use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use std::collections::BinaryHeap;
 fn out_begin_term_rs(
@@ -17,29 +16,19 @@ fn out_begin_term_rs(
     bt: &mut CBatch,
     term: &[u8],
     df: u64,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     bt.n = 0;
     bt.termpos = 0;
     unsafe {
         if !mo.sw.is_null() {
-            let mut pw = ptr::null_mut();
-            status_ok(runs_segw_begin_term(
-                mo.sw,
-                term.as_ptr(),
-                term.len() as i32,
-                df,
-                &raw mut pw,
-                err,
-            ))?;
-            bt.pw = pw;
+            bt.pw = runs_segw_begin_term(mo.sw, term.as_ptr(), term.len() as i32, df)?;
             return Ok(());
         }
-        run_sample_rs(&mut mo.io, term.as_ptr(), term.len() as i32, err)?;
-        io_varint_rs(&mut mo.io, term.len() as u64, err)?;
-        io_put_rs(&mut mo.io, term.as_ptr(), term.len(), err)?;
-        io_varint_rs(&mut mo.io, df, err)?;
-        io_varint_rs(&mut mo.io, u64::from(bt.haspos), err)?;
+        run_sample_rs(&mut mo.io, term.as_ptr(), term.len() as i32)?;
+        io_varint_rs(&mut mo.io, term.len() as u64)?;
+        io_put_rs(&mut mo.io, term.as_ptr(), term.len())?;
+        io_varint_rs(&mut mo.io, df)?;
+        io_varint_rs(&mut mo.io, u64::from(bt.haspos))?;
         bt.prev = 0;
     }
     Ok(())
@@ -80,43 +69,29 @@ unsafe fn act_up(act: &mut [*mut CRunReader], mut i: usize) {
         act[i] = x;
     }
 }
-fn merge_posting_rs(
-    bt: &mut CBatch,
-    r: &mut CRunReader,
-    buf: &mut [u8],
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+fn merge_posting_rs(bt: &mut CBatch, r: &mut CRunReader, buf: &mut [u8]) -> Result<(), SiftError> {
     unsafe {
         if !r.sc.is_null() || !bt.haspos {
-            return batch_put_rs(bt, r.pkey, r.ptf, r.pdl, r.prec, r.prlen, err);
+            return batch_put_rs(bt, r.pkey, r.ptf, r.pdl, r.prec, r.prlen);
         }
-        let n = post_read_rs(r, buf.as_mut_ptr(), buf.len(), err)?;
+        let n = post_read_rs(r, buf.as_mut_ptr(), buf.len())?;
         if r.pos_left == 0 {
-            return batch_put_rs(bt, r.pkey, r.ptf, r.pdl, buf.as_ptr(), n as u32, err);
+            return batch_put_rs(bt, r.pkey, r.ptf, r.pdl, buf.as_ptr(), n as u32);
         }
         if !bt.run.is_null() {
-            put_run_posting_rs(bt, r.pkey, r.ptf, r.pdl, buf.as_ptr(), n as u32, err)?;
+            put_run_posting_rs(bt, r.pkey, r.ptf, r.pdl, buf.as_ptr(), n as u32)?;
             loop {
-                let got = post_read_rs(r, buf.as_mut_ptr(), buf.len(), err)?;
+                let got = post_read_rs(r, buf.as_mut_ptr(), buf.len())?;
                 if got == 0 {
                     break;
                 }
-                io_put_rs(&mut *bt.run, buf.as_ptr(), got, err)?;
+                io_put_rs(&mut *bt.run, buf.as_ptr(), got)?;
                 bt.termpos += got as u64;
-                check_interrupts(err)?;
+                check_interrupts_err()?;
             }
         } else {
-            batch_flush_rs(bt, err)?;
-            status_ok(runs_postw_add_source(
-                bt.pw,
-                r.pkey,
-                r.ptf,
-                r.pdl,
-                buf.as_ptr(),
-                n,
-                r,
-                err,
-            ))?;
+            batch_flush_rs(bt)?;
+            runs_postw_add_source(bt.pw, r.pkey, r.ptf, r.pdl, buf.as_ptr(), n, r)?;
         }
     }
     Ok(())
@@ -128,20 +103,22 @@ unsafe fn merge_postings_rs(
     act: &mut [*mut CRunReader],
     term: &[u8],
     df: u64,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     let (mut wrote, mut live, mut next) = (false, 0usize, 0usize);
     let mut pos = [0u8; BLCKSZ];
     let n = cur.len();
     unsafe {
         sift_host::sort::sort_by_key(&mut cur[..], |&p| (*p).klo);
         loop {
-            while next < n && (live == 0 || (*cur[next]).klo <= (*act[0]).pkey) {
-                let r = &mut *cur[next];
+            while let Some(&ptr_r) = cur.get(next) {
+                if live > 0 && (*ptr_r).klo > (*act[0]).pkey {
+                    break;
+                }
+                let r = &mut *ptr_r;
                 next += 1;
                 r.pleft = r.df;
                 r.pkey = 0;
-                if post_next_rs(r, err)? {
+                if post_next_rs(r)? {
                     act[live] = r;
                     act_up(act, live);
                     live += 1;
@@ -151,7 +128,7 @@ unsafe fn merge_postings_rs(
                 return Ok(wrote);
             }
             if !wrote {
-                out_begin_term_rs(mo, bt, term, df, err)?;
+                out_begin_term_rs(mo, bt, term, df)?;
                 wrote = true;
             }
             let r = &mut *act[0];
@@ -166,8 +143,8 @@ unsafe fn merge_postings_rs(
                 limit = limit.min(child_min);
             }
             loop {
-                merge_posting_rs(bt, r, &mut pos, err)?;
-                if !post_next_rs(r, err)? {
+                merge_posting_rs(bt, r, &mut pos)?;
+                if !post_next_rs(r)? {
                     live -= 1;
                     act[0] = act[live];
                     break;
@@ -179,7 +156,7 @@ unsafe fn merge_postings_rs(
             if live > 0 {
                 act_down(act, live, 0);
             }
-            check_interrupts(err)?;
+            check_interrupts_err()?;
         }
     }
 }
@@ -221,8 +198,7 @@ unsafe fn runs_merge_terms_rs(
     positions: bool,
     mo: &mut CMergeOut,
     hi: *const CSiftTermCut,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     let nr = nruns.max(0) as usize;
     unsafe {
         let mut cur: Vec<*mut CRunReader> = Vec::with_capacity(nr);
@@ -248,7 +224,7 @@ unsafe fn runs_merge_terms_rs(
                 heap.push(TermHeapItem { rd: r });
             }
         }
-        let res: Result<(), SiftStatus> = (|| {
+        let res: Result<(), SiftError> = (|| {
             while let Some(first) = heap.peek().copied() {
                 let first_slice = first.term_bytes();
                 let mut term_buf = [0u8; SIFT_MAX_TERM_BYTES];
@@ -274,25 +250,25 @@ unsafe fn runs_merge_terms_rs(
                     bt.haspos &= (*r).thaspos;
                     df = df.wrapping_add((*r).df);
                 }
-                let wrote = merge_postings_rs(mo, &mut bt, &mut cur, &mut act, term, df, err)?;
+                let wrote = merge_postings_rs(mo, &mut bt, &mut cur, &mut act, term, df)?;
                 if wrote {
-                    batch_flush_rs(&mut bt, err)?;
+                    batch_flush_rs(&mut bt)?;
                     if !mo.sw.is_null() {
-                        status_ok(crate::writer::sift_rs_r3_segw_end_term(mo.sw.cast(), err))?;
+                        crate::writer::sift_rs_r3_segw_end_term(mo.sw.cast())?;
                     } else {
                         crate::runs::entry::runs_run_note_term(mo.run, tlen as i32, df, bt.termpos);
                     }
                 }
                 for &r in &cur {
-                    reader_next_term_rs(&mut *r, err)?;
+                    reader_next_term_rs(&mut *r)?;
                     if (*r).len > 0 {
                         heap.push(TermHeapItem { rd: r });
                     }
                 }
                 nterms = nterms.wrapping_add(1);
-                crate::host::res_val_to_status(runs_test_merge_term(nterms, df), err)?;
+                runs_test_merge_term(nterms, df)?;
                 if nterms.is_multiple_of(1024) {
-                    check_interrupts(err)?;
+                    check_interrupts_err()?;
                 }
             }
             Ok(())
@@ -310,34 +286,20 @@ pub unsafe fn sift_rs_r3_runs_merge_terms(
     positions: bool,
     mo: &mut CMergeOut,
     hi: *const CSiftTermCut,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        match runs_merge_terms_rs(rd, nruns, positions, &mut *mo, hi, err) {
-            Ok(()) => SiftStatus::Ok,
-            Err(st) => st,
-        }
-    }
+) -> Result<(), SiftError> {
+    unsafe { runs_merge_terms_rs(rd, nruns, positions, mo, hi) }
 }
 pub unsafe fn sift_rs_r3_runs_merge_readers(
     rd: *mut CRunReader,
     nruns: c_int,
     positions: bool,
     mo: &mut CMergeOut,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        if let Err(st) = runs_merge_docs_rs(&mut *mo, rd, nruns, err) {
-            return st;
-        }
+        runs_merge_docs_rs(mo, rd, nruns)?;
         for i in 0..(nruns.max(0) as usize) {
-            if let Err(st) = reader_next_term_rs(&mut *rd.add(i), err) {
-                return st;
-            }
+            reader_next_term_rs(&mut *rd.add(i))?;
         }
-        match runs_merge_terms_rs(rd, nruns, positions, &mut *mo, ptr::null(), err) {
-            Ok(()) => SiftStatus::Ok,
-            Err(st) => st,
-        }
+        runs_merge_terms_rs(rd, nruns, positions, mo, ptr::null())
     }
 }

@@ -349,22 +349,19 @@ pub unsafe extern "C" fn sift_rs_bm25a_test_syn_lookup(
         }
         let mbytes = CStr::from_ptr(map).to_bytes();
         let ibytes = opt_slice(input.cast::<u8>(), len.max(0) as usize);
-        let mut off = 0usize;
-        while off < mbytes.len() {
-            let rest = &mbytes[off..];
-            let end = rest.iter().position(|&b| b == b',').unwrap_or(rest.len());
-            let entry = &rest[..end];
-            if let Some(eq) = entry.iter().position(|&b| b == b'=') {
-                if eq == ibytes.len() && entry[..eq].eq_ignore_ascii_case(ibytes) {
-                    let (val_off, val_len) = (off + eq + 1, end - eq - 1);
-                    if !out_ptr.is_null() {
-                        *out_ptr = map.add(val_off);
-                    }
-                    sift_pg_base::guard::write_opt(out_len, val_len as i32);
-                    return true;
+        for entry in mbytes.split(|&b| b == b',') {
+            if let Some(eq) = entry.iter().position(|&b| b == b'=')
+                && eq == ibytes.len()
+                && entry[..eq].eq_ignore_ascii_case(ibytes)
+            {
+                let val = &entry[eq + 1..];
+                if !out_ptr.is_null() {
+                    let val_off = val.as_ptr().offset_from(mbytes.as_ptr()) as usize;
+                    *out_ptr = map.add(val_off);
                 }
+                sift_pg_base::guard::write_opt(out_len, val.len() as i32);
+                return true;
             }
-            off += if end < rest.len() { end + 1 } else { end };
         }
         false
     }

@@ -435,13 +435,16 @@ pub unsafe fn sift_rs_r3_seg_stream(
 ) -> SiftStatus {
     unsafe {
         let mut cxt = ptr::null_mut();
-        crate::try_status!(pg_mcxt_create(
+        let st = pg_mcxt_create(
             pg_mcxt_current(),
             c"sift stream".as_ptr(),
             false,
             &raw mut cxt,
             err,
-        ));
+        );
+        if st != SiftStatus::Ok {
+            return st;
+        }
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt);
         let res = (|| -> Result<(), SiftStatus> {
             let mut s = <CStream as FromZeros>::new_zeroed();
@@ -474,7 +477,10 @@ pub unsafe fn sift_rs_r3_seg_stream(
             let mut sb = (*(*seg).hdr).sb_lo;
             let sb_hi = (*(*seg).hdr).sb_hi;
             let mut ch = <CSiftDocChunk as FromZeros>::new_zeroed();
-            while sb <= sb_hi && seg_docs_next_rs(&mut *seg, sb, &mut ch, err)? {
+            loop {
+                if sb > sb_hi || !seg_docs_next_rs(&mut *seg, sb, &mut ch, err)? {
+                    break;
+                }
                 ch.dirty = ((*seg).entry.flags & SIFT_SEG_DIRTY) != 0;
                 for p in 0..SIFT_SB_PAGES {
                     if ((ch.pagemask[p / 64] >> (p % 64)) & 1) == 0 {

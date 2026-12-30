@@ -691,9 +691,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_build_info(
     fcinfo: *mut HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_err(err, || unsafe {
-        sift_pg_base::host_result!(build_info_srf_rs(fcinfo))
-    })
+    status_from_err(err, || unsafe { build_info_srf_rs(fcinfo) })
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_9_funcs: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([

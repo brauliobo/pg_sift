@@ -222,23 +222,25 @@ unsafe fn union_seg(
             }
         }
         let t = crate::host::host_alloc_typed::<CLeafTerm>(p.mcxt, 1, true, false, err)?;
-        status_ok(crate::wmemo_prefix_api::prefix_union_status(
-            seg,
-            l.m.cast(),
-            l.wide_key,
-            l.wide_keylen,
-            &raw const rf,
-            p.scoring && l.scoring,
-            min_bound,
-            sb_lo,
-            sb_hi,
-            p.mcxt,
-            &raw mut (*t).info,
-            left_out,
-            &raw mut (*t).blob_pinned,
-            &raw mut (*t).blob,
+        let (blob, pinned) = crate::host::res_val_to_status(
+            crate::wmemo_prefix_api::prefix_union(
+                seg,
+                l.m.cast(),
+                l.wide_key,
+                l.wide_keylen,
+                &raw const rf,
+                p.scoring && l.scoring,
+                min_bound,
+                sb_lo,
+                sb_hi,
+                p.mcxt,
+                &raw mut (*t).info,
+                left_out,
+            ),
             err,
-        ))?;
+        )?;
+        (*t).blob = blob;
+        (*t).blob_pinned = pinned;
         (*t).term = l.wide;
         (*t).len = l.widelen;
         *l.nterms.add(s) = c_int::from((*t).info.df > 0);
@@ -386,8 +388,11 @@ pub(super) unsafe fn widen_seg(
             while mb > 0 && (ubw * f64::from(mb - 1) + others) * slack > f64::from(theta) {
                 mb -= 1;
             }
-            while mb < 255 && (ubw * f64::from(mb) + others) * slack <= f64::from(theta) {
-                mb += 1;
+            for cand in mb..255 {
+                if (ubw * f64::from(cand) + others) * slack > f64::from(theta) {
+                    break;
+                }
+                mb = cand + 1;
             }
             mb
         };

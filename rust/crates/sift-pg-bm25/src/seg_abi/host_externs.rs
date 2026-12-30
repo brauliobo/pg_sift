@@ -7,14 +7,15 @@ pub(crate) use crate::dispatch::io::{
     seg_live_write, seg_live2_clear, seg_live2_dead, seg_live2_dirty, seg_live2_header,
     seg_live2_region, seg_live2_set_dead, seg_live2_write, seg_maint_budget, seg_mark_dirty,
     seg_note_docdir_read, seg_read_header, seg_sink_docs, seg_sink_postings, seg_sink_term,
-    seg_spool_pool, seg_spool_shared, seg_sr_init, seg_sr_read, seg_sr_release, seg_sr_unlock,
-    seg_sw_begin, seg_sw_finish, seg_sw_tell, seg_sw_write, seg_sw_write_spool, seg_test_segfmt,
-    seg_wt_bm25_f21, seg_wt_write_seghdr, segcache_get, segcache_has, segcache_ready,
+    seg_sr_init, seg_sr_read, seg_sr_release, seg_sr_unlock, seg_sw_begin, seg_sw_finish,
+    seg_sw_tell, seg_sw_write, seg_sw_write_spool, seg_test_segfmt, seg_wt_bm25_f21,
+    seg_wt_write_seghdr, segcache_get, segcache_has, segcache_ready,
 };
 pub(crate) use crate::dispatch::stats::seg_note_stream_docs;
 use crate::{SIFT_CT_AUTO, SiftTermInfo};
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_core::bm25::simd::SiftGrp;
 
@@ -84,8 +85,7 @@ pub unsafe fn seg_postw_emit_term(
     pw: *mut c_void,
     cb: unsafe extern "C" fn(*mut c_void, *const SiftTermInfo),
     arg: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     struct Wrap {
         cb: unsafe extern "C" fn(*mut c_void, *const SiftTermInfo),
         arg: *mut c_void,
@@ -97,14 +97,7 @@ pub unsafe fn seg_postw_emit_term(
     }
     let mut wrap = Wrap { cb, arg };
     // SAFETY: `pw` is a valid `CSiftPostingWriter`.
-    unsafe {
-        crate::postw_api::postw_emit_term_status(
-            pw.cast(),
-            Some(tramp),
-            (&raw mut wrap).cast(),
-            err,
-        )
-    }
+    unsafe { crate::postw_api::postw_emit_term(pw.cast(), Some(tramp), (&raw mut wrap).cast()) }
 }
 
 #[inline]
@@ -117,28 +110,15 @@ pub unsafe fn seg_dictw_begin(
     pool: *mut CSiftSpoolPool,
     arena: *mut c_void,
     external_fst: bool,
-    out_dw: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut dw = core::ptr::null_mut();
-    // SAFETY: forwards to `dict_writer_begin_status` and optional external FST setup.
+) -> Result<*mut c_void, SiftError> {
+    // SAFETY: forwards to `dict_writer_begin` and optional external FST setup.
     unsafe {
-        crate::try_status!(crate::dict_api::dict_writer_begin_status(
-            sw,
-            packed,
-            posblk,
-            f21,
-            pool.cast(),
-            arena,
-            &mut dw,
-            err
-        ));
+        let dw = crate::dict_api::dict_writer_begin(sw, packed, posblk, f21, pool.cast(), arena)?;
         if external_fst {
             crate::dict_api::sift_dict_writer_external_fst(dw);
         }
-        *out_dw = dw.cast();
+        Ok(dw.cast())
     }
-    SiftStatus::Ok
 }
 
 #[inline]
@@ -160,24 +140,18 @@ pub unsafe fn seg_dict_open(
     fmt11: bool,
     track_slots: bool,
     mcxt: *mut HostMemCtx,
-    out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut d = core::ptr::null_mut();
-    // SAFETY: forwards to `dict_open_status` and configures format flags.
+) -> Result<*mut c_void, SiftError> {
+    // SAFETY: forwards to `dict_open` and configures format flags.
     unsafe {
-        crate::try_status!(crate::dict_read_api::dict_open_status(
-            sr, hdr, f21, mcxt, &mut d, err
-        ));
+        let d = crate::dict_read_api::dict_open(sr, hdr, f21, mcxt)?;
         if fmt11 {
             crate::dict_read_api::sift_dict_set_fmt11(&*d);
         }
         if track_slots {
             crate::dict_read_api::sift_dict_track_slots(&*d);
         }
-        *out = d.cast();
+        Ok(d.cast())
     }
-    SiftStatus::Ok
 }
 
 #[inline]
@@ -207,24 +181,10 @@ pub unsafe fn seg_dict_iter_new(
     lo: *const u8,
     lolen: c_int,
     cxt: *mut HostMemCtx,
-    out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut it = core::ptr::null_mut();
+) -> Result<*mut c_void, SiftError> {
     // SAFETY: `dict` is a valid `CSiftDict`.
     unsafe {
-        let st = crate::dict_read_api::dict_iter_open_status(
-            dict.cast(),
-            lo.cast(),
-            lolen,
-            cxt,
-            &mut it,
-            err,
-        );
-        if st == SiftStatus::Ok {
-            *out = it.cast();
-        }
-        st
+        crate::dict_read_api::dict_iter_open(dict.cast(), lo.cast(), lolen, cxt).map(|p| p.cast())
     }
 }
 
@@ -234,12 +194,10 @@ pub unsafe fn seg_dict_iter_next(
     term: *mut *const u8,
     len: *mut c_int,
     info: *mut SiftTermInfo,
-    out_ok: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     // SAFETY: `it` is a valid `CSiftDictIter`.
     unsafe {
-        crate::dict_read_api::dict_iter_next_skipping_status(
+        crate::dict_read_api::dict_iter_next_skipping(
             it.cast(),
             core::ptr::null(),
             0,
@@ -248,8 +206,6 @@ pub unsafe fn seg_dict_iter_next(
             term.cast(),
             len,
             info,
-            out_ok,
-            err,
         )
     }
 }

@@ -1,7 +1,7 @@
 use crate::SiftTermFreq;
 use crate::consts::{ERR_PROGRAM_LIMIT, INDEX_MAX_KEYS};
 use crate::entry::wbuf::sift_rs_bm25_unpack_doc_terms;
-use crate::guard::{call_host, opt_slice, opt_slice_mut};
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::index_access::build::progress::{
     attr_src_alloc_rs, attr_src_close_rs, doc_deconstruct_array_rs, doctext_close_rs,
     doctext_wcx_reset_rs, table_open_rs,
@@ -384,14 +384,9 @@ pub(crate) fn doc_next_impl(c: *mut c_void) -> Result<bool, SiftError> {
     let (mut cur_key, mut any, mut maxterms, mut terms) = (0u64, false, 0u32, ptr::null_mut());
     unsafe { bm25a_doccursor_meta(c.cast(), &mut cur_key, &mut any, &mut maxterms, &mut terms) };
     loop {
-        let mut payload = ptr::null();
-        let mut plen = 0usize;
-        let ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-            bm25a_doccursor_next_datum_try(c, &mut payload, &mut plen, output, eb)
-        })?;
-        if !ok {
+        let Some((payload, plen)) = (unsafe { bm25a_doccursor_next_datum_try(c)? }) else {
             return Ok(false);
-        }
+        };
         let data = unsafe { opt_slice(payload, plen) };
         let Some(head) = unpack_sorted_doc_head(data) else {
             return Ok(false);
@@ -462,9 +457,7 @@ fn doctext_snapshot(dt: *mut c_void, st: &mut Bm25aDocTextState) -> Result<(), S
     }
     st.batch_left = DOCTEXT_SNAPSHOT_DOCS - 1;
     let pop_first = st.snapshot;
-    call_host(|eb| unsafe {
-        crate::index_access::build::progress::doctext_snap_swap_rs(pop_first, eb)
-    })?;
+    unsafe { crate::index_access::build::progress::doctext_snap_swap_rs(pop_first)? };
     st.snapshot = true;
     unsafe { bm25a_doctext_set_state(dt, st) };
     Ok(())
@@ -508,16 +501,19 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
     let limit = bm25a_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 4;
     let mut st = Bm25aDocTextState::default();
     unsafe { bm25a_doctext_get_state(dt, &mut st) };
-    call_host(|eb| unsafe { doctext_wcx_reset_rs(dt, eb) })?;
+    unsafe { doctext_wcx_reset_rs(dt) }?;
     unsafe { bm25a_doccursor_mark_restore_try(c.cast(), false) }?;
     let mut n = 0u32;
-    while n < st.wmax && doc_next_impl(c)? {
+    for idx in 0..st.wmax {
+        if !doc_next_impl(c)? {
+            break;
+        }
         let (mut k, mut _a, mut _m, mut _t) = (0u64, false, 0u32, ptr::null_mut());
         unsafe {
             bm25a_doccursor_meta(c.cast(), &mut k, &mut _a, &mut _m, &mut _t);
-            bm25a_doctext_window_set_key(dt, n, k);
+            bm25a_doctext_window_set_key(dt, idx, k);
         }
-        n += 1;
+        n = idx + 1;
     }
     unsafe { bm25a_doccursor_mark_restore_try(c.cast(), true) }?;
     let (mut _k2, mut _a2, mut mt2, mut t2) = (0u64, false, 0u32, ptr::null_mut());
@@ -540,35 +536,17 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
     for &(_loc, doc_idx) in &order {
         check_interrupts()?;
         if bytes >= limit {
-            let _added = sift_pg_base::guard::host_out(0usize, |output, eb| unsafe {
-                bm25a_doctext_window_store_try(
-                    dt,
-                    doc_idx,
-                    true,
-                    ptr::null_mut(),
-                    0,
-                    false,
-                    output,
-                    eb,
-                )
-            })?;
+            unsafe {
+                bm25a_doctext_window_store_try(dt, doc_idx, true, ptr::null_mut(), 0, false)?;
+            }
             continue;
         }
         let (blk, off) = unpack_tid(unsafe { bm25a_doctext_window_get_key(dt, doc_idx) });
         doctext_snapshot(dt, &mut st)?;
         if !doctext_fetch(dt, &mut st, blk, off)? {
-            let _added = sift_pg_base::guard::host_out(0usize, |output, eb| unsafe {
-                bm25a_doctext_window_store_try(
-                    dt,
-                    doc_idx,
-                    false,
-                    ptr::null_mut(),
-                    0,
-                    false,
-                    output,
-                    eb,
-                )
-            })?;
+            unsafe {
+                bm25a_doctext_window_store_try(dt, doc_idx, false, ptr::null_mut(), 0, false)?;
+            }
             continue;
         }
         let (mut pt_cx, mut keys, mut _an) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
@@ -587,7 +565,7 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
             let t = keys_doc_impl(keys, values.as_ptr(), isnull.as_ptr(), pt_cx)?;
             Ok((t, u))
         })?;
-        let added = sift_pg_base::guard::host_out(0usize, |output, eb| unsafe {
+        let added = unsafe {
             bm25a_doctext_window_store_try(
                 dt,
                 doc_idx,
@@ -595,10 +573,8 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
                 t,
                 ukey_opt.unwrap_or(0),
                 ukey_opt.is_some(),
-                output,
-                eb,
-            )
-        })?;
+            )?
+        };
         bytes += added;
     }
     st.wmax = if bytes >= limit {

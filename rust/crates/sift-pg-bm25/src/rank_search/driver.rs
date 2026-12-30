@@ -40,7 +40,7 @@ unsafe extern "C" fn par_spill_next_cb(
         let ctx = &mut *arg.cast::<ParMergeCtx>();
         let r = &mut *ctx.r;
         let mut n: c_int = 0;
-        while n < max {
+        for idx in 0..max {
             let (mut key, mut root, mut score) = (0u64, 0u64, 0.0f32);
             let ok =
                 match rank_hitspill_next_pair(r.spill, &raw mut key, &raw mut root, &raw mut score)
@@ -57,8 +57,8 @@ unsafe extern "C" fn par_spill_next_cb(
             if ctx.npub == r.big_k - 1 {
                 ctx.kth = score;
             }
-            *buf.add(n as usize) = CSiftParHit { key, root, score };
-            n += 1;
+            *buf.add(idx as usize) = CSiftParHit { key, root, score };
+            n = idx + 1;
             ctx.npub += 1;
         }
         n

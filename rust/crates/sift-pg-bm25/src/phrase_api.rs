@@ -1,5 +1,5 @@
 use super::SiftCur;
-use super::pos_api::{post_positions_rs, raise_r3_if_err};
+use super::pos_api::post_positions_rs;
 use super::pos_driver::{sift_rs_phrase_filter_group, sift_rs_phrase_match_eval};
 use super::pos_phrase::sift_rs_posctx_rank;
 use crate::analyze::RsAnalyzer;
@@ -7,6 +7,7 @@ use crate::bm25_kern::SiftBm25;
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 use crate::eval_abi::{CEvalLeaf, CIterCurs, CPhraseCheck, CSiftPlan};
 use crate::host::{bm25_raise, check_interrupts, pg_alloc, pg_alloc_aligned};
+use crate::query_api::check_r3 as raise_r3_if_err;
 use crate::query_api::{
     sift_doc_leaf_tf, sift_doc_match, sift_doc_open, sift_doc_recheck, sift_doc_term_tf,
 };
@@ -120,11 +121,7 @@ unsafe fn phrase_match_rs(
                         (*c).widx.add(idx),
                         (*c).wrank.add(idx),
                     );
-                    let mut peb = SiftErrBuf::default();
-                    let st = post_positions_rs(*(*c).pc.add(idx), rank, (*c).pb.add(idx), &mut peb);
-                    if st != SiftStatus::Ok {
-                        return Err(sift_host::SiftError::from_err_buf(st, &peb));
-                    }
+                    post_positions_rs(*(*c).pc.add(idx), rank, (*c).pb.add(idx))?;
                     *(*c).stamp.add(idx) = (*c).doc;
                 }
                 let pb = (*c).pb.add(idx);

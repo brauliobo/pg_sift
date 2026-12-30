@@ -318,7 +318,10 @@ unsafe fn analyze_source_inner(
         let mut dyn_buf: *mut u8 = ptr::null_mut();
         let mut dyncap: c_int = 0;
         analyzer_ts_begin_local(a);
-        while base < len {
+        loop {
+            if base >= len {
+                break;
+            }
             if let Err(st) = check_interrupts(eb) {
                 pg_pfree(dyn_buf);
                 return st;
@@ -359,7 +362,10 @@ unsafe fn analyze_source_inner(
                         dyncap = ncap;
                     }
                     sift_pg_base::guard::copy_opt(buf, dyn_buf, take.max(0) as usize);
-                    while base + need < len {
+                    loop {
+                        if base + need >= len {
+                            break;
+                        }
                         let step = (len - (base + need)).min(cap);
                         if need + step > dyncap {
                             let ncap = (dyncap * 2).max(need + step);

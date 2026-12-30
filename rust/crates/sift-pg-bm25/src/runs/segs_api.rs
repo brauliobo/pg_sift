@@ -2,14 +2,14 @@ use crate::dict_api::CSiftDict;
 use crate::dict_read_api::sift_dict_samples;
 use crate::fielddl_api::sift_seg_index_nfields;
 use crate::host::{
-    host_in_temp_mcxt, host_mcxt_create_checked, pg_alloc, pg_mcxt_current, pg_mcxt_delete,
-    pg_mem_sample, pg_pfree, pg_repalloc, pg_spool_rewind,
+    alloc_typed, host_in_temp_mcxt, host_mcxt_create_checked, pg_alloc_res, pg_mcxt_current,
+    pg_mcxt_delete, pg_mem_sample, pg_pfree, raise_sift_err, repalloc_res, spool_rewind,
+    unwrap_or_raise,
 };
 use crate::livestream::{
     sift_seg_cursor_close, sift_seg_cursor_nfields, sift_seg_input_bytes, sift_seg_sb_bytes,
     sift_seg_term_bytes,
 };
-use crate::query_api::{check_r3, copy_c_field};
 use crate::runs::entry::{
     merge_reader_bytes, merge_writer_bytes, run_new, run_open_write, runs_run_note_term,
     runs_segw_begin, sift_merge_term_bytes,
@@ -32,7 +32,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::shm::bm25_runs::{
@@ -90,22 +90,14 @@ unsafe fn open_seg_readers(
     terms: bool,
     lo: *const CSiftTermCut,
     positions: &mut bool,
-    eb: &mut SiftErrBuf,
 ) -> *mut CRunReader {
     unsafe {
-        let mut rd_raw = ptr::null_mut();
-        check_r3(
-            pg_alloc(
-                pg_mcxt_current(),
-                (nsegs as usize) * size_of::<CRunReader>(),
-                true,
-                false,
-                &mut rd_raw,
-                eb,
-            ),
-            &*eb,
-        );
-        let rd = rd_raw.cast::<CRunReader>();
+        let rd = unwrap_or_raise(alloc_typed::<CRunReader>(
+            pg_mcxt_current(),
+            nsegs as usize,
+            true,
+            false,
+        ));
         let mut readers: *mut c_void = ptr::null_mut();
         if terms {
             let mut plan = <CSegReadPlan as FromZeros>::new_zeroed();
@@ -138,7 +130,7 @@ unsafe fn open_seg_readers(
             r.haspos = ((*seg).entry.flags & SIFT_SEG_POSITIONS) != 0;
             *positions &= r.haspos;
             if terms {
-                check_r3(sift_rs_r3_runs_reader_next_term(r, eb), &*eb);
+                unwrap_or_raise(sift_rs_r3_runs_reader_next_term(r));
             }
         }
         rd
@@ -158,20 +150,13 @@ unsafe extern "C" fn seg_sample_cb(
     nterms: u64,
 ) {
     let ss = arg.cast::<SegSamples>();
-    let mut eb = SiftErrBuf::default();
     unsafe {
-        let mut copy_raw = ptr::null_mut();
-        check_r3(
-            pg_alloc(
-                pg_mcxt_current(),
-                len.max(1) as usize,
-                false,
-                false,
-                &mut copy_raw,
-                &mut eb,
-            ),
-            &eb,
-        );
+        let copy_raw = unwrap_or_raise(pg_alloc_res::<u8>(
+            pg_mcxt_current(),
+            len.max(1) as usize,
+            false,
+            false,
+        ));
         if (*ss).n > 0 {
             let prev = &mut *(*ss).all.add(((*ss).n - 1) as usize);
             prev.vol = post_off - prev.off + (*ss).terms * TERM_COST;
@@ -179,28 +164,21 @@ unsafe extern "C" fn seg_sample_cb(
         if (*ss).n == (*ss).cap {
             let nc = 16.max((*ss).cap * 2);
             let bytes = (nc as usize) * size_of::<CRunSample>();
-            let mut nb = ptr::null_mut();
-            let st = if (*ss).all.is_null() {
-                pg_alloc(pg_mcxt_current(), bytes, false, false, &mut nb, &mut eb)
+            (*ss).all = unwrap_or_raise(if (*ss).all.is_null() {
+                pg_alloc_res(pg_mcxt_current(), bytes, false, false)
             } else {
-                pg_repalloc((*ss).all.cast(), bytes, false, &mut nb, &mut eb)
-            };
-            check_r3(st, &eb);
-            (*ss).all = nb.cast::<CRunSample>();
+                repalloc_res((*ss).all, bytes, false)
+            });
             (*ss).cap = nc;
         }
         if len > 0 {
-            sift_pg_base::guard::copy_opt(
-                term.cast::<u8>(),
-                copy_raw.cast::<u8>(),
-                len.max(0) as usize,
-            );
+            sift_pg_base::guard::copy_opt(term.cast::<u8>(), copy_raw, len.max(0) as usize);
         }
         *(*ss).all.add((*ss).n as usize) = CRunSample {
             off: post_off,
             vol: 0,
             len,
-            term: copy_raw.cast::<u8>(),
+            term: copy_raw,
         };
         (*ss).n += 1;
         (*ss).terms = nterms;
@@ -213,7 +191,6 @@ pub unsafe fn sift_segs_cuts(
     target: c_int,
     cuts: *mut CSiftTermCut,
 ) -> c_int {
-    let mut eb = SiftErrBuf::default();
     unsafe {
         host_in_temp_mcxt(c"sift segment cuts", false, |cxt, _e| {
             let mut all: *mut CRunSample = ptr::null_mut();
@@ -242,14 +219,11 @@ pub unsafe fn sift_segs_cuts(
                 if nall + ss.n > cap {
                     cap = 64.max((2 * cap).max(nall + ss.n));
                     let bytes = (cap as usize) * size_of::<CRunSample>();
-                    let mut nb = ptr::null_mut();
-                    let st = if all.is_null() {
-                        pg_alloc(cxt.cast(), bytes, false, false, &mut nb, &mut eb)
+                    all = unwrap_or_raise(if all.is_null() {
+                        pg_alloc_res(cxt.cast(), bytes, false, false)
                     } else {
-                        pg_repalloc(all.cast(), bytes, false, &mut nb, &mut eb)
-                    };
-                    check_r3(st, &eb);
-                    all = nb.cast::<CRunSample>();
+                        repalloc_res(all, bytes, false)
+                    });
                 }
                 if ss.n > 0 {
                     sift_pg_base::guard::copy_opt(
@@ -282,19 +256,9 @@ pub unsafe fn sift_segs_write_docs(
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CSiftSegmentWriter {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        let (st, sw) = host_in_temp_mcxt(c"sift segment docs", false, |_cxt, _e| {
+        let res = host_in_temp_mcxt(c"sift segment docs", false, |_cxt, _e| {
             let mut positions = false;
-            let rd = open_seg_readers(
-                segs,
-                nsegs,
-                budget,
-                false,
-                ptr::null(),
-                &mut positions,
-                &mut eb,
-            );
-            let mut mo = CMergeOut::default();
+            let rd = open_seg_readers(segs, nsegs, budget, false, ptr::null(), &mut positions);
             let sw = runs_segw_begin(
                 wt,
                 seg_gen,
@@ -306,15 +270,18 @@ pub unsafe fn sift_segs_write_docs(
                 budget,
                 ptr::null_mut(),
             );
-            mo.sw = sw.cast();
-            let st = sift_rs_r3_runs_merge_docs(&mut mo, rd, nsegs, &mut eb);
+            let mut mo = CMergeOut {
+                sw: sw.cast(),
+                ..CMergeOut::default()
+            };
+            let r = sift_rs_r3_runs_merge_docs(&mut mo, rd, nsegs);
             pg_mem_sample();
             for i in 0..(nsegs as usize) {
                 sift_seg_cursor_close((*rd.add(i)).sc.cast());
             }
-            (st, sw)
+            r.map(|()| sw)
         });
-        check_r3(st, &eb);
+        let sw = unwrap_or_raise(res);
         sift_segw_finish_docs(sw);
         sw
     }
@@ -328,21 +295,22 @@ pub unsafe fn sift_segs_write_range(
     rw: *mut CSiftSegmentWriter,
 ) {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        let st = host_in_temp_mcxt(c"sift segment range", true, |_cxt, _e| {
+        let res = host_in_temp_mcxt(c"sift segment range", true, |_cxt, _e| {
             let mut positions = false;
-            let rd = open_seg_readers(segs, nsegs, budget, true, lo, &mut positions, &mut eb);
-            let mut mo = CMergeOut::default();
-            mo.sw = rw.cast();
-            mo.budget = budget;
-            let st = sift_rs_r3_runs_merge_terms(rd, nsegs, positions, &mut mo, hi, &mut eb);
+            let rd = open_seg_readers(segs, nsegs, budget, true, lo, &mut positions);
+            let mut mo = CMergeOut {
+                sw: rw.cast(),
+                budget,
+                ..CMergeOut::default()
+            };
+            let r = sift_rs_r3_runs_merge_terms(rd, nsegs, positions, &mut mo, hi);
             pg_mem_sample();
             for i in 0..(nsegs as usize) {
                 sift_seg_cursor_close((*rd.add(i)).sc.cast());
             }
-            st
+            r
         });
-        check_r3(st, &eb);
+        unwrap_or_raise(res);
     }
 }
 pub unsafe fn sift_segs_write(
@@ -379,19 +347,15 @@ unsafe extern "C" fn dump_docs_cb(
 ) {
     unsafe {
         let ds = arg.cast::<DumpState>();
-        let mut eb = SiftErrBuf::default();
-        let st = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_r3_dump_docs(
-                &raw mut (*ds).io,
-                &raw mut (*ds).prev,
-                opt_slice(keys, n.max(0) as usize),
-                opt_slice(dl, n.max(0) as usize),
-                opt_slice(fdl, (n.max(0) as usize) * ((*ds).nf.max(0) as usize)),
-                (*ds).nf,
-                n,
-            )
-        });
-        check_r3(st, &eb);
+        unwrap_or_raise(sift_rs_r3_dump_docs(
+            &raw mut (*ds).io,
+            &raw mut (*ds).prev,
+            opt_slice(keys, n.max(0) as usize),
+            opt_slice(dl, n.max(0) as usize),
+            opt_slice(fdl, (n.max(0) as usize) * ((*ds).nf.max(0) as usize)),
+            (*ds).nf,
+            n,
+        ));
         (*ds).ndocs -= n as u64;
     }
 }
@@ -402,18 +366,14 @@ unsafe extern "C" fn dump_term_cb(
     info: *const SiftTermInfo,
 ) {
     let ds = arg.cast::<DumpState>();
-    let mut eb = SiftErrBuf::default();
     unsafe {
         let haspos = ((*info).flags & SIFT_TERM_POS) != 0;
-        let st = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_r3_dump_term(
-                &raw mut (*ds).io,
-                opt_slice(term, len.max(0) as usize),
-                u64::from((*info).df),
-                haspos,
-            )
-        });
-        check_r3(st, &eb);
+        unwrap_or_raise(sift_rs_r3_dump_term(
+            &raw mut (*ds).io,
+            opt_slice(term, len.max(0) as usize),
+            u64::from((*info).df),
+            haspos,
+        ));
         (*ds).prev = 0;
         runs_run_note_term(
             (*ds).run,
@@ -433,20 +393,18 @@ unsafe extern "C" fn dump_postings_cb(
     n: c_int,
 ) {
     let ds = arg.cast::<DumpState>();
-    unsafe {
-        crate::query_api::checked_result(|| {
-            sift_rs_r3_dump_postings(
-                &raw mut (*ds).io,
-                &raw mut (*ds).prev,
-                opt_slice(keys, n.max(0) as usize),
-                opt_slice(tf, n.max(0) as usize),
-                opt_slice(dl, n.max(0) as usize),
-                pos,
-                poslen,
-                n,
-            )
-        })
-    };
+    unwrap_or_raise(unsafe {
+        sift_rs_r3_dump_postings(
+            &raw mut (*ds).io,
+            &raw mut (*ds).prev,
+            opt_slice(keys, n.max(0) as usize),
+            opt_slice(tf, n.max(0) as usize),
+            opt_slice(dl, n.max(0) as usize),
+            pos,
+            poslen,
+            n,
+        )
+    });
 }
 pub unsafe extern "C" fn sift_run_from_segment(
     seg: *mut CSiftSegment,
@@ -462,7 +420,6 @@ pub unsafe extern "C" fn sift_run_from_segment(
         let budget = seg_maint_budget();
         let mut _mcxt = Some(crate::dispatch::PgMcxtGuard::switch(mcxt));
         let run = run_new(mcxt, ptr::null_mut(), ptr::null_mut(), 0, 0, nf);
-        let mut eb = SiftErrBuf::default();
         let mut ds = DumpState {
             io: FromZeros::new_zeroed(),
             prev: 0,
@@ -472,36 +429,18 @@ pub unsafe extern "C" fn sift_run_from_segment(
         };
         ds.io.spool = run_open_write(run);
         ds.io.cap = IO_BUF.min(BLCKSZ.max(budget / 16)) as i32;
-        let mut buf_raw = ptr::null_mut();
-        check_r3(
-            pg_alloc(
-                mcxt,
-                ds.io.cap as usize,
-                false,
-                false,
-                &mut buf_raw,
-                &mut eb,
-            ),
-            &eb,
-        );
-        ds.io.buf = buf_raw.cast::<u8>();
+        let buf_raw = unwrap_or_raise(pg_alloc_res::<u8>(mcxt, ds.io.cap as usize, false, false));
+        ds.io.buf = buf_raw;
         (*run).ndocs = ndocs;
-        if let Err(s) = io_varint_rs(&mut ds.io, ndocs, &mut eb) {
-            check_r3(s, &eb);
-        }
-        if let Err(s) = io_varint_rs(
-            &mut ds.io,
-            u64::from(((*seg).entry.flags & SIFT_SEG_POSITIONS) != 0),
-            &mut eb,
-        ) {
-            check_r3(s, &eb);
-        }
-        if let Err(s) = io_varint_rs(&mut ds.io, nf as u64, &mut eb) {
-            check_r3(s, &eb);
-        }
-        if let Err(s) = io_varint_rs(&mut ds.io, 0, &mut eb) {
-            check_r3(s, &eb);
-        }
+        unwrap_or_raise((|| -> Result<(), SiftError> {
+            io_varint_rs(&mut ds.io, ndocs)?;
+            io_varint_rs(
+                &mut ds.io,
+                u64::from(((*seg).entry.flags & SIFT_SEG_POSITIONS) != 0),
+            )?;
+            io_varint_rs(&mut ds.io, nf as u64)?;
+            io_varint_rs(&mut ds.io, 0)
+        })());
         let sink = CSiftSegSink {
             docs: Some(dump_docs_cb),
             term: Some(dump_term_cb),
@@ -510,21 +449,18 @@ pub unsafe extern "C" fn sift_run_from_segment(
         };
         sift_seg_stream(seg, budget / 2, &sink, (&raw mut ds).cast());
         if ds.ndocs != 0 {
-            let msg = format!(
+            let err = SiftError::invariant(format!(
                 "sift: segment {} lists {ndocs} live docs but streamed another number",
                 (*seg).entry.seg_gen
-            );
-            eb.status = SiftStatus::ErrInvariant as u32;
-            copy_c_field(&mut eb.msg, &mut eb.msg_len, &msg);
-            drop(msg);
+            ));
             _mcxt = None;
-            check_r3(SiftStatus::ErrInvariant, &eb);
+            raise_sift_err(err);
         }
-        if let Err(s) = io_varint_rs(&mut ds.io, 0, &mut eb) {
-            check_r3(s, &eb);
-        }
-        check_r3(sift_rs_r3_io_flush(&raw mut ds.io, &mut eb), &eb);
-        check_r3(pg_spool_rewind((*run).spool, &mut eb), &eb);
+        unwrap_or_raise((|| -> Result<(), SiftError> {
+            io_varint_rs(&mut ds.io, 0)?;
+            sift_rs_r3_io_flush(&raw mut ds.io)?;
+            spool_rewind((*run).spool)
+        })());
         pg_pfree(buf_raw);
         drop(_mcxt);
         run

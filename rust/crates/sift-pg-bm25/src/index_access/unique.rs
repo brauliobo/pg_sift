@@ -184,33 +184,13 @@ impl Prober {
         index: *mut sift_abi::HostRel,
         segcx: *mut sift_abi::HostMemCtx,
     ) -> Result<Self, SiftError> {
-        let (info, estate, slot, fetch, pred) = sift_pg_base::guard::host_out(
-            (
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            ),
-            |(info, estate, slot, fetch, pred), eb| unsafe {
-                bm25a_unique_prober_open_try(
-                    heap,
-                    index,
-                    !segcx.is_null(),
-                    info,
-                    estate,
-                    slot,
-                    fetch,
-                    pred,
-                    eb,
-                )
-            },
-        )?;
+        let (info, estate, slot, fetch, pred) =
+            unsafe { bm25a_unique_prober_open_try(heap, index, !segcx.is_null())? };
         Ok(Self {
             index,
             heap,
-            info: info.cast(),
-            estate: estate.cast(),
+            info,
+            estate,
             slot,
             fetch,
             predicate: pred,
@@ -236,7 +216,7 @@ impl Prober {
         values: *const u64,
         isnull: *const bool,
     ) -> Result<Bm25aProbeRowOut, SiftError> {
-        sift_pg_base::guard::host_out(Bm25aProbeRowOut::default(), |output, eb| unsafe {
+        unsafe {
             bm25a_unique_probe_row_try(
                 self.index,
                 self.info,
@@ -248,10 +228,8 @@ impl Prober {
                 off,
                 values,
                 isnull,
-                output,
-                eb,
             )
-        })
+        }
     }
 }
 impl Drop for Prober {
@@ -328,20 +306,10 @@ fn scan_candidates(
                         .saturating_sub(unsafe { bm25a_mcxt_mem_allocated(cs.mcxt, false) });
                     (cs.seg, cs.mcxt, true)
                 } else if p.segs_valid && p.held < budget {
-                    let (s, mc) = sift_pg_base::guard::host_out(
-                        (ptr::null_mut(), ptr::null_mut()),
-                        |(s, mc), eb| unsafe {
-                            bm25a_unique_seg_open_try(p.index, &e, false, segcx, s, mc, eb)
-                        },
-                    )?;
+                    let (s, mc) = unsafe { bm25a_unique_seg_open_try(p.index, &e, false, segcx)? };
                     (s, mc, true)
                 } else {
-                    let (s, mc) = sift_pg_base::guard::host_out(
-                        (ptr::null_mut(), ptr::null_mut()),
-                        |(s, mc), eb| unsafe {
-                            bm25a_unique_seg_open_try(p.index, &e, true, segcx, s, mc, eb)
-                        },
-                    )?;
+                    let (s, mc) = unsafe { bm25a_unique_seg_open_try(p.index, &e, true, segcx)? };
                     (s, mc, false)
                 };
                 let scan_res = scan_seg_candidates(seg.cast(), &term, segcx, &mut found);
@@ -504,9 +472,7 @@ fn unique_check_impl(
             unique_lock_tid_rs(p.index, lock_blk, lock_off, true)?;
         }
         if duplicated && (check == UNIQUE_CHECK_YES || check == UNIQUE_CHECK_EXISTING) {
-            sift_pg_base::host_result!(unique_raise_dup_rs(
-                p.heap, p.index, values, isnull, false
-            ))?;
+            unique_raise_dup_rs(p.heap, p.index, values, isnull, false)?;
         }
         Ok(!duplicated)
     }
@@ -561,7 +527,6 @@ pub(crate) fn unique_twins_vec(
 pub(crate) struct UniqueBuilder {
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    desc: *mut sift_abi::PgTupleDesc,
     sort: *mut sift_abi::handles::Tuplesortstate,
     put: *mut sift_abi::HostSlot,
     finished: bool,
@@ -578,31 +543,17 @@ impl UniqueBuilder {
         } else {
             (budget / 1024).max(64) as c_int
         };
-        let (mut desc, mut sort, mut put) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        with_mcxt(cx, || unsafe {
-            sift_pg_base::host_result!(bm25a_unique_tsort_begin_try(
-                work_kb, &mut desc, &mut sort, &mut put
-            ))
-        })?;
+        let sort = with_mcxt(cx, || unsafe { bm25a_unique_tsort_begin_try(work_kb) })?;
         Ok(Self {
             heap,
             index,
-            desc: desc.cast(),
             sort,
-            put: put.cast(),
+            put: ptr::null_mut(),
             finished: false,
         })
     }
     pub(crate) fn add(&mut self, blk: u32, off: u16, key: u64) -> Result<(), SiftError> {
-        unsafe {
-            sift_pg_base::host_result!(bm25a_unique_tsort_put_try(
-                self.sort,
-                self.put.cast(),
-                key as i64,
-                blk,
-                off
-            ))
-        }
+        unsafe { bm25a_unique_tsort_put_try(self.sort, key as i64, blk, off) }
     }
     pub(crate) fn finish(&mut self) -> Result<(), SiftError> {
         if self.finished {
@@ -612,28 +563,18 @@ impl UniqueBuilder {
         let mut p = Prober::open(self.heap, self.index, ptr::null_mut())?;
         let row = Prober::open(self.heap, self.index, ptr::null_mut())?;
         bm25a_mem_sample();
-        let got = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            bm25a_unique_tsort_perform_try(self.desc.cast(), self.sort, output, eb)
-        })?;
+        unsafe { bm25a_unique_tsort_perform_try(self.sort)? };
+        let got = ptr::null_mut();
         bm25a_mem_sample();
         let res = (|| {
             let mut same: Vec<u64> = Vec::new();
             let mut cur_key = 0i64;
             let mut values = [0u64; INDEX_MAX_KEYS];
             let mut isnull = [false; INDEX_MAX_KEYS];
-            loop {
-                let (k, blk, off, ok) = sift_pg_base::guard::host_out(
-                    (0i64, 0u32, 0u16, false),
-                    |(k, blk, off, ok), eb| unsafe {
-                        bm25a_unique_tsort_next_try(self.sort, got, k, blk, off, ok, eb)
-                    },
-                )?;
-                if !ok {
-                    break;
-                }
+            while let Some((k, blk, off)) = unsafe { bm25a_unique_tsort_next_try(self.sort)? } {
                 check_interrupts()?;
                 if !same.is_empty() && k == cur_key {
-                    let fetched = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+                    let fetched = unsafe {
                         bm25a_unique_fetch_row_values_try(
                             row.info,
                             row.estate,
@@ -643,23 +584,21 @@ impl UniqueBuilder {
                             off,
                             values.as_mut_ptr(),
                             isnull.as_mut_ptr(),
-                            output,
-                            eb,
-                        )
-                    })?;
+                        )?
+                    };
                     if fetched {
                         for &twin in &same {
                             let (tblk, toff) = unpack_tid(twin);
                             let out = p.probe_row(tblk, toff, values.as_ptr(), isnull.as_ptr())?;
                             if out.status != 0 {
                                 unsafe {
-                                    sift_pg_base::host_result!(unique_raise_dup_rs(
+                                    unique_raise_dup_rs(
                                         p.heap,
                                         p.index,
                                         values.as_ptr(),
                                         isnull.as_ptr(),
-                                        true
-                                    ))
+                                        true,
+                                    )
                                 }?;
                             }
                         }

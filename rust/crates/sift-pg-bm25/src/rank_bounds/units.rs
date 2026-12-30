@@ -181,17 +181,8 @@ pub(crate) unsafe fn term_bound_find_rs(
 ) -> Result<*const CSiftGroupBounds, SiftStatus> {
     unsafe {
         let lo = if !t.gb.is_null() {
-            let mut l: c_int = 0;
-            let mut h = t.ngb;
-            while l < h {
-                let mid = l + (h - l) / 2;
-                if (*t.gb.add(mid as usize)).gid < gid {
-                    l = mid + 1;
-                } else {
-                    h = mid;
-                }
-            }
-            l
+            sift_pg_base::guard::opt_slice(t.gb, t.ngb.max(0) as usize)
+                .partition_point(|g| g.gid < gid) as c_int
         } else {
             rank_post_window_seek(t.pc, 0, gid) as i32
         };

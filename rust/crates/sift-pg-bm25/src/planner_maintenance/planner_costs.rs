@@ -19,8 +19,8 @@ use crate::planner_maintenance::pg_syms::{
     set_pathtarget_cost_width, sift_agg_semi_paths, sift_relid_is_sift_table,
 };
 use crate::planner_maintenance::plan::ast::{
-    BOOLOID, NT_ARRAYEXPR, NT_CONST, NT_VAR, TEXTARRAYOID, TEXTOID, list_len, list_nth,
-    node_inspect,
+    BOOLOID, NT_ARRAYEXPR, NT_CONST, NT_VAR, TEXTARRAYOID, TEXTOID, list_iter, list_len,
+    list_ptr_at, node_inspect,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -94,7 +94,7 @@ pub(super) fn sections_elems(args: *mut PgList, func: u64) -> Result<*mut PgList
     })?;
     if is_sections {
         if list_len(args) == 1 {
-            let a0 = node_inspect(list_nth(args, 0));
+            let a0 = node_inspect(list_ptr_at(args, 0));
             if a0.tag == NT_ARRAYEXPR {
                 output_value = a0.child;
             }
@@ -102,9 +102,10 @@ pub(super) fn sections_elems(args: *mut PgList, func: u64) -> Result<*mut PgList
         return Ok(output_value.cast());
     }
     if fid == F_ARRAY_TO_STRING_ANYARRAY_TEXT_TEXT && list_len(args) >= 3 {
-        let a0 = node_inspect(list_nth(args, 0));
-        let a1 = node_inspect(list_nth(args, 1));
-        let a2 = node_inspect(list_nth(args, 2));
+        let mut it = list_iter(args);
+        let a0 = node_inspect(it.next().unwrap_or(ptr::null_mut()));
+        let a1 = node_inspect(it.next().unwrap_or(ptr::null_mut()));
+        let a2 = node_inspect(it.next().unwrap_or(ptr::null_mut()));
         if a0.tag == NT_ARRAYEXPR
             && a1.tag == NT_CONST
             && a2.tag == NT_CONST
@@ -132,7 +133,7 @@ pub(super) fn build_text_array(
     constant: bool,
 ) -> Result<*mut PgNode, SiftError> {
     if !constant {
-        let first = list_nth(queries, 0);
+        let first = list_ptr_at(queries, 0);
         let coll = pg_try(|| unsafe { exprCollation(first) })?;
         let output_value = host::array_expr(queries, u64::from(coll))?;
         return Ok(output_value);
@@ -140,8 +141,8 @@ pub(super) fn build_text_array(
     let n = list_len(queries);
     let ts: *mut usize = pg_try(|| unsafe { palloc0(n.max(1) * size_of::<usize>()).cast() })?;
     let mut coll = 0u32;
-    for i in 0..n {
-        let ni = node_inspect(list_nth(queries, i));
+    for (i, q) in list_iter(queries).enumerate() {
+        let ni = node_inspect(q);
         if i == 0 {
             coll = ni.collation as u32;
         }
@@ -264,10 +265,8 @@ pub(super) fn gather_agg_path(
 ) -> Result<(), SiftError> {
     const AGGSPLIT_INITIAL_SERIAL: c_int = 2 | 4;
     let exprs = host::rel_target(relation.cast()).exprs;
-    let ne = list_len(exprs);
     let pt = pg_try(|| unsafe { create_empty_pathtarget() })?;
-    for i in 0..ne {
-        let agg = list_nth(exprs, i);
+    for agg in list_iter(exprs) {
         pg_try(|| unsafe {
             let p = copyObjectImpl(agg);
             mark_partial_aggref(p.cast(), AGGSPLIT_INITIAL_SERIAL);
@@ -296,20 +295,16 @@ pub(super) fn build_scan_tlist(
         let l3 = list_concat(l2, list_copy(cuts.cast()));
         pull_var_clause(l3.cast(), pg_layout().pvc_recurse_placeholders)
     })?;
-    let nvars = list_len(vars);
     let mut exprs = ptr::null_mut();
-    for i in 0..nvars {
-        let v = list_nth(vars, i);
+    for v in list_iter(vars) {
         let ni = node_inspect(v);
         if ni.tag == NT_VAR && ni.kind == rel_id {
             exprs = pg_try(|| unsafe { list_append_unique(exprs, v.cast()) })?;
         }
     }
     exprs = pg_try(|| unsafe { list_concat(exprs, scores) })?;
-    let ne = list_len(exprs);
     let mut tl = ptr::null_mut();
-    for i in 0..ne {
-        let e = list_nth(exprs, i);
+    for (i, e) in list_iter(exprs).enumerate() {
         tl = pg_try(|| unsafe {
             lappend(
                 tl,

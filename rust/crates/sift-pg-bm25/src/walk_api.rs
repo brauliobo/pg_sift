@@ -366,9 +366,11 @@ unsafe extern "C" fn walk_term_cb(
                 }
                 sift_post_group_tf(c, (*w).gtf);
                 if !b.is_null() {
-                    while bi < nb && (*b.add(bi as usize)).gid < (*g).gid {
-                        bi += 1;
-                    }
+                    let bs = sift_pg_base::guard::opt_slice(b, nb.max(0) as usize);
+                    bi += bs[bi as usize..]
+                        .iter()
+                        .take_while(|x| x.gid < (*g).gid)
+                        .count() as i32;
                 } else {
                     bi = sift_post_window_seek(c, bi as u32, (*g).gid) as i32;
                 }

@@ -57,30 +57,31 @@ pub unsafe fn sift_rs_r3_plan_tail_settled(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        if plan.ndeferred == 0 {
-            *out = true;
-            return SiftStatus::Ok;
-        }
-        let sum = sift_pg_base::try_status!(value, seg_ub_sums(plan, err));
-        let mut settled = true;
-        'outer: for i in 0..(plan.nleaves as usize) {
-            if !(*plan.leaves.add(i)).deferred {
-                continue;
+        let res = (|| -> Result<bool, SiftStatus> {
+            if plan.ndeferred == 0 {
+                return Ok(true);
             }
-            for s in 0..(plan.nsegs as usize) {
-                match seg_settled(plan, i, s, theta, &sum, err) {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        settled = false;
-                        break 'outer;
+            let sum = seg_ub_sums(plan, err)?;
+            for i in 0..(plan.nleaves as usize) {
+                if !(*plan.leaves.add(i)).deferred {
+                    continue;
+                }
+                for s in 0..(plan.nsegs as usize) {
+                    if !seg_settled(plan, i, s, theta, &sum, err)? {
+                        return Ok(false);
                     }
-                    Err(st) => return st,
                 }
             }
+            Ok(true)
+        })();
+        match res {
+            Ok(settled) => {
+                *out = settled;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        *out = settled;
     }
-    SiftStatus::Ok
 }
 pub unsafe fn sift_rs_r3_plan_widen(
     p: *mut CSiftPlan,
@@ -88,32 +89,28 @@ pub unsafe fn sift_rs_r3_plan_widen(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let plan = &mut *p;
-        if plan.ndeferred == 0 {
-            return SiftStatus::Ok;
-        }
-        let sum = sift_pg_base::try_status!(value, seg_ub_sums(plan, err));
-        for i in 0..(plan.nleaves as usize) {
-            if !(*plan.leaves.add(i)).deferred {
-                continue;
+        (|| -> Result<(), SiftStatus> {
+            let plan = &mut *p;
+            if plan.ndeferred == 0 {
+                return Ok(());
             }
-            for s in 0..(plan.nsegs as usize) {
-                if let Err(st) = check_interrupts(err) {
-                    return st;
+            let sum = seg_ub_sums(plan, err)?;
+            for i in 0..(plan.nleaves as usize) {
+                if !(*plan.leaves.add(i)).deferred {
+                    continue;
                 }
-                match seg_settled(plan, i, s, theta, &sum, err) {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        if let Err(st) = widen_seg(plan, i, s, theta, true, &sum, err) {
-                            return st;
-                        }
+                for s in 0..(plan.nsegs as usize) {
+                    check_interrupts(err)?;
+                    if !seg_settled(plan, i, s, theta, &sum, err)? {
+                        widen_seg(plan, i, s, theta, true, &sum, err)?;
                     }
-                    Err(st) => return st,
                 }
             }
-        }
+            Ok(())
+        })()
+        .err()
+        .unwrap_or(SiftStatus::Ok)
     }
-    SiftStatus::Ok
 }
 pub unsafe fn sift_rs_r3_plan_warm_begin(
     p: *mut CSiftPlan,

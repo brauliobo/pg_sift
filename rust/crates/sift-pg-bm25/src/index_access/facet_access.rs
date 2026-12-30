@@ -40,14 +40,18 @@ unsafe fn facet_sort_next_rs(
     ok_out: &mut bool,
     out_len: &mut c_int,
     out_count: *mut i64,
-    eb: &mut SiftErrBuf,
 ) {
     unsafe {
         let ok = tuplesort_gettupleslot(sort, true, false, got, ptr::null_mut());
         *ok_out = ok;
         if ok {
-            let mut a = sift_pg_base::req!(requests::FacetSort; valid: with_count, action: 5, column: i64::from(out_cap), descriptor: got.cast(), ops: out_buf.cast());
-            check_st(a.call(eb), eb);
+            let a = requests::FacetSort::run_checked(|r| {
+                r.valid = with_count;
+                r.action = 5;
+                r.column = i64::from(out_cap);
+                r.descriptor = got.cast();
+                r.ops = out_buf.cast();
+            });
             *out_len = a.count as c_int;
             if with_count && !out_count.is_null() {
                 *out_count = a.kind;
@@ -86,67 +90,59 @@ fn open_facet_idx_rs(oid: u32) -> (*mut c_void, Bm25aIndexInfo) {
 pub(crate) unsafe fn facet_open_check_rs(
     index_oid: u32,
     findex_oid: u32,
-    index_out: &mut *mut HostRel,
-    findex_out: &mut *mut c_void,
-    heap_out: &mut *mut HostRel,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        guarded_status(err, || {
-            let (idx, iinfo) = open_facet_idx_rs(index_oid);
-            let (fidx, finfo) = open_facet_idx_rs(findex_oid);
-            sift_quarantine_require(idx.cast(), c"sift.facets".as_ptr());
-            sift_quarantine_require(fidx.cast(), c"sift.facets".as_ptr());
-            let h = table_open(iinfo.heap_relid, ACCESS_SHARE_LOCK);
-            let mut hinfo = Bm25aIndexInfo::default();
-            bm25a_index_info(h, &mut hinfo);
-            let mut eb = SiftErrBuf::default();
-            if finfo.heap_relid != iinfo.heap_relid {
-                let n1 = sift_pg_base::cstr::cstr_lossy(bm25a_rel_name(idx.cast()));
-                let n2 = sift_pg_base::cstr::cstr_lossy(bm25a_rel_name(fidx.cast()));
-                let msg = std::ffi::CString::new(format!(
-                    "indexes \"{n1}\" and \"{n2}\" are on different tables"
-                ))
+) -> Result<(*mut HostRel, *mut c_void, *mut HostRel), SiftError> {
+    guarded_call(|| unsafe {
+        let (idx, iinfo) = open_facet_idx_rs(index_oid);
+        let (fidx, finfo) = open_facet_idx_rs(findex_oid);
+        sift_quarantine_require(idx.cast(), c"sift.facets".as_ptr());
+        sift_quarantine_require(fidx.cast(), c"sift.facets".as_ptr());
+        let h = table_open(iinfo.heap_relid, ACCESS_SHARE_LOCK);
+        let mut hinfo = Bm25aIndexInfo::default();
+        bm25a_index_info(h, &mut hinfo);
+        let mut eb = SiftErrBuf::default();
+        if finfo.heap_relid != iinfo.heap_relid {
+            let n1 = sift_pg_base::cstr::cstr_lossy(bm25a_rel_name(idx.cast()));
+            let n2 = sift_pg_base::cstr::cstr_lossy(bm25a_rel_name(fidx.cast()));
+            let msg = std::ffi::CString::new(format!(
+                "indexes \"{n1}\" and \"{n2}\" are on different tables"
+            ))
+            .unwrap_or_default();
+            let hint = c"Create the keyword index on the table of the main index.";
+            check_st(
+                bm25a_ereport_try(2, msg.as_ptr(), ptr::null(), hint.as_ptr(), &mut eb),
+                &eb,
+            );
+        }
+        if finfo.analyzer_kind != SIFT_ANALYZER_KEYWORD {
+            let n2 = sift_pg_base::cstr::cstr_lossy(bm25a_rel_name(fidx.cast()));
+            let msg = std::ffi::CString::new(format!("index \"{n2}\" is not a keyword index"))
                 .unwrap_or_default();
-                let hint = c"Create the keyword index on the table of the main index.";
-                check_st(
-                    bm25a_ereport_try(2, msg.as_ptr(), ptr::null(), hint.as_ptr(), &mut eb),
-                    &eb,
-                );
-            }
-            if finfo.analyzer_kind != SIFT_ANALYZER_KEYWORD {
-                let n2 = sift_pg_base::cstr::cstr_lossy(bm25a_rel_name(fidx.cast()));
-                let msg = std::ffi::CString::new(format!("index \"{n2}\" is not a keyword index"))
-                    .unwrap_or_default();
-                let hint = c"Create it with WITH (analyzer = keyword).";
-                check_st(
-                    bm25a_ereport_try(2, msg.as_ptr(), ptr::null(), hint.as_ptr(), &mut eb),
-                    &eb,
-                );
-            }
-            if finfo.has_pred {
-                let n2 = sift_pg_base::cstr::cstr_lossy(bm25a_rel_name(fidx.cast()));
-                let msg = std::ffi::CString::new(format!("index \"{n2}\" is a partial index"))
-                    .unwrap_or_default();
-                let det = c"Rows outside its predicate would be counted as having no value.";
-                let hint = c"Create the keyword index without a predicate and filter in the query.";
-                check_st(
-                    bm25a_ereport_try(1, msg.as_ptr(), det.as_ptr(), hint.as_ptr(), &mut eb),
-                    &eb,
-                );
-            }
-            if pg_class_aclcheck(hinfo.relid, GetUserId(), ACL_SELECT) != 0 {
-                aclcheck_error(
-                    1,
-                    get_relkind_objtype(hinfo.relkind as c_char),
-                    bm25a_rel_name(h),
-                );
-            }
-            *index_out = idx.cast();
-            *findex_out = fidx;
-            *heap_out = h;
-        })
-    }
+            let hint = c"Create it with WITH (analyzer = keyword).";
+            check_st(
+                bm25a_ereport_try(2, msg.as_ptr(), ptr::null(), hint.as_ptr(), &mut eb),
+                &eb,
+            );
+        }
+        if finfo.has_pred {
+            let n2 = sift_pg_base::cstr::cstr_lossy(bm25a_rel_name(fidx.cast()));
+            let msg = std::ffi::CString::new(format!("index \"{n2}\" is a partial index"))
+                .unwrap_or_default();
+            let det = c"Rows outside its predicate would be counted as having no value.";
+            let hint = c"Create the keyword index without a predicate and filter in the query.";
+            check_st(
+                bm25a_ereport_try(1, msg.as_ptr(), det.as_ptr(), hint.as_ptr(), &mut eb),
+                &eb,
+            );
+        }
+        if pg_class_aclcheck(hinfo.relid, GetUserId(), ACL_SELECT) != 0 {
+            aclcheck_error(
+                1,
+                get_relkind_objtype(hinfo.relkind as c_char),
+                bm25a_rel_name(h),
+            );
+        }
+        (idx.cast(), fidx, h)
+    })
 }
 pub(crate) unsafe fn facet_srf_init_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -161,10 +157,11 @@ pub(crate) unsafe fn facet_rls_spi_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut qcall =
-                sift_pg_base::req!(requests::RlsQuery; action: 0, state: rls_ctx.cast());
+            let qcall = requests::RlsQuery::run_checked(|r| {
+                r.action = 0;
+                r.state = rls_ctx.cast();
+            });
             let mut eb = SiftErrBuf::zero();
-            check_st(qcall.call(&mut eb), &eb);
             let query = qcall.query.cast::<c_char>();
             let es = palloc(n.max(1) * core::mem::size_of::<usize>()).cast::<usize>();
             let ts = palloc(n.max(1) * 6).cast::<u16>();
@@ -209,12 +206,10 @@ pub(crate) unsafe fn facet_rls_spi_rs(
                     &eb,
                 );
             }
-            let mut rcall = requests::RlsQuery {
-                ..Default::default()
-            };
-            rcall.action = 1;
-            rcall.query = versions.cast();
-            check_st(rcall.call(&mut eb), &eb);
+            let rcall = requests::RlsQuery::run_checked(|r| {
+                r.action = 1;
+                r.query = versions.cast();
+            });
             *out_n = rcall.count as usize;
             let _ = spi_finish_try();
             pfree(es.cast());
@@ -228,8 +223,7 @@ pub(crate) unsafe fn facet_rls_close_rs(rls_ctx: *mut c_void) {
     }
     let _ = unsafe {
         guarded_call(|| {
-            let mut a = sift_pg_base::req!(requests::RlsClose; state: rls_ctx.cast());
-            let _ = a.call(ptr::null_mut());
+            let a = requests::RlsClose::run_infallible(|r| r.state = rls_ctx.cast());
             sift_vis_end(a.visibility.cast());
             ExecDropSingleTupleTableSlot(a.slot.cast());
             pfree(a.query.cast());
@@ -256,10 +250,7 @@ pub(crate) unsafe fn facet_fwd_open_rs(
             let es = CreateExecutorState();
             let ii = BuildIndexInfo(findex.cast());
             let sl = table_slot_create(heap, ptr::null_mut());
-            let mut a = sift_pg_base::req!(requests::FacetRecheck; action: 4);
-            let mut eb = SiftErrBuf::zero();
-            check_st(a.call(&mut eb), &eb);
-            let vis = a.index;
+            let vis = requests::FacetRecheck::run_checked(|r| r.action = 4).index;
             sift_vis_begin(vis.cast(), heap, GetActiveSnapshot(), ptr::null_mut(), 0);
             let fw = palloc0(core::mem::size_of::<RsFctFwd>()).cast::<RsFctFwd>();
             *fw = RsFctFwd {
@@ -290,10 +281,10 @@ pub(crate) unsafe fn facet_fwd_visit_rs(
             let mut tid: [u16; 3] = [(blk >> 16) as u16, (blk & 0xFFFF) as u16, off];
             if sift_vis_fetch(fw.vis.cast(), tid.as_mut_ptr().cast(), fw.slot) {
                 let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(tmpcx);
-                let mut r =
-                    sift_pg_base::req!(requests::FacetRecheck; action: 5, heap: (fw.estate).cast());
-                let mut eb = SiftErrBuf::default();
-                check_st(r.call(&mut eb), &eb);
+                requests::FacetRecheck::run_checked(|r| {
+                    r.action = 5;
+                    r.heap = fw.estate.cast();
+                });
                 let doc = sift_bm25_slot_doc(
                     fw.heap,
                     fw.findex.cast(),
@@ -355,14 +346,14 @@ pub(crate) unsafe fn facet_buf_tsort_op_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut eb = SiftErrBuf::default();
             if op == 0 {
                 let bs = palloc0(core::mem::size_of::<RsFctBufSort>()).cast::<RsFctBufSort>();
                 let desc = CreateTemplateTupleDesc(1);
                 TupleDescInitEntry(desc, 1, c"r".as_ptr(), BYTEAOID, -1, 0);
-                let mut a =
-                    sift_pg_base::req!(requests::FacetSort; action: 0, descriptor: desc.cast());
-                check_st(a.call(&mut eb), &eb);
+                let a = requests::FacetSort::run_checked(|r| {
+                    r.action = 0;
+                    r.descriptor = desc.cast();
+                });
                 let (mut col, mut sop, mut coll, mut nf) = (1i16, BYTEA_LESS_OP, 0u32, false);
                 (*bs).desc = desc;
                 (*bs).sort = tuplesort_begin_heap(
@@ -380,20 +371,27 @@ pub(crate) unsafe fn facet_buf_tsort_op_rs(
                 *state_slot = bs.cast();
             } else if op == 1 {
                 let bs = (*state_slot).cast::<RsFctBufSort>();
-                let mut a = sift_pg_base::req!(requests::FacetSort; action: 1, column: i64::from(rec_len), descriptor: ((*bs).put).cast(), ops: rec.cast_mut().cast(), sort: ((*bs).sort).cast());
-                check_st(a.call(&mut eb), &eb);
+                requests::FacetSort::run_checked(|r| {
+                    r.action = 1;
+                    r.column = i64::from(rec_len);
+                    r.descriptor = (*bs).put.cast();
+                    r.ops = rec.cast_mut().cast();
+                    r.sort = (*bs).sort.cast();
+                });
             } else if op == 2 {
                 let bs = (*state_slot).cast::<RsFctBufSort>();
                 ExecDropSingleTupleTableSlot((*bs).put);
                 (*bs).put = ptr::null_mut();
-                let mut a = sift_pg_base::req!(requests::FacetSort; action: 0);
-                check_st(a.call(&mut eb), &eb);
+                let a = requests::FacetSort::run_checked(|r| r.action = 0);
                 (*bs).got = MakeSingleTupleTableSlot((*bs).desc, a.slot.cast());
                 tuplesort_performsort((*bs).sort);
                 #[cfg(feature = "testing")]
                 {
-                    let mut st_a = sift_pg_base::req!(requests::FacetSort; action: 4, column: 0, descriptor: ((*bs).sort).cast());
-                    check_st(st_a.call(&mut eb), &eb);
+                    requests::FacetSort::run_checked(|r| {
+                        r.action = 4;
+                        r.column = 0;
+                        r.descriptor = (*bs).sort.cast();
+                    });
                 }
             } else if op == 3 {
                 let bs = (*state_slot).cast::<RsFctBufSort>();
@@ -406,7 +404,6 @@ pub(crate) unsafe fn facet_buf_tsort_op_rs(
                     &mut *(ok_out),
                     &mut *(out_len),
                     ptr::null_mut(),
-                    &mut eb,
                 );
             } else if op == 4 && !(*state_slot).is_null() {
                 let bs = (*state_slot).cast::<RsFctBufSort>();
@@ -452,11 +449,13 @@ pub(crate) unsafe fn facet_reduce_op_rs(
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
-            let mut eb = SiftErrBuf::default();
             if op == 0 {
                 let rd = palloc0(core::mem::size_of::<RsFctRedSort>()).cast::<RsFctRedSort>();
-                let mut a = sift_pg_base::req!(requests::FacetSort; valid: partial, action: 6, descriptor: rsinfo.cast());
-                check_st(a.call(&mut eb), &eb);
+                let a = requests::FacetSort::run_checked(|r| {
+                    r.valid = partial;
+                    r.action = 6;
+                    r.descriptor = rsinfo.cast();
+                });
                 let (desc, ops_v, ops_m, op0, text_lt, c_coll, allow_bnd) = (
                     a.ops,
                     a.slot,
@@ -496,11 +495,15 @@ pub(crate) unsafe fn facet_reduce_op_rs(
                 } else {
                     cstring_to_text_with_len(term.cast(), term_len)
                 };
-                let mut a = sift_pg_base::req!(requests::FacetSort; action: 2, column: count, descriptor: ((*rd).put).cast(), ops: t.cast());
-                check_st(a.call(&mut eb), &eb);
+                let mut a = requests::FacetSort::run_checked(|r| {
+                    r.action = 2;
+                    r.column = count;
+                    r.descriptor = (*rd).put.cast();
+                    r.ops = t.cast();
+                });
                 tuplesort_puttupleslot((*rd).sort, (*rd).put);
                 a.action = 3;
-                check_st(a.call(&mut eb), &eb);
+                a.invoke_checked();
                 if !t.is_null() {
                     pfree(t.cast());
                 }
@@ -509,10 +512,11 @@ pub(crate) unsafe fn facet_reduce_op_rs(
                 tuplesort_performsort((*rd).sort);
                 #[cfg(feature = "testing")]
                 {
-                    let mut a = sift_pg_base::req!(requests::FacetSort; action: 4);
-                    a.column = if partial { 1 } else { 2 };
-                    a.descriptor = (*rd).sort.cast();
-                    check_st(a.call(&mut eb), &eb);
+                    requests::FacetSort::run_checked(|r| {
+                        r.action = 4;
+                        r.column = if partial { 1 } else { 2 };
+                        r.descriptor = (*rd).sort.cast();
+                    });
                 }
             } else if op == 3 {
                 let rd = (*state_slot).cast::<RsFctRedSort>();
@@ -525,14 +529,17 @@ pub(crate) unsafe fn facet_reduce_op_rs(
                     &mut *(ok_out),
                     &mut *(out_len),
                     out_count,
-                    &mut eb,
                 );
             } else if op == 4 || op == 5 {
                 let rd = (*state_slot).cast::<RsFctRedSort>();
                 if op == 5 {
-                    let mut a = sift_pg_base::req!(requests::FacetSort; valid: true, action: 6, descriptor: rsinfo.cast());
-                    check_st(a.call(&mut eb), &eb);
-                    let set_res = a.data;
+                    let set_res = requests::FacetSort::run_checked(|r| {
+                        r.valid = true;
+                        r.action = 6;
+                        r.descriptor = rsinfo.cast();
+                    })
+                    .data;
+                    let mut eb = SiftErrBuf::default();
                     let mut i = 0i64;
                     while (lim < 0 || i < lim)
                         && tuplesort_gettupleslot(

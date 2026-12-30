@@ -5,7 +5,6 @@ use crate::eval_api::{
     sift_iter_begin, sift_plan_bind, sift_plan_bind_shared, sift_state_query, sift_state_query_any,
 };
 use crate::index_access::guarded_status;
-use crate::index_access::ranges_exec::check_st;
 use crate::index_access::requests::Request;
 use crate::index_access::scan_exec::{CScanHead, SIFT_MODE_RANKED};
 use crate::index_access::{guarded_call, requests};
@@ -91,20 +90,21 @@ pub(crate) unsafe fn csc_bind_queries_inner(
     shared: *const c_void,
 ) -> *mut CSiftPlan {
     unsafe {
-        let mut eb = SiftErrBuf::zero();
-        let mut init =
-            sift_pg_base::req!(requests::ScanAction; scan: pg_handles.cast(), state: st.cast());
-        init.action = 1;
-        init.index = -1;
-        check_st(init.call(&mut eb), &eb);
+        let init = requests::ScanAction::run_checked(|r| {
+            r.action = 1;
+            r.index = -1;
+            r.scan = pg_handles.cast();
+            r.state = st.cast();
+        });
         let n = init.count.max(0) as usize;
         let qs =
             palloc(n.max(1) * core::mem::size_of::<*mut CSiftQuery>()).cast::<*mut CSiftQuery>();
         for i in 0..n {
-            let mut ev = sift_pg_base::req!(requests::ScanAction; scan: pg_handles.cast());
-            ev.action = 1;
-            ev.index = i as i64;
-            check_st(ev.call(&mut eb), &eb);
+            let ev = requests::ScanAction::run_checked(|r| {
+                r.action = 1;
+                r.index = i as i64;
+                r.scan = pg_handles.cast();
+            });
             if ev.is_null {
                 return ptr::null_mut();
             }
@@ -115,7 +115,7 @@ pub(crate) unsafe fn csc_bind_queries_inner(
                 pos_text_slice(t.cast(), &mut p, &mut l);
                 sift_state_query(st, p, l)
             } else {
-                let (es, ns, an) = query_array(d, &mut eb);
+                let (es, ns, an) = query_array(d);
                 let ts = palloc((an.max(1) as usize) * core::mem::size_of::<*mut c_void>())
                     .cast::<*mut c_void>();
                 let mut m = 0usize;
@@ -225,16 +225,16 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
     unsafe {
         guarded_status(err, || {
             let h = &mut *pg_handles;
-            let mut eb = SiftErrBuf::default();
             if op == 0 {
                 if !h.kcx.is_null() {
                     MemoryContextDelete(h.kcx);
                 }
                 h.kcx = sift_mem_allocset_create(h.cxt, c"sift keyed".as_ptr()).cast();
                 let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(h.kcx);
-                let mut a =
-                    sift_pg_base::req!(requests::KeyAction; action: 0, scan: pg_handles.cast());
-                check_st(a.call(&mut eb), &eb);
+                let a = requests::KeyAction::run_checked(|r| {
+                    r.action = 0;
+                    r.scan = pg_handles.cast();
+                });
                 h.kfilter = ptr::null_mut();
                 h.ktie_in = ptr::null_mut();
                 let kc = palloc0(core::mem::size_of::<RsKeyedPage>()).cast::<RsKeyedPage>();
@@ -275,11 +275,11 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                             attr_to_datum_rs(*kc.keytype.add(i), v)
                         };
                     } else {
-                        let mut a =
-                            sift_pg_base::req!(requests::KeyAction; scan: pg_handles.cast());
-                        a.action = 1;
-                        a.index = i as i64;
-                        check_st(a.call(&mut eb), &eb);
+                        requests::KeyAction::run_checked(|r| {
+                            r.action = 1;
+                            r.index = i as i64;
+                            r.scan = pg_handles.cast();
+                        });
                     }
                 }
             } else if op == 14 && h.kincluded && !h.kcache_rs.is_null() {
@@ -307,9 +307,12 @@ pub(crate) unsafe fn fb_begin_rs(
         guarded_call(|| {
             let td = CreateTemplateTupleDesc(1);
             TupleDescInitEntry(td, 1, c"tid".as_ptr(), TIDOID, -1, 0);
-            let mut a = sift_pg_base::req!(requests::FallbackInit; action: 0, scan: node.cast(), heap_slot: estate.cast(), load_slot: td.cast());
-            let mut eb = SiftErrBuf::zero();
-            check_st(a.call(&mut eb), &eb);
+            let a = requests::FallbackInit::run_checked(|r| {
+                r.action = 0;
+                r.scan = node.cast();
+                r.heap_slot = estate.cast();
+                r.load_slot = td.cast();
+            });
             let (h, heap, ttable, qcxt, snap, min_ops) = (
                 a.scan,
                 a.heap_slot,
@@ -322,9 +325,14 @@ pub(crate) unsafe fn fb_begin_rs(
             let loadslot = table_slot_create(heap.cast(), ttable.cast());
             let rowslot = MakeSingleTupleTableSlot(td, min_ops.cast());
             let cxt = sift_mem_allocset_create(qcxt.cast(), c"sift score scan".as_ptr());
-            let mut b = sift_pg_base::req!(requests::FallbackInit; scan: h.cast(), heap_slot: heapslot.cast(), load_slot: loadslot.cast(), row_slot: rowslot.cast(), context: cxt.cast());
-            b.action = 1;
-            check_st(b.call(&mut eb), &eb);
+            requests::FallbackInit::run_checked(|r| {
+                r.action = 1;
+                r.scan = h.cast();
+                r.heap_slot = heapslot.cast();
+                r.load_slot = loadslot.cast();
+                r.row_slot = rowslot.cast();
+                r.context = cxt.cast();
+            });
             if (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0 {
                 PredicateLockRelation(heap.cast(), snap.cast());
             }
@@ -334,14 +342,10 @@ pub(crate) unsafe fn fb_begin_rs(
         })
     }
 }
-pub(super) unsafe fn query_array(
-    datum: u64,
-    err: &mut SiftErrBuf,
-) -> (*mut usize, *mut bool, c_int) {
-    let mut request = sift_pg_base::req!(requests::ArrayInfo; datum);
+pub(super) unsafe fn query_array(datum: u64) -> (*mut usize, *mut bool, c_int) {
+    let request = unsafe { requests::ArrayInfo::run_checked(|r| r.datum = datum) };
     let (mut values, mut nulls, mut count) = (ptr::null_mut(), ptr::null_mut(), 0);
     unsafe {
-        check_st(request.call(err), err);
         deconstruct_array(
             request.array.cast(),
             request.element as u32,
