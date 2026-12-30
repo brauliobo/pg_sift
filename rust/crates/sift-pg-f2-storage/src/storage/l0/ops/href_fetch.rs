@@ -1,5 +1,5 @@
 use crate::f2::storage::common::{corrupt_err, scope_free};
-use crate::f2::storage::granule::part::write_abi::{FROZEN_XID, xid_is_normal, xid_precedes};
+use crate::f2::storage::granule::part::write_abi::{FROZEN_XID, xid_is_normal};
 use crate::f2::storage::l0::ops::href::href_chain_read_impl;
 use crate::f2::storage::l0::ops::{
     INVALID_BLOCK_NUMBER, SIFT_L0_DIR_HEAPREF, SIFT_L0_SLAB_HEAPREF, sift_r3_l0_dir_rows, sift_r3_l0_hot_is_dir_try,
@@ -7,6 +7,7 @@ use crate::f2::storage::l0::ops::{
 use crate::f2::storage::l0::uniq::CL0HeapRef;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
+use sift_abi::xid::xid_precedes;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;

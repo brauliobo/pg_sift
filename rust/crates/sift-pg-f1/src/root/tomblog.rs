@@ -18,6 +18,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::handles::SiftTombLog;
 use sift_abi::pg::FROZEN_XID;
+use sift_abi::xid::xid_precedes;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_maint::tomb::{SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY};
@@ -33,16 +34,6 @@ pub static sift_test_no_log_reap: core::sync::atomic::AtomicBool = core::sync::a
 #[inline]
 const fn xid_is_normal(xid: u32) -> bool {
     xid >= 3
-}
-#[inline]
-pub(crate) fn xid_precedes(a: u32, b: u32) -> bool {
-    if a < 3 {
-        return b >= 3;
-    }
-    if b < 3 {
-        return false;
-    }
-    (a.wrapping_sub(b) as i32) < 0
 }
 #[inline]
 fn xid_state(xid: u32) -> u32 {

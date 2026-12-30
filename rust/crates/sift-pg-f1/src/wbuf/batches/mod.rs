@@ -16,13 +16,14 @@ use crate::wbuf::{
     SiftSegEntryC, SiftWbufSetStatsC, WbufLaneC, XST_ABORTED, XST_COMMITTED, XST_NONE, XST_OPEN, allocset_cache_try,
     block_sb, cache_commit_try, cache_create_context_try, cache_register_sets, cbatch_add_try, cbatch_create_try,
     cbatch_mark_dead_try, cbatch_reset_try, gen_context_create_try, key_block, key_from_tid, mcxt_mem_allocated,
-    page_lsn, read_wbuf_page_try, rel_locator, rel_needs_wal, wbuf_xst_of, xid_advance, xid_follows, xid_follows_or_eq,
+    page_lsn, read_wbuf_page_try, rel_locator, rel_needs_wal, wbuf_xst_of, xid_advance,
 };
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
+use sift_abi::xid::{xid_follows, xid_follows_or_equals};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
@@ -485,7 +486,7 @@ pub unsafe fn sift_rs_cwbuf_inserted_since(
             let f = fresh_read(&mut *r, &mut lane, None)?;
             let mut since = 0u64;
             for h in &f.held {
-                if h.xst == XST_NONE || h.xmin == INVALID_XID || xid_follows_or_eq(h.xmin, x) {
+                if h.xst == XST_NONE || h.xmin == INVALID_XID || xid_follows_or_equals(h.xmin, x) {
                     since += 1;
                 }
             }

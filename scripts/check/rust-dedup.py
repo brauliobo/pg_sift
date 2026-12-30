@@ -3,7 +3,8 @@
 
 Modes:
   rust-dedup.py                Print summary counts of duplicates, wave dirs, and Rust-only no_mangle fns.
-  rust-dedup.py --strict       Fail (exit 1) and list every place if any duplicate struct/const/extern or wave-prefixed dir exists.
+  rust-dedup.py --strict       Fail (exit 1) and list every place if any duplicate struct/const/extern or wave-prefixed dir exists,
+                               or a crate orders transaction ids without sift_abi::xid.
   rust-dedup.py --diff <ref>   Integration gate: fail (exit 1) if HEAD introduces ANY new duplicate
                                struct/const/extern/helper or wave-prefixed directory compared to <ref>.
                                Fail and name both places too if the tree has more copied lines than scripts/check/clone-rows lists.
@@ -36,6 +37,44 @@ FN_RE = re.compile(
     r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(?:extern\s+\"C\"\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)"
 )
 WAVE_DIR_RE = re.compile(r"^(r3_|flip\d+_|f2[a-f]_|agg\d+_|tbc_)|_ffi$")
+
+# A wrapped difference tested against zero, or a function that orders two u32 ids. Without the rule for the ids below 3, a frozen xmin follows half of all xids.
+XID_ORDER_RE = re.compile(
+    r"wrapping_sub\((?:[^()]|\([^()]*\))*\)\)?\s*(?:as i32|\.cast_signed\(\))\s*\)?\s*[<>]=?\s*0\b"
+    r"|\bfn\s+(?!\w*mxid)\w*(?:precedes|follows)\w*\(\s*\w+: u32,\s*\w+: u32,?\s*\)"
+)
+XID_ORDER_HOME = "sift-abi/src/xid.rs"
+SERIAL_COUNTERS = {"sift-pg-runtime/src/root/col/dictcache_api.rs", "sift-pg-runtime/src/shm/retired.rs"}
+
+
+def local_xid_orders(file_texts):
+    return [
+        f"rust/crates/{rel}:{text.count(chr(10), 0, m.start()) + 1}: {' '.join(m.group().split())}"
+        for rel, text in file_texts
+        if rel != XID_ORDER_HOME and rel not in SERIAL_COUNTERS
+        for m in XID_ORDER_RE.finditer(text)
+    ]
+
+
+def xid_order_selftest():
+    bad = [
+        "(a.wrapping_sub(b) as i32) < 0",
+        "((rx.u32s_1.wrapping_sub(xmin)) as i32) > 0",
+        "a.wrapping_sub(f(b)).cast_signed() <= 0",
+        "pub const fn txid_precedes(id1: u32, id2: u32) -> bool {",
+        "fn xid_follows(\n    a: u32,\n    b: u32,\n) -> bool {",
+    ]
+    good = [
+        "xid_precedes(a, b)",
+        "a.wrapping_sub(b) as i32 as i64",
+        "fn sift_pg_mxid_precedes(a: u32, b: u32) -> bool;",
+        "fn fxid_precedes(a: u64, b: u64) -> bool {",
+    ]
+    wrong = [t for t in bad if not local_xid_orders([("x/src/a.rs", t)])]
+    wrong += [t for t in good if local_xid_orders([("x/src/a.rs", t)])]
+    if wrong:
+        print(f"rust-dedup: selftest of the transaction id order failed: {wrong}", file=sys.stderr)
+    return bool(wrong)
 
 
 def scan_files(file_texts):
@@ -295,7 +334,7 @@ def main():
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args()
     if args.selftest:
-        return selftest()
+        return xid_order_selftest() or selftest()
     if args.update:
         return check_clones(ROOT, True)
 
@@ -347,6 +386,14 @@ def main():
             for d in w_cur:
                 print(f"  wave-prefixed dir: {d}", file=sys.stderr)
             return 1
+        crates = ROOT / "rust/crates"
+        orders = local_xid_orders(
+            (p.relative_to(crates).as_posix(), p.read_text(errors="replace")) for p in sorted(crates.glob("*/src/**/*.rs"))
+        )
+        if orders:
+            print("rust-dedup: order transaction ids with sift_abi::xid: a local comparison is wrong for frozen ids", file=sys.stderr)
+            print("\n".join(orders), file=sys.stderr)
+            failed = 1
         return failed
     return 0
 

@@ -430,7 +430,7 @@ pub(crate) unsafe fn track_segment_inserted(
     let e = unsafe { &*seg };
     if e.kind == SIFT_SEG_IMMUTABLE {
         let rx = unsafe { pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 4, p0: seg.cast_mut()).try_run()? };
-        let follows = rx.b0 && ((rx.u32s_1.wrapping_sub(xmin)) as i32) > 0;
+        let follows = rx.b0 && sift_abi::xid::xid_follows(rx.u32s_1, xmin);
         return Ok(if !rx.b0 || follows { e.ndocs } else { 0 });
     }
     if e.kind == crate::wbuf::SIFT_SEG_WBUF_OPEN || e.kind == crate::wbuf::SIFT_SEG_WBUF_SEALED {

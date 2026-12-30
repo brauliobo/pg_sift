@@ -216,7 +216,7 @@ pub const fn xid_fxid_at(next: u64, xid: u32) -> u64 {
     }
     let nx = next as u32;
     let mut epoch = next >> 32;
-    if (xid.wrapping_sub(nx) as i32) <= 0 {
+    if sift_abi::xid::xid_precedes_or_equals(xid, nx) {
         if xid > nx {
             epoch = epoch.wrapping_sub(1);
         }

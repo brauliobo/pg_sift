@@ -252,8 +252,8 @@ pub unsafe fn sift_granule_xid_bounds(xmin: &[u32], gi: &mut CGranuleIn) {
         for &x in xmin {
             if xid_is_normal(x) {
                 frozen = false;
-                lo = if lo != 0 && xid_precedes(lo, x) { lo } else { x };
-                hi = if hi != 0 && xid_follows(hi, x) { hi } else { x };
+                lo = if lo != 0 && sift_abi::xid::xid_precedes(lo, x) { lo } else { x };
+                hi = if hi != 0 && sift_abi::xid::xid_follows(hi, x) { hi } else { x };
             }
         }
         gi.all_frozen = frozen;

@@ -7,12 +7,11 @@ use crate::root::pg_callbacks::{
 };
 use crate::root::rowkey::{row_key_notnull_impl, row_key_unique_impl};
 use crate::root::supersede::{SupPrepC, is_speculative_impl, tomb_hold_impl};
-use crate::root::tomblog::{
-    SiftTombChanC, drop_keep_entry_impl, fold_stamp_horizon_impl, should_freeze_chan_impl, xid_precedes,
-};
+use crate::root::tomblog::{SiftTombChanC, drop_keep_entry_impl, fold_stamp_horizon_impl, should_freeze_chan_impl};
 use crate::track::{INVALID_OID, SIFT_TOMB_UPDATE, SiftTombC, tid_to_key};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::xid::xid_precedes;
 use sift_host::SiftError;
 use sift_maint::tomb::{SIFT_TOMB_CAP, SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY};
 use sift_pg_base::pg_leaf;

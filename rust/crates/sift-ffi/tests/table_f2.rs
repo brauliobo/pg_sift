@@ -150,10 +150,6 @@ unsafe extern "C" fn cur_xid_is_100(xid: u32) -> bool {
     xid == 100
 }
 
-unsafe fn test_xid_precedes(a: u32, b: u32) -> bool {
-    a < b
-}
-
 #[test]
 fn lock_spec_touched_spill_and_mxid() {
     let loc = RelFileLocator::new(1663, 10, 42);
@@ -369,7 +365,6 @@ fn col_delta_epq_watch_cov_fold_and_foreign() {
             primary: true,
             appends: 1,
             tick: 100,
-            xid_precedes: test_xid_precedes,
             watch_out: &mut fw,
             need_follow_out: &mut need,
             sorted_out: &mut sorted,
@@ -401,6 +396,56 @@ fn col_delta_epq_watch_cov_fold_and_foreign() {
         sift_rs_foreign_scan_writers((1u64 << 16) | 2, count_cb, (&mut seen_count as *mut u32).cast::<c_void>());
         assert_eq!(seen_count, 1);
         sift_col_delta_foreign_forget(&loc);
+    }
+}
+
+/// Compaction freezes the xmin of a settled record. The log of foreign writers drops it like any record older than every snapshot.
+#[test]
+fn foreign_log_drops_frozen_records_at_any_transaction_age() {
+    let loc = RelFileLocator::new(1663, 10, 78);
+    let frozen = CSiftColDeltaEntryHdr {
+        part_gen: 10,
+        granule_id: 0,
+        tid_blk: 1,
+        tid_off: 1,
+        row_ordinal: 0,
+        rec_bytes: 32,
+        ncols: 1,
+        flags: 0,
+        xmin: 2,
+        cid: 0,
+    };
+    for tx_xmin in [1_000, (1 << 31) - 1, (1 << 31) + 1_000, u32::MAX - 1_000] {
+        let runs = |tx_xmin| {
+            let (mut watch, mut need, mut runs) = (CSiftColDeltaWatch::default(), false, 0);
+            // SAFETY: every pointer addresses a live local.
+            unsafe {
+                sift_rs_foreign_prepare(SiftRsForeignPrepareArgs {
+                    loc: &loc,
+                    part_id: 1,
+                    part_gen: 10,
+                    granule: 0,
+                    tx_xmin,
+                    primary: true,
+                    appends: 1,
+                    tick: 100,
+                    watch_out: &mut watch,
+                    need_follow_out: &mut need,
+                    sorted_out: &mut runs,
+                });
+            }
+            runs
+        };
+        assert_eq!(runs(tx_xmin), 0);
+        sift_rs_foreign_begin_follow();
+        // SAFETY: `frozen` and the watch are live.
+        unsafe {
+            sift_rs_foreign_keep(&frozen);
+            sift_rs_foreign_finish(true, 0, &CSiftColDeltaWatch::default(), 1, true, 101);
+        }
+        assert_eq!(runs(tx_xmin + 1), 0, "oldest running transaction {tx_xmin}");
+        // SAFETY: `loc` is live.
+        unsafe { sift_col_delta_foreign_forget(&loc) };
     }
 }
 

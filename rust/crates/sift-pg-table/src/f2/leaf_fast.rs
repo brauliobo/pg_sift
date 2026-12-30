@@ -1,7 +1,4 @@
-use crate::common::{
-    TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_UNDEFINED_TABLE, cstr_str, pg_alloc_in, raise_pg_err,
-    sift_pg_xid_follows, sift_pg_xid_precedes,
-};
+use crate::common::{TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_UNDEFINED_TABLE, cstr_str, pg_alloc_in, raise_pg_err};
 use crate::f2::leaf::{
     TransactionIdDidAbort, TransactionIdDidCommit, TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress,
 };
@@ -164,8 +161,6 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
                     6 => u64::from(TransactionIdIsCurrentTransactionId(arg)),
                     7 => u64::from(GlobalVisCheckRemovableXid(p0 as *mut _, arg)),
                     8 => u64::from(TransactionIdDidCommit(arg)),
-                    9 => u64::from(sift_pg_xid_precedes(p0 as usize as u32, arg)),
-                    10 => u64::from(sift_pg_xid_follows(p0 as usize as u32, arg)),
                     _ => return None,
                 }
             }
@@ -493,7 +488,7 @@ pub fn mark_deleted(
         *kd_p = u8::from(kd);
         let (xmax, cur) = (input_xmax as u32, current as u32);
         output.known = u64::from(kd);
-        output.newer = u64::from(cur == 0 || sift_pg_xid_follows(xmax, cur));
+        output.newer = u64::from(cur == 0 || sift_abi::xid::xid_follows(xmax, cur));
         Ok(output)
     }
 }

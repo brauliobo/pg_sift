@@ -327,7 +327,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_pg_relation_close(arg0: *mut c_void, arg1: i32, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_pg_xid_precedes(a: u32, b: u32) -> bool;
 
     // Direct PostgreSQL 17/18/19-portable catalog symbols.
     pub fn get_func_retset(funcid: u32) -> bool;

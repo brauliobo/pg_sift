@@ -41,10 +41,7 @@ pub static sift_test_load_segment_kb: AtomicI32 = AtomicI32::new(0);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_vacuum_batch_bytes: AtomicI32 = AtomicI32::new(0);
-use crate::dml::leaf::{
-    t1_xid_did_commit as sift_t1_xid_did_commit, t1_xid_is_current as sift_t1_xid_is_current,
-    t1_xid_precedes as sift_t1_xid_precedes,
-};
+use crate::dml::leaf::{t1_xid_did_commit as sift_t1_xid_did_commit, t1_xid_is_current as sift_t1_xid_is_current};
 pub(crate) fn freeze_pick_smallest(cand: &mut [CSiftSegEntry], sel: &mut [CSiftSegEntry]) -> i32 {
     if cand.len() < 2 {
         return 0;
@@ -107,7 +104,7 @@ fn memo_aborted() -> impl FnMut(u32) -> bool {
     memo_xid(|x| x >= FIRST_NORMAL_XID && sift_tbl_xid_aborted(x), false)
 }
 pub(crate) fn unit_versions_final(xm: &[u32], live: &[u64], oldest: u32) -> bool {
-    let mut is_final = memo_xid(|x| sift_t1_xid_precedes(x, oldest) && sift_t1_xid_did_commit(x), false);
+    let mut is_final = memo_xid(|x| sift_abi::xid::xid_precedes(x, oldest) && sift_t1_xid_did_commit(x), false);
     live_rows(live, xm.len()).all(|i| xm[i] == 0 || is_final(xm[i]))
 }
 pub(crate) fn unit_has_aborted(xm: &[u32], live: &[u64]) -> bool {

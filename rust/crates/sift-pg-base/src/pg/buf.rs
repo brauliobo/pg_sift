@@ -240,10 +240,3 @@ pub use externs::TransactionIdIsInProgress as xid_is_in_progress;
 /// # Safety
 /// `snapshot` must be a live MVCC `Snapshot`.
 pub use externs::XidInMVCCSnapshot as xid_in_mvcc_snapshot;
-
-/// Returns `true` if `a` precedes `b` in modulo-2^32 transaction ID order.
-#[inline(always)]
-pub fn xid_precedes(a: u32, b: u32) -> bool {
-    // SAFETY: Pure arithmetic helper exported by the host.
-    unsafe { externs::sift_pg_xid_precedes(a, b) }
-}

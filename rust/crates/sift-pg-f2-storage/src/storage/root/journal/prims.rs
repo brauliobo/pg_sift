@@ -50,10 +50,7 @@ pub struct CJrnlRelMeta {
     pub minor: u16,
 }
 pub(crate) use crate::f2::storage::part::vis::xid_is_normal;
-#[inline]
-pub const fn xid_precedes(a: u32, b: u32) -> bool {
-    (a.wrapping_sub(b) as i32) < 0
-}
+pub(crate) use sift_abi::xid::xid_precedes;
 #[inline]
 pub const fn kj_hdr_key_att(flags: u32) -> i16 {
     ((flags >> 16) & 0x7FFF) as i16

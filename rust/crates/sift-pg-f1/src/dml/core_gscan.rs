@@ -1,8 +1,9 @@
-use crate::dml::leaf::{t1_xid_did_commit as sift_t1_xid_did_commit, t1_xid_precedes as sift_t1_xid_precedes};
+use crate::dml::leaf::t1_xid_did_commit as sift_t1_xid_did_commit;
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::xid::xid_precedes;
 use sift_table_f1::core_gscan_engine::{
     ChainEndAction, F1LoadRegistry, F1XidFinalMemo, TombClaimAction, TombClaimOpts, TombDelState, apply_freeze_groups,
     build_gscan_src_map, eval_chain_end_step, eval_tomb_claim, gscan_win_bounds, load_row_tid, reader_pick_min_sb_part,
@@ -111,7 +112,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_xid_final(arg: *mut CF1XidFinal, xmin
     }
     let raw = unsafe { &mut *arg };
     let mut memo = F1XidFinalMemo { oldest: raw.oldest, xid: raw.xid, is_final: raw.is_final };
-    let res = memo.eval(xmin, |a, b| sift_t1_xid_precedes(a, b), |x| sift_t1_xid_did_commit(x));
+    let res = memo.eval(xmin, xid_precedes, |x| sift_t1_xid_did_commit(x));
     raw.xid = memo.xid;
     raw.is_final = memo.is_final;
     res

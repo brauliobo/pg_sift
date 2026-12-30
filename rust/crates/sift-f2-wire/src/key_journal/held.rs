@@ -4,7 +4,8 @@
 
 use core::cmp::Ordering;
 
-use super::{ADD, CHG, DOM_UNKEYED, INS, KJ_INSERT, Slot, Summary, precedes};
+use super::{ADD, CHG, DOM_UNKEYED, INS, KJ_INSERT, Slot, Summary};
+use sift_abi::xid::xid_precedes;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -95,7 +96,11 @@ pub fn resolve_changes(v: &mut [Held]) -> usize {
 
 /// Whether one of the first `prior` records of the page already says `rec`.
 pub(crate) fn already_changed<B: AsRef<[u8]>>(page: &Slot<B>, prior: usize, stats: &Summary, rec: &Held) -> bool {
-    if prior == 0 || rec.domain == DOM_UNKEYED || precedes(rec.xid, stats.min_xid) || precedes(stats.max_xid, rec.xid) {
+    if prior == 0
+        || rec.domain == DOM_UNKEYED
+        || xid_precedes(rec.xid, stats.min_xid)
+        || xid_precedes(stats.max_xid, rec.xid)
+    {
         return false;
     }
     if page.is_v2() {

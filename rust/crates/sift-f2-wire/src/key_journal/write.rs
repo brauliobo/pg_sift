@@ -2,8 +2,9 @@
 
 use super::held::{Held, already_changed};
 use super::{Edit, FL_AFTER, FL_BEFORE, Pages, SLOTS, Slot, Summary, XidMemo, Xids};
-use super::{advance, later, normal, precedes};
+use super::{advance, later, normal};
 use crate::page::SIFT_PAGE_PAYLOAD;
+use sift_abi::xid::xid_precedes;
 
 /// The server's side of the journal writer.
 pub trait Writer: Pages + Xids<Error = <Self as Pages>::Error> {
@@ -47,7 +48,7 @@ fn survivors<X: Xids>(
     let mut aged = false;
     for i in 0..page.nrec() {
         let xid = page.xid_at(i);
-        if precedes(xid, horizon) {
+        if xid_precedes(xid, horizon) {
             aged = true;
         } else if !memo.aborted(xids, xid)? {
             kept.push(i);
@@ -204,7 +205,7 @@ impl Append<'_> {
             }
             let last = page.newest_xid();
             self.hint(s, true);
-            if victim.is_none_or(|(_, oldest)| precedes(last, oldest)) {
+            if victim.is_none_or(|(_, oldest)| xid_precedes(last, oldest)) {
                 victim = Some((s, last));
             }
             host.release();
@@ -269,7 +270,7 @@ pub fn trim_slot<T: Trimmer>(
     image.copy_from_slice(&host.page()[..SIFT_PAGE_PAYLOAD]);
     let mut page = Slot(&mut image[..]);
     let (nrec, stats) = (page.nrec(), Slot(host.page()).summary());
-    let settled = page.version() & super::CLEAN != 0 && !precedes(stats.min_xid, horizon);
+    let settled = page.version() & super::CLEAN != 0 && !xid_precedes(stats.min_xid, horizon);
     if page.lineage() != lineage || nrec == 0 || settled {
         let empty = page.lineage() != lineage || nrec == 0;
         host.release();

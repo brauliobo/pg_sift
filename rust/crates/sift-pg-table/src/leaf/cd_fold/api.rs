@@ -514,9 +514,6 @@ pub unsafe fn cd_corrupt_why(rel: *mut sift_abi::HostRel, why: *const c_char, pa
     let ws = unsafe { sift_pg_base::cstr::cstr_lossy(why) };
     cd_corrupt_raise(rel, &format!("{ws} (partition {part_id})."))
 }
-pub fn cd_xid_precedes(a: u32, b: u32) -> bool {
-    (a.wrapping_sub(b) as i32) < 0
-}
 pub unsafe fn cd_foreign_emit_one(
     t: *const CSiftColDeltaTarget,
     ops: *const CSiftColDeltaOps,

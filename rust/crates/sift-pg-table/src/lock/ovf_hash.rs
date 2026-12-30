@@ -90,9 +90,6 @@ pub use crate::leaf::lock::{
     ovf_total_n_add as sift_r3_ovf_total_n_add,
 };
 pub use sift_pg_base::pg::server::{dsa_free, dsa_get_address};
-unsafe extern "C" {
-    pub fn sift_pg_xid_precedes_or_equals(a: u32, b: u32) -> bool;
-}
 #[inline]
 pub const fn rowlock_tag(k: &RowLockKey) -> u8 {
     am_rowlock_tag(k.locator.rel_number, k.tid)

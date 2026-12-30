@@ -61,10 +61,6 @@ pub const fn txid_is_normal(xid: u32) -> bool {
     xid >= FIRST_NORMAL_TXID
 }
 #[cfg(feature = "host-pg")]
-#[inline]
-pub const fn txid_precedes(id1: u32, id2: u32) -> bool {
-    (id1.wrapping_sub(id2) as i32) < 0
-}
 #[cfg(feature = "host-pg")]
 #[inline]
 pub const fn fxid_is_valid(fxid: u64) -> bool {

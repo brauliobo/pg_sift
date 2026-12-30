@@ -23,7 +23,7 @@ use crate::leaf::cd_exec::sift_col_delta_disk_reader;
 use crate::leaf::cd_fold::{
     cd_corrupt_chain, cd_entry_watch_fields, cd_epq_arm_xact, cd_fold_collect_rec_try, cd_fold_idx_alloc_cx,
     cd_fold_page_read_try, cd_foreign_emit_one, cd_foreign_env, cd_foreign_finish_commit, cd_foreign_visit_hooks,
-    cd_mcxt_reset, cd_rel_loc, cd_snap_mvcc_cid, cd_xid_precedes,
+    cd_mcxt_reset, cd_rel_loc, cd_snap_mvcc_cid,
 };
 use crate::leaf::cd_fold::{
     cd_own as sift_pg_cd_own, cd_phase_visit as sift_pg_cd_phase_visit,
@@ -308,7 +308,7 @@ unsafe extern "C" fn foreign_visit_page_cb(arg: *mut c_void, _blk: u32, page: *c
         let mut loc = RelFileLocator::default();
         let (mut primary, mut tx_xmin, mut tick) = (false, 0u32, 0u64);
         cd_foreign_env(ptr::null_mut(), &mut loc, &mut primary, &mut tx_xmin, &mut tick);
-        sift_rs_foreign_visit_page_recs(page, from_used, vc.part_gen, vc.granule, tx_xmin, cd_xid_precedes);
+        sift_rs_foreign_visit_page_recs(page, from_used, vc.part_gen, vc.granule, tx_xmin);
         cd_foreign_visit_hooks(page, from_used, vc.part_gen, vc.granule);
     }
     true
@@ -351,7 +351,6 @@ pub unsafe fn sift_tbl_cd_foreign_writers_into(
             primary,
             appends,
             tick,
-            xid_precedes: cd_xid_precedes,
             watch_out: (&raw mut watch),
             need_follow_out: &mut need_meta,
             sorted_out: &mut sorted,

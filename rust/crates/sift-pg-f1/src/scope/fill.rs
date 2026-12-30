@@ -274,7 +274,7 @@ pub fn sift_scope_stamp_older(a: SiftConnStampC, b: SiftConnStampC) -> SiftConnS
     if a.lineage != b.lineage || a.xmin < 3 || b.xmin < 3 {
         return SiftConnStampC::default();
     }
-    if (a.xmin.wrapping_sub(b.xmin) as i32) < 0 { a } else { b }
+    if sift_abi::xid::xid_precedes(a.xmin, b.xmin) { a } else { b }
 }
 pub unsafe fn sift_rs_scope_fill_begin(
     index: *mut HostRel,

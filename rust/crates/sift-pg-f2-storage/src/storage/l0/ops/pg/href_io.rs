@@ -351,7 +351,7 @@ pub fn sift_r3_l0h_xid_fxid_at(next: u64, xid: u32) -> u64 {
     }
     let next_xid = next as u32;
     let mut epoch = next >> 32;
-    let precedes_or_eq = (xid.wrapping_sub(next_xid) as i32) <= 0;
+    let precedes_or_eq = sift_abi::xid::xid_precedes_or_equals(xid, next_xid);
     if precedes_or_eq {
         if xid > next_xid {
             epoch = epoch.wrapping_sub(1);

@@ -25,7 +25,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 const NWORDS_UNIT: usize = SIFT_COL_UNIT_MAX_ROWS.div_ceil(512) * 8;
 use crate::dml::load_ring::CDirChange;
-use crate::table::lock::tier1_settle::sift_pg_xid_precedes;
+use sift_abi::xid::xid_precedes;
 use sift_pg_table::f2::leaf_fast::SIFT_TBL_COALESCE;
 #[repr(C)]
 struct CFreezeArg {
@@ -219,7 +219,7 @@ pub(crate) fn freeze_groups_rs(
                 let step = (|| -> Result<bool, SiftError> {
                     let vr = crate::dml::stor_direct::version_range(seg)?;
                     let hi = vr.high as u32;
-                    let mut fin = sift_pg_xid_precedes(hi, oldest);
+                    let mut fin = xid_precedes(hi, oldest);
                     let nsb: u32 = rd_at(seg, col_off::SEG_NSB);
                     let sbdir: *const u8 = rd_at(seg, col_off::SEG_SBDIR);
                     let mut m = CXidFinal { oldest, xid: 0, final_ok: false, _pad: [0; 3] };

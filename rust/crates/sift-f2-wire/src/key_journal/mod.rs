@@ -42,21 +42,16 @@ pub const LEGACY_CAP: usize = (SIFT_PAGE_PAYLOAD - HDR) / REC;
 pub(crate) const V2_CAP: usize = (SIFT_PAGE_PAYLOAD - HDR - SUMMARY_SIZE) / EDIT;
 
 use sift_abi::pg::FIRST_NORMAL_XID;
+use sift_abi::xid::xid_precedes;
 
 #[inline]
 pub(crate) const fn normal(xid: u32) -> bool {
     xid >= FIRST_NORMAL_XID
 }
 
-/// `TransactionIdPrecedes`: modulo 2^32 for normal ids, plain order otherwise.
-#[inline]
-pub const fn precedes(a: u32, b: u32) -> bool {
-    if normal(a) && normal(b) { (a.wrapping_sub(b) as i32) < 0 } else { a < b }
-}
-
 #[inline]
 pub(crate) const fn later(a: u32, b: u32) -> u32 {
-    if !normal(a) || (normal(b) && precedes(a, b)) { b } else { a }
+    if !normal(a) || (normal(b) && xid_precedes(a, b)) { b } else { a }
 }
 
 const fn advance(xid: u32) -> u32 {
@@ -110,7 +105,7 @@ pub struct Summary {
 
 impl Summary {
     pub fn add(&mut self, xid: u32, attrs: u64) {
-        if !normal(self.min_xid) || precedes(xid, self.min_xid) {
+        if !normal(self.min_xid) || xid_precedes(xid, self.min_xid) {
             self.min_xid = xid;
         }
         self.max_xid = later(self.max_xid, xid);

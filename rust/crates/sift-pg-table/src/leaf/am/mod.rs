@@ -168,16 +168,8 @@ pub unsafe fn am_estimate_size_try(
     }
     Ok(())
 }
-fn xid_precedes(a: u32, b: u32) -> Result<bool, SiftError> {
-    let mut io = CSiftF2PgIo { a, b, ..Default::default() };
-    c_op(7, &mut io)?;
-    Ok(io.b0)
-}
-fn rw_seen_all(oldest: u32, x: u32) -> Result<bool, SiftError> {
-    if x < FIRST_NORMAL_XID {
-        return Ok(true);
-    }
-    xid_precedes(x, oldest)
+fn rw_seen_all(oldest: u32, x: u32) -> bool {
+    x < FIRST_NORMAL_XID || sift_abi::xid::xid_precedes(x, oldest)
 }
 fn rw_same_xact(a: u32, b: u32) -> Result<bool, SiftError> {
     if a == b {
@@ -246,7 +238,7 @@ fn rw_put_ver(
 ) -> Result<(), SiftError> {
     let mut tid = CItemPointerData::default();
     let mut key = [0u8; SIFT_BOUND_BYTES];
-    let fr = rw_seen_all(r.oldest, ins_xmin)?;
+    let fr = rw_seen_all(r.oldest, ins_xmin);
     let is_cur_ins = (unsafe { sift_f2_pg_xid_flags(ins_xmin) } & 1) != 0;
     let xmin_arg = if fr { FROZEN_XID } else { ins_xmin };
     let cmin_arg = if fr || !is_cur_ins { 0 } else { ins_cmin };
@@ -320,7 +312,7 @@ fn rw_run(ot: *mut c_void, nt: *mut c_void, ox: u32, v2: bool) -> Result<Rewrite
                     let rs = sift_row_state_at(ot.cast(), tid, ptr::from_ref(&loc).cast());
                     let xm_fl = if rs.xmax != 0 { sift_f2_pg_xid_flags(rs.xmax) } else { 0 };
                     let xm = if rs.xmax != 0 && (xm_fl & 0b101) != 0 { rs.xmax } else { 0 };
-                    if xm != 0 && (rw_seen_all(r.oldest, xm)? || (rw_same_xact(xm, rs.xmin)? && (xm_fl & 1) == 0)) {
+                    if xm != 0 && (rw_seen_all(r.oldest, xm) || (rw_same_xact(xm, rs.xmin)? && (xm_fl & 1) == 0)) {
                         r.vacuumed += 1.0;
                         continue;
                     }
@@ -339,7 +331,7 @@ fn rw_run(ot: *mut c_void, nt: *mut c_void, ox: u32, v2: bool) -> Result<Rewrite
                         let more = if ins_cur {
                             !rs_cur || ins.cmin > rs.cmin
                         } else {
-                            !rw_same_xact(ins.xmin, rs.xmin)? && !rw_seen_all(r.oldest, ins.xmin)?
+                            !rw_same_xact(ins.xmin, rs.xmin)? && !rw_seen_all(r.oldest, ins.xmin)
                         };
                         if !more {
                             break;

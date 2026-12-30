@@ -311,7 +311,7 @@ pub const fn promote_fate(flags: u16, xmin: u32, oldest: u32, vacuum: bool, abor
     if !xid_is_normal(xmin) {
         return 0;
     }
-    let precedes = (xmin.wrapping_sub(oldest) as i32) < 0;
+    let precedes = sift_abi::xid::xid_precedes(xmin, oldest);
     if precedes && !aborted { 0 } else { 2 }
 }
 

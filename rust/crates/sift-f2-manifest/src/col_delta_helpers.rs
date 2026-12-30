@@ -7,6 +7,7 @@ use crate::wire::{
 };
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::pg::{FIRST_NORMAL_XID, FROZEN_XID, INVALID_BLOCK_NUMBER};
+use sift_abi::xid::xid_precedes_or_equals;
 
 #[inline]
 pub const fn cd_part_bit(part_gen: u64) -> u64 {
@@ -52,14 +53,6 @@ pub const fn fxid_max(a: u64, b: u64) -> u64 {
 #[inline]
 pub const fn fxid_min(a: u64, b: u64) -> u64 {
     if a == 0 || b < a { b } else { a }
-}
-
-#[inline]
-pub const fn xid_precedes_or_equals(id1: u32, id2: u32) -> bool {
-    if id1 < FIRST_NORMAL_XID || id2 < FIRST_NORMAL_XID {
-        return id1 <= id2;
-    }
-    (id1.wrapping_sub(id2) as i32) <= 0
 }
 
 #[inline]

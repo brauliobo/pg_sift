@@ -187,7 +187,7 @@ pub(super) unsafe fn trk_seal_step(
             let hz_fxid = (u64::from(oldest_ep) << 32) | u64::from(oldest);
             let seal_ep = next_ep.wrapping_sub(u32::from(m.track_xid >= next_xid));
             let seal_fxid = (u64::from(seal_ep) << 32) | u64::from(m.track_xid);
-            let w_xmin_prec = (w.xmin.wrapping_sub(oldest) as i32) < 0;
+            let w_xmin_prec = sift_abi::xid::xid_precedes(w.xmin, oldest);
             let seal_prec = seal_fxid < hz_fxid;
             if (m.state_flags & SIFT_META_FLAG_DELETES_HEARD) != 0 && m.track_witness == w.id {
                 if xid_is_normal(m.track_xid) && seal_prec {

@@ -375,7 +375,7 @@ pub unsafe extern "C" fn sift_col_delta_horizon_status(ctx: *mut CXidHorizonCach
     let hc = unsafe { &mut *ctx };
     let next_u64 = hc.next.value;
     let next_xid = next_u64 as u32;
-    let after = (xid.wrapping_sub(next_xid) as i32) > 0;
+    let after = sift_abi::xid::xid_follows(xid, next_xid);
     let base = if after { unsafe { sift_f2d_read_next_fxid() } } else { next_u64 };
     let val = crate::leaf::lock::xid_fxid_at(base, xid);
     unsafe {

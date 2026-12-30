@@ -284,10 +284,10 @@ impl DerivedRecord {
 }
 
 /// Applies a certified connection stamp, advancing `cur` when `replace` or
-/// when `cur` has the same lineage with a strictly older `xmin` (modulo 2^32).
+/// when `cur` has the same lineage with a strictly older `xmin`.
 #[inline]
 pub fn apply_conn_stamp_cert(cert: &SiftConnStamp, cur: &mut SiftConnStamp, replace: bool) {
-    let precedes = (cur.xmin.wrapping_sub(cert.xmin) as i32) < 0;
+    let precedes = sift_abi::xid::xid_precedes(cur.xmin, cert.xmin);
     if replace || (cur.lineage == cert.lineage && precedes) {
         *cur = *cert;
     }

@@ -93,14 +93,6 @@ pub const fn tid_cmp(a: CItemPointerData, b: CItemPointerData) -> core::cmp::Ord
     }
 }
 #[inline]
-pub const fn xid_follows(a: u32, b: u32) -> bool {
-    (a.wrapping_sub(b) as i32) > 0
-}
-#[inline]
-pub const fn xid_follows_or_eq(a: u32, b: u32) -> bool {
-    (a.wrapping_sub(b) as i32) >= 0
-}
-#[inline]
 pub const fn xid_advance(x: u32) -> u32 {
     let next = x.wrapping_add(1);
     if next < 3 { 3 } else { next }

@@ -9,8 +9,7 @@ const WIN_ROW_BYTES: u64 = 24;
 pub(crate) use crate::consts::SIFT_COL_UNIT_MAX_ROWS;
 use crate::dml::leaf::{
     t1_xact_wait_try as sift_t1_xact_wait_try, t1_xid_did_commit as sift_t1_xid_did_commit,
-    t1_xid_follows as sift_t1_xid_follows, t1_xid_in_progress as sift_t1_xid_in_progress,
-    t1_xid_is_current as sift_t1_xid_is_current, t1_xid_precedes as sift_t1_xid_precedes,
+    t1_xid_in_progress as sift_t1_xid_in_progress, t1_xid_is_current as sift_t1_xid_is_current,
 };
 pub use crate::table::lock::row::CItemPointer;
 pub use sift_f1_store::dml_scan_reader_abi_types::{
@@ -123,7 +122,7 @@ pub(crate) unsafe fn sift_rs_f1_fetch_chain_dead(
                 *xid_out = latest;
                 return false;
             }
-            if latest == 0 || sift_t1_xid_follows(del.xid, latest) {
+            if latest == 0 || sift_abi::xid::xid_follows(del.xid, latest) {
                 latest = del.xid;
             }
             if !del.hot {
@@ -181,7 +180,7 @@ pub(crate) unsafe fn sift_rs_f1_build_verdict(
                     BUILD_LIVE
                 } else if del.state == DelState::Self_ as i32 {
                     BUILD_RECENTLY_DEAD
-                } else if sift_t1_xid_precedes(del.xid, oldest) {
+                } else if sift_abi::xid::xid_precedes(del.xid, oldest) {
                     BUILD_SKIP
                 } else {
                     BUILD_RECENTLY_DEAD

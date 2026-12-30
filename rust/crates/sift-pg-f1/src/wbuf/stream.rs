@@ -11,12 +11,13 @@ use crate::wbuf::{
     INVALID_XID, RawRecC, SIFT_COL_FORMAT_KINDS, SIFT_LANES, SiftCWbufReaderC, SiftSegEntryC, WbufLaneC, XST_ABORTED,
     XST_COMMITTED, XST_OPEN, block_sb, cbatch_add_try, cbatch_create_try, cbatch_reset_try, key_block, key_from_tid,
     tuplesort_begin_try, tuplesort_end_try, tuplesort_get_try, tuplesort_put_try, tuplesort_rescan_try,
-    tuplesort_sort_try, wbuf_xst_of, xid_follows,
+    tuplesort_sort_try, wbuf_xst_of,
 };
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::xid::xid_follows;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 const REC_SEQ: usize = size_of::<u64>();

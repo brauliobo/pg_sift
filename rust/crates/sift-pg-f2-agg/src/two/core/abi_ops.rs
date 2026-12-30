@@ -239,7 +239,7 @@ pub fn dead_baked(stored: *const CSiftPreaggStored, record: *const SiftDerivedRe
 }
 #[inline]
 pub fn conn_stamp_apply_cert(cert: &SiftConnStamp, cur: &mut SiftConnStamp, replace: bool) {
-    let xid_prec = (cur.xmin.wrapping_sub(cert.xmin) as i32) < 0;
+    let xid_prec = sift_abi::xid::xid_precedes(cur.xmin, cert.xmin);
     if replace || (cur.lineage == cert.lineage && xid_prec) {
         *cur = *cert;
     }

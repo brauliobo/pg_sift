@@ -147,24 +147,6 @@ pub(crate) fn t1_xid_did_commit(xid: u32) -> bool {
     crate::table::f2::leaf::tbl_q(Q_F1_XID_OP, core::ptr::null(), core::ptr::null(), (i64::from(xid) << 4) | 8) != 0
 }
 #[inline]
-pub(crate) fn t1_xid_precedes(a: u32, b: u32) -> bool {
-    crate::table::f2::leaf::tbl_q(
-        Q_F1_XID_OP,
-        ((a as usize) as *const u8).cast(),
-        core::ptr::null(),
-        (i64::from(b) << 4) | 9,
-    ) != 0
-}
-#[inline]
-pub(crate) fn t1_xid_follows(a: u32, b: u32) -> bool {
-    crate::table::f2::leaf::tbl_q(
-        Q_F1_XID_OP,
-        ((a as usize) as *const u8).cast(),
-        core::ptr::null(),
-        (i64::from(b) << 4) | 10,
-    ) != 0
-}
-#[inline]
 pub(crate) unsafe fn t1_snap_info(snap: *mut sift_abi::HostSnap, stype_out: &mut i32, curcid_out: &mut u32) {
     let packed = crate::table::f2::leaf::tbl_q(Q_F1_SNAP_OP, snap.cast(), core::ptr::null(), 0);
 

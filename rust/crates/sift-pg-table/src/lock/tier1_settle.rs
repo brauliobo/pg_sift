@@ -25,7 +25,7 @@ pub use crate::lock::touched::{
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-pub use sift_abi::xid::xid_precedes as sift_pg_xid_precedes;
+use sift_abi::xid::xid_precedes;
 pub use sift_pg_base::pg::externs::{
     GetCurrentSubTransactionId, GetCurrentTransactionId, TransactionIdIsCurrentTransactionId,
 };
@@ -222,7 +222,7 @@ unsafe fn table_idle_slot(rows: *mut crate::leaf::lock::CSiftRowLockTable, si: c
                 continue;
             }
             let sx = sref.updater_fxid as u32;
-            if v.is_null() || sx == 0 || (vx != 0 && sift_pg_xid_precedes(sx, vx)) {
+            if v.is_null() || sx == 0 || (vx != 0 && xid_precedes(sx, vx)) {
                 v = ptr::from_mut(sref);
                 vx = sx;
             }
@@ -436,7 +436,7 @@ unsafe fn settle_locked(
                     } else if commit {
                         let cand = if *idle_floor == t.xid { ptr::null_mut() } else { table_idle_slot(rows, si) };
                         let dx = sift_pg_base::view::opt_ref(cand).map_or(0, |c| c.updater_fxid as u32);
-                        if cand.is_null() || (dx != 0 && !sift_pg_xid_precedes(dx, t.xid)) {
+                        if cand.is_null() || (dx != 0 && !xid_precedes(dx, t.xid)) {
                             *idle_floor = t.xid;
                             dst = ptr::null_mut();
                         } else {

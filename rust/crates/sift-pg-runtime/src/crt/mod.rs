@@ -1,7 +1,7 @@
 pub use crate::common::{
     BLCKSZ, CFullTransactionId, CLockRelId, CRelFileLocator, FIRST_NORMAL_TXID, INVALID_BLOCK_NUMBER, INVALID_OID,
     INVALID_TXID, MAX_BLOCK_NUMBER, copy_cstr, copy_cstr_u8, cstr_or_empty, fxid_is_valid, set_err, sift_fmix64,
-    sift_fold64, txid_is_normal, txid_precedes,
+    sift_fold64, txid_is_normal,
 };
 pub(crate) use crate::pg::externs::{
     sift_r3_host_check_interrupts, sift_r3_host_now_us, sift_r3_host_rel_name, sift_r3_host_rel_oid,

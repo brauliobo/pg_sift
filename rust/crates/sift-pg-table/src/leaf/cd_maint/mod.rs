@@ -1,5 +1,6 @@
 use crate::common::{SyncCacheKind, sift_f2_invalidator_register};
 use crate::host::{sift_f2_gbuf_unhold, sift_horizon, sift_part_appends};
+use sift_abi::xid::{xid_follows, xid_precedes};
 mod flush;
 use crate::cd::api::{sift_col_delta_disk_append_in_place, sift_col_delta_sorted_gens};
 use crate::cd::api_io::sift_col_delta_stage_event;
@@ -270,8 +271,8 @@ unsafe extern "C" fn mc_s_vis_cb(ctx: *mut c_void, x: u32, cid: u32) -> bool {
                 ptr::null_mut(),
                 ptr::null_mut(),
             );
-            if snap_ty != SNAPSHOT_MVCC || (x.wrapping_sub(xmin) as i32) < 0 {
-                if n.settled_through == 0 || (x.wrapping_sub(n.settled_through) as i32) > 0 {
+            if snap_ty != SNAPSHOT_MVCC || xid_precedes(x, xmin) {
+                if n.settled_through == 0 || xid_follows(x, n.settled_through) {
                     n.settled_through = x;
                 }
             }

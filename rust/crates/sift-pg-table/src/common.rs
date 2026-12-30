@@ -485,7 +485,6 @@ sift_pg_base::from_zeros!(CSiftVacItem);
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub fn sift_f2_pg_tranche(tr: c_int, name: *const c_char) -> c_int;
-    pub fn sift_pg_xid_follows(a: u32, b: u32) -> bool;
     pub fn sift_r3_module_version() -> *const c_char;
     pub fn sift_tbl_f2_pg_log(elevel: c_int, msg: *const c_char);
 }
@@ -512,8 +511,6 @@ pub use sift_pg_base::pg::externs::sift_f2_inval_hits;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::externs::sift_f2_invalidator_register;
 #[cfg(feature = "host-pg")]
-pub use sift_pg_base::pg::externs::sift_pg_xid_precedes;
-
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn tbl_pg_out<T>(
     rel: *mut sift_abi::HostRel,

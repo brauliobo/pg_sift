@@ -1,11 +1,12 @@
 //! The readers' verdicts over the slot pages of one lineage.
 
 use super::{DOM_ENTITY, DOM_UNKEYED, Edit, FL_AFTER, FL_BEFORE, KJ_INSERT};
-use super::{Pages, SLOTS, Slot, XidMemo, Xids, later, normal, precedes};
+use super::{Pages, SLOTS, Slot, XidMemo, Xids, later, normal};
+use sift_abi::xid::xid_precedes;
 
 /// A trim past `xmin` leaves a reader from `xmin` without some of its records.
 pub const fn trimmed(trim: u32, xmin: u32) -> bool {
-    normal(trim) && precedes(xmin, trim)
+    normal(trim) && xid_precedes(xmin, trim)
 }
 
 /// The server's side of a reader.
@@ -54,7 +55,7 @@ impl Totals {
 /// Whether the page may hold a record of a transaction not before `xmin`.
 fn reaches<B: AsRef<[u8]>>(page: &Slot<B>, xmin: u32) -> bool {
     let max = page.summary().max_xid;
-    !normal(xmin) || !normal(max) || !precedes(max, xmin)
+    !normal(xmin) || !normal(max) || !xid_precedes(max, xmin)
 }
 
 /// The edits of one slot page, copied out so that the page is released first.
@@ -109,7 +110,7 @@ pub fn walk<R: Reader>(
             return Ok(None);
         }
         for e in &slot.edits {
-            let keep = !precedes(e.xid, xmin) && !(counted && memo.aborted(host, e.xid)?);
+            let keep = !xid_precedes(e.xid, xmin) && !(counted && memo.aborted(host, e.xid)?);
             if keep && !visit(e) {
                 return Ok(Some(false));
             }
@@ -151,7 +152,7 @@ pub fn unaffected<P: Pages>(
             totals.add(&page);
             let max = page.summary().max_xid;
             changed = trimmed(page.trim(), from)
-                || (page.summary().attrs & attrs != 0 && (!normal(max) || !precedes(max, from)));
+                || (page.summary().attrs & attrs != 0 && (!normal(max) || !xid_precedes(max, from)));
         }
         pages.release();
         if changed {

@@ -1,8 +1,9 @@
-use super::{CFullTransactionId, INVALID_TXID, txid_is_normal, txid_precedes};
+use super::{CFullTransactionId, INVALID_TXID, txid_is_normal};
 pub(crate) use crate::crt::host::runtime::{
     sift_r3_host_has_own_xid, sift_r3_host_snap_is_mvcc, sift_r3_host_xid_foreign_status, sift_r3_host_xid_mvcc_status,
 };
 use crate::pg::externs::sift_r3_host_read_next_fxid;
+use sift_abi::xid::xid_precedes_or_equals;
 pub use sift_pg_table::types::SIFT_XID_CACHE_SIZE;
 const SIFT_XID_CACHE_PROBES: usize = 4;
 use crate::abi::consts::{
@@ -37,7 +38,7 @@ fn xid_fxid_at(next: u64, xid: u32) -> u64 {
     if !txid_is_normal(xid) {
         return 2; // FrozenTransactionId in epoch 0
     }
-    if xid == next_xid || txid_precedes(xid, next_xid) {
+    if xid_precedes_or_equals(xid, next_xid) {
         return fxid_from_allowable_at(next, xid);
     }
     let epoch = ((next >> 32) as u32).wrapping_add(u32::from(xid < next_xid));

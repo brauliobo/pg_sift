@@ -264,10 +264,6 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 let _ = flags;
                 res
             }
-            7 => {
-                io.b0 = (io.a.wrapping_sub(io.b) as i32) < 0;
-                Ok(())
-            }
             15 => {
                 let xcnt = io.a as usize;
                 let mut eb = SiftErrBuf::default();

@@ -6,6 +6,7 @@ use core::ffi::c_int;
 use core::mem::{align_of, size_of};
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_abi::xid::xid_precedes;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_shm::RelFileLocator;
@@ -314,7 +315,6 @@ pub struct SiftRsForeignPrepareArgs<'a0, 'a1> {
     pub primary: bool,
     pub appends: u64,
     pub tick: u64,
-    pub xid_precedes: unsafe fn(u32, u32) -> bool,
     pub watch_out: *mut CSiftColDeltaWatch,
     pub need_follow_out: &'a0 mut bool,
     pub sorted_out: &'a1 mut c_int,
@@ -334,7 +334,6 @@ pub unsafe fn sift_rs_foreign_prepare(
         primary,
         appends,
         tick,
-        xid_precedes,
         watch_out,
         need_follow_out,
         sorted_out,
@@ -496,7 +495,6 @@ pub unsafe fn sift_rs_foreign_visit_page_recs(
     part_gen: u64,
     granule: u32,
     tx_xmin: u32,
-    xid_precedes: unsafe fn(u32, u32) -> bool,
 ) {
     unsafe {
         use crate::host::{sift_col_delta_rec_rows, sift_col_delta_recs_init_hdrs, sift_col_delta_recs_next};

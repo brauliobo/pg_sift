@@ -119,7 +119,7 @@ pub unsafe fn sift_rs_conn_found_proof(
             } else if old_st.lineage != 0 && old_st.lineage != st.lineage {
                 why = c"stamps of two journals".as_ptr();
                 break;
-            } else if old_st.lineage == 0 || (st.xmin.wrapping_sub(old_st.xmin) as i32) < 0 {
+            } else if old_st.lineage == 0 || sift_abi::xid::xid_precedes(st.xmin, old_st.xmin) {
                 old_st = st;
             }
         }
