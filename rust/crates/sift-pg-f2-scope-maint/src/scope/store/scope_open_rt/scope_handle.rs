@@ -1,6 +1,5 @@
 #![allow(private_interfaces)]
 use super::super::caches::CSiftScopeSpan;
-use super::super::cur_twohop::sift_rs_f2b_layout_apply_base_bins;
 use super::super::io_api::sift_scope_plan_synopsis_fill_layout;
 use super::super::ops_api::sift_f2s_list_cube_layout;
 use super::super::pg_leaf::sift_host_pg_mcxt_delete;
@@ -30,6 +29,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::pg::INVALID_OID;
+use sift_f2_scope_store::cur_twohop_exec::apply_layout_base_bins;
 use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe extern "C" fn sift_f2_scope_need(sc: *const CScopeHandle) -> SiftScopeNeedMaskC {
     unsafe { (*(*sc).entity.arg).need }
@@ -291,14 +291,16 @@ pub unsafe fn sift_f2_scope_layout_storage(
             return false;
         }
         if have_meta {
-            sift_rs_f2b_layout_apply_base_bins(
-                u32::from(base_nmeas),
+            let mut mask = sc.shape.bin_meas.to_wire();
+            apply_layout_base_bins(
+                base_nmeas as usize,
                 has_base_bins,
-                base_bins.bin_meas,
-                base_bins.bin_cut.as_ptr(),
-                &mut sc.shape.bin_meas,
-                sc.bin_cut.as_mut_ptr(),
+                base_bins.bin_meas.to_wire(),
+                &base_bins.bin_cut,
+                &mut mask,
+                &mut sc.bin_cut,
             );
+            sc.shape.bin_meas = crate::shared::SiftMeasMaskC::from_wire(mask);
         }
         let cols = (*store.schema).cols;
         *out_ptr = sift_pg_base::zero::FromZeros::new_zeroed();

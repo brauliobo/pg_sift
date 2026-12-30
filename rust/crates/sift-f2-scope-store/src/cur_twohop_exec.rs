@@ -11,6 +11,16 @@ pub const SCOPE_JOURNALS: usize = 3;
 pub const CONN_STAMP_BYTES: usize = 16;
 pub(crate) const SCOPE_ROOT_CACHE_SIZE: usize = 32;
 
+pub type JournalStamps = [[u8; CONN_STAMP_BYTES]; SCOPE_JOURNALS];
+
+pub fn journal_stamps_from_meta(meta: &[[u8; 24]]) -> JournalStamps {
+    let mut stamps = JournalStamps::default();
+    for (dst, src) in stamps.iter_mut().zip(meta) {
+        dst.copy_from_slice(&src[..CONN_STAMP_BYTES]);
+    }
+    stamps
+}
+
 /// RelFileLocator key `(spc_oid, db_oid, rel_number)`.
 pub use sift_abi::ffi::CRelFileLocator as LocatorKey;
 
@@ -19,7 +29,7 @@ pub use sift_abi::ffi::CRelFileLocator as LocatorKey;
 pub struct WatermarkState {
     pub locator: LocatorKey,
     pub gen_id: u64,
-    pub stamps: [[u8; CONN_STAMP_BYTES]; SCOPE_JOURNALS],
+    pub stamps: JournalStamps,
 }
 
 impl WatermarkState {
@@ -31,7 +41,7 @@ impl WatermarkState {
         &self,
         loc: LocatorKey,
         gen_id: u64,
-        meta_stamps: &[[u8; CONN_STAMP_BYTES]; SCOPE_JOURNALS],
+        meta_stamps: &JournalStamps,
         nj: usize,
     ) -> bool {
         if !self.matches(loc, gen_id) {
@@ -45,9 +55,9 @@ impl WatermarkState {
         &self,
         loc: LocatorKey,
         gen_id: u64,
-        meta_stamps: &[[u8; CONN_STAMP_BYTES]; SCOPE_JOURNALS],
+        meta_stamps: &JournalStamps,
         nj: usize,
-    ) -> [[u8; CONN_STAMP_BYTES]; SCOPE_JOURNALS] {
+    ) -> JournalStamps {
         if self.matches(loc, gen_id) {
             return self.stamps;
         }
@@ -57,12 +67,7 @@ impl WatermarkState {
         out
     }
 
-    pub fn update(
-        &mut self,
-        loc: LocatorKey,
-        gen_id: u64,
-        stamps: [[u8; CONN_STAMP_BYTES]; SCOPE_JOURNALS],
-    ) {
+    pub fn update(&mut self, loc: LocatorKey, gen_id: u64, stamps: JournalStamps) {
         self.locator = loc;
         self.gen_id = gen_id;
         self.stamps = stamps;
@@ -76,7 +81,7 @@ pub struct RangeResumeState {
     pub ord: i32,
     pub gen_id: u64,
     pub after_member: i64,
-    pub stamps: [[u8; CONN_STAMP_BYTES]; SCOPE_JOURNALS],
+    pub stamps: JournalStamps,
 }
 
 impl RangeResumeState {
@@ -86,7 +91,7 @@ impl RangeResumeState {
         ord: i32,
         gen_id: u64,
         after_member: i64,
-        stamps: Option<[[u8; CONN_STAMP_BYTES]; SCOPE_JOURNALS]>,
+        stamps: Option<JournalStamps>,
     ) {
         if gen_id != 0
             && after_member < i64::MAX
@@ -113,7 +118,7 @@ impl RangeResumeState {
         loc: LocatorKey,
         ord: i32,
         meta_gen: u64,
-    ) -> Option<(i64, [[u8; CONN_STAMP_BYTES]; SCOPE_JOURNALS])> {
+    ) -> Option<(i64, JournalStamps)> {
         if self.gen_id == 0
             || self.ord != ord
             || self.gen_id != meta_gen
@@ -130,97 +135,75 @@ impl RangeResumeState {
     }
 }
 
-/// One entry in the 32-slot AM scope root ring cache (`cached_scope_root` in `am.c`).
-#[derive(Clone, Debug, Default)]
-struct ScopeRootSlot {
+#[derive(Clone, Debug)]
+struct ScopeRootSlot<H, R> {
     locator: LocatorKey,
     link_blk: u32,
     nlinks: u32,
     link_gen: u64,
-    header: Vec<u8>,
-    root: Vec<u8>,
-    found: bool,
-    valid: bool,
+    header: H,
+    root: Option<R>,
 }
 
-/// 32-slot ring cache replacing `cached_scope_root` static state in `am.c`.
 #[derive(Clone, Debug)]
-pub struct ScopeRootRingCache {
-    slots: Vec<ScopeRootSlot>,
+pub struct ScopeRootRingCache<H, R> {
+    slots: Vec<ScopeRootSlot<H, R>>,
     next_slot: usize,
 }
 
-impl Default for ScopeRootRingCache {
+impl<H, R> Default for ScopeRootRingCache<H, R> {
     fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ScopeRootRingCache {
-    pub fn new() -> Self {
         Self {
-            slots: vec![ScopeRootSlot::default(); SCOPE_ROOT_CACHE_SIZE],
+            slots: Vec::with_capacity(SCOPE_ROOT_CACHE_SIZE),
             next_slot: 0,
         }
     }
+}
 
+impl<H: Copy, R: Copy> ScopeRootRingCache<H, R> {
     pub fn lookup(
         &self,
         loc: LocatorKey,
         link_blk: u32,
         nlinks: u32,
         link_gen: u64,
-    ) -> Option<(bool, &[u8], &[u8])> {
-        for s in &self.slots {
-            if s.valid
-                && s.link_blk == link_blk
-                && s.nlinks == nlinks
-                && s.link_gen == link_gen
-                && s.locator == loc
-            {
-                return Some((s.found, &s.header, &s.root));
-            }
-        }
-        None
+    ) -> Option<(H, Option<R>)> {
+        self.slots
+            .iter()
+            .find(|s| {
+                s.locator == loc
+                    && s.link_blk == link_blk
+                    && s.nlinks == nlinks
+                    && s.link_gen == link_gen
+            })
+            .map(|s| (s.header, s.root))
     }
 
     pub fn insert(
         &mut self,
-        loc: LocatorKey,
+        locator: LocatorKey,
         link_blk: u32,
         nlinks: u32,
         link_gen: u64,
-        found: bool,
-        header: &[u8],
-        root: &[u8],
+        header: H,
+        root: Option<R>,
     ) {
-        for s in &mut self.slots {
-            if s.valid && s.locator == loc {
-                s.link_blk = link_blk;
-                s.nlinks = nlinks;
-                s.link_gen = link_gen;
-                s.header.clear();
-                s.header.extend_from_slice(header);
-                s.root.clear();
-                if found {
-                    s.root.extend_from_slice(root);
-                }
-                s.found = found;
-                return;
-            }
-        }
-        let idx = self.next_slot;
-        self.slots[idx] = ScopeRootSlot {
-            locator: loc,
+        let slot = ScopeRootSlot {
+            locator,
             link_blk,
             nlinks,
             link_gen,
-            header: header.to_vec(),
-            root: if found { root.to_vec() } else { Vec::new() },
-            found,
-            valid: true,
+            header,
+            root,
         };
-        self.next_slot = (idx + 1) % SCOPE_ROOT_CACHE_SIZE;
+        if let Some(existing) = self.slots.iter_mut().find(|s| s.locator == locator) {
+            *existing = slot;
+        } else if self.slots.len() < SCOPE_ROOT_CACHE_SIZE {
+            self.slots.push(slot);
+        } else {
+            self.slots[self.next_slot] = slot;
+            self.next_slot = (self.next_slot + 1) % SCOPE_ROOT_CACHE_SIZE;
+        }
     }
 }
 

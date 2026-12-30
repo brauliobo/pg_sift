@@ -436,12 +436,28 @@ fn test_refresh_ctree_cur_over_and_dims_helpers() {
     rr.invalidate();
     assert_eq!(rr.match_start(loc, 0, 42), None);
 
-    let mut cache = ScopeRootRingCache::new();
-    cache.insert(loc, 10, 1, 5, true, b"hdr", b"root");
-    assert_eq!(
-        cache.lookup(loc, 10, 1, 5),
-        Some((true, &b"hdr"[..], &b"root"[..]))
+    let mut cache = ScopeRootRingCache::default();
+    cache.insert(loc, 10, 1, 5, 11, Some(12));
+    assert_eq!(cache.lookup(loc, 10, 1, 5), Some((11, Some(12))));
+    cache.insert(loc, 10, 1, 6, 13, None);
+    assert_eq!(cache.lookup(loc, 10, 1, 5), None);
+    assert_eq!(cache.lookup(loc, 10, 1, 6), Some((13, None)));
+    for rel_number in 4..35 {
+        cache.insert(LocatorKey { rel_number, ..loc }, 10, 1, 6, 14, Some(15));
+    }
+    assert_eq!(cache.lookup(loc, 10, 1, 6), Some((13, None)));
+    cache.insert(
+        LocatorKey {
+            rel_number: 35,
+            ..loc
+        },
+        10,
+        1,
+        6,
+        16,
+        None,
     );
+    assert_eq!(cache.lookup(loc, 10, 1, 6), None);
 
     let mut edit_keys = [10i64, 20, 30];
     assert_eq!(
@@ -608,4 +624,18 @@ fn test_refresh_ctree_cur_over_and_dims_helpers() {
         16,
     );
     assert!(fast_flip_find_meta_hdr_in_hraw(&[0u8; 32], 0, 16, 16, 32, 8).is_none());
+}
+
+#[test]
+fn journal_stamp_prefixes_preserve_record_boundaries() {
+    use sift_f2_scope_store::cur_twohop_exec::journal_stamps_from_meta;
+    let mut meta = [[1; 24], [2; 24], [3; 24]];
+    for stamp in &mut meta {
+        stamp[16..].fill(255);
+    }
+    for n in 0..=3 {
+        let stamps = journal_stamps_from_meta(&meta[..n]);
+        assert_eq!(stamps[..n], [[1; 16], [2; 16], [3; 16]][..n]);
+        assert_eq!(stamps[n..], [[0; 16]; 3][n..]);
+    }
 }

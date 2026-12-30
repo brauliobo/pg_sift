@@ -1,9 +1,5 @@
 use super::super::absorb_rt::sift_pg_f2_store_open;
-use super::super::cur_twohop::{
-    sift_rs_f2b_range_resume_clear, sift_rs_f2b_range_resume_invalidate,
-    sift_rs_f2b_range_resume_match, sift_rs_f2b_range_resume_record, sift_rs_f2b_watermark_ahead,
-    sift_rs_f2b_watermark_set,
-};
+use super::super::cur_twohop::{RANGE_RESUME, WATERMARK};
 use super::super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use super::super::scope_open_rt::sift_f2s_base_bins_match;
 use super::super::slot_abi::{CPlanSnapshot, sift_pg_w5a_in_xact_xid};
@@ -36,6 +32,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftStatus};
+use sift_f2_scope_store::cur_twohop_exec::journal_stamps_from_meta;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
@@ -45,7 +42,7 @@ pub(super) struct PairDelta {
     locator: CRelFileLocator,
     ord: i32,
     gen_id: u64,
-    stamp: [u8; 48],
+    stamp: JournalStamps,
     xmin: u32,
     xmax: u32,
     curcid: u32,
@@ -190,7 +187,7 @@ pub(super) unsafe fn delta_park(
             d.xip = xc;
             d.subxip = sc;
             d.written = written;
-            journal_stamps(rel, ord, m, &mut d.stamp);
+            d.stamp = journal_stamps(rel, ord, &*m);
             sift_pg_w5b_mcxt_reg_cb(cx, delta_forget, d_ptr.cast())
         });
         PARKED.with(|p| p.set(d_ptr));
@@ -234,15 +231,15 @@ pub(super) unsafe fn refresh_edits_read(
         *edits = ed;
         let mg = meta_part_gen(&*m);
         if !ed.is_null() && (*changed).n == 0 && mg != 0 && !sift_pg_w5a_in_xact_xid() {
-            let mut st = [0u8; 48];
+            let mut st = JournalStamps::default();
             let mut tw = 0i32;
             crate::pg_result(rel, || {
-                sift_pg_w5b_scope_take(rel, ord, snap, st.as_mut_ptr(), &mut tw)
+                sift_pg_w5b_scope_take(rel, ord, snap, &mut st, &mut tw)
             });
             if tw == SIFT_CONN_OK {
                 let mut loc = CRelFileLocator::default();
                 sift_pg_rel_locator_copy(rel, &mut loc);
-                sift_rs_f2b_watermark_set(loc, mg, st.as_ptr());
+                WATERMARK.with(|w| w.borrow_mut().update(loc, mg, st));
             }
         }
         true
@@ -266,8 +263,7 @@ pub(crate) unsafe fn sift_f2s_refresh_edits(
         let d_ptr = delta_of(rel, ord, &*m, snap);
         let hit = if !d_ptr.is_null() {
             let d = &*d_ptr;
-            let mut stamp = [0u8; 48];
-            journal_stamps(rel, ord, m, &mut stamp);
+            let stamp = journal_stamps(rel, ord, &*m);
             !d.journal_cx.is_null()
                 && !(allow_write && !d.written)
                 && stamp == d.stamp
@@ -478,23 +474,26 @@ pub(crate) unsafe fn sift_f2s_range_resume_record(
     snap: *mut sift_abi::HostSnap,
 ) {
     unsafe {
-        let mut st = [0u8; 48];
+        let mut st = JournalStamps::default();
         let mut why = -1i32;
         let ok = part_gen != 0 && after_member < i64::MAX && {
             crate::pg_result(owner.cast(), || {
-                sift_pg_w5b_scope_take(owner.cast(), ord, snap, st.as_mut_ptr(), &mut why)
+                sift_pg_w5b_scope_take(owner.cast(), ord, snap, &mut st, &mut why)
             });
             why == SIFT_CONN_OK
         };
         let mut loc = CRelFileLocator::default();
         sift_pg_rel_locator_copy(owner.cast(), &mut loc);
-        sift_rs_f2b_range_resume_record(loc, ord, part_gen, after_member, ok, st.as_ptr());
+        RANGE_RESUME.with(|r| {
+            r.borrow_mut()
+                .record(loc, ord, part_gen, after_member, ok.then_some(st))
+        });
     }
 }
 pub(crate) unsafe fn sift_f2s_range_resume_clear(owner: *mut sift_abi::HostRel, ord: i32) {
     let mut loc = CRelFileLocator::default();
     unsafe { sift_pg_rel_locator_copy(owner.cast(), &mut loc) };
-    sift_rs_f2b_range_resume_clear(loc, ord);
+    RANGE_RESUME.with(|r| r.borrow_mut().clear(loc, ord));
 }
 pub(crate) unsafe fn sift_f2s_range_resume_start(
     owner: *mut sift_abi::HostRel,
@@ -505,18 +504,12 @@ pub(crate) unsafe fn sift_f2s_range_resume_start(
 ) -> bool {
     unsafe {
         let mut loc = CRelFileLocator::default();
-        let mut st = [0u8; 48];
-        let mut start = 0i64;
         sift_pg_rel_locator_copy(owner.cast(), &mut loc);
-        if !(sift_rs_f2b_range_resume_match(
-            loc,
-            ord,
-            meta_part_gen(&*old),
-            &mut start,
-            st.as_mut_ptr(),
-        )) {
+        let generation = meta_part_gen(&*old);
+        let Some((start, st)) = RANGE_RESUME.with(|r| r.borrow().match_start(loc, ord, generation))
+        else {
             return false;
-        }
+        };
         let mut probe = CConnKeysFull::default();
         let mut why = 0i32;
         {
@@ -524,7 +517,7 @@ pub(crate) unsafe fn sift_f2s_range_resume_start(
                 sift_pg_w5b_scope_changed(
                     owner.cast(),
                     ord,
-                    st.as_ptr(),
+                    st.as_flattened().as_ptr(),
                     snap,
                     1,
                     ptr::null(),
@@ -537,7 +530,7 @@ pub(crate) unsafe fn sift_f2s_range_resume_start(
             let unchanged = why == SIFT_CONN_OK && probe.n == 0;
             sift_pg_w5b_conn_keys_free(&mut probe);
             if !unchanged {
-                sift_rs_f2b_range_resume_invalidate();
+                RANGE_RESUME.with(|r| r.borrow_mut().invalidate());
                 return false;
             }
             *start_out = start;
@@ -681,14 +674,12 @@ unsafe fn watermark_ahead_for(rel: *mut HostRel, ord: i32, m: *const SiftScopeMe
         let mut loc = CRelFileLocator::default();
         sift_pg_rel_locator_copy(rel, &mut loc);
         let mg = meta_part_gen(&*m);
-        mg != 0
-            && sift_rs_f2b_watermark_ahead(
-                loc,
-                mg,
-                (*m).hdr.stamps.as_ptr().cast(),
-                crate::scope::store::rt::sift_pg_scope_njournals(
-                    crate::scope::store::cfg::structs::sift_pg_scope_spec_at(rel, ord).cast(),
-                ) as u32,
-            )
+        if mg == 0 {
+            return false;
+        }
+        let count = journal_count(rel, ord);
+        let meta = &*m;
+        let stamps = journal_stamps_from_meta(&meta.hdr.stamps[..count]);
+        WATERMARK.with(|w| w.borrow().ahead_of_meta(loc, mg, &stamps, count))
     }
 }

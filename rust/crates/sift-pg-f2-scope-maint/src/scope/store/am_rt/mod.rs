@@ -9,7 +9,7 @@ pub(super) use super::cur_rt::{
     sift_f2s_pair_journals_current, sift_f2s_pairs_unchanged, sift_f2s_scope_tables_lock_nowait,
     sift_f2s_scope_tables_unlock,
 };
-pub(super) use super::cur_twohop::{sift_rs_f2b_am_root_cache_get, sift_rs_f2b_am_root_cache_put};
+use super::cur_twohop::SCOPE_ROOT_CACHE;
 pub(super) use super::io_api::{sift_scope_dj_read_hdr, sift_scope_plan_synopsis_read_meta};
 pub(super) use super::ops_api::{
     sift_f2s_input_slice_budget, sift_f2s_mem_open, sift_f2s_plan_deltas_unread,
@@ -88,46 +88,27 @@ pub(super) unsafe fn read_col_meta(rel: *mut sift_abi::HostRel) -> SiftColMetaPa
 pub(super) unsafe fn delete_mcxt(rel: *mut sift_abi::HostRel, cx: *mut sift_abi::HostMemCtx) {
     unsafe { pg_rs_call(rel, |eb| sift_host_pg_mcxt_delete(cx, eb)) };
 }
-pub(super) unsafe fn cached_scope_root(
+unsafe fn cached_scope_root(
     index: *mut sift_abi::HostRel,
     meta: &SiftColMetaPageData,
-    header: &mut CDerivedLinkHeader,
-    root: &mut CDerivedRecord,
-) -> bool {
-    unsafe {
-        let loc = sift_pg_rel_locator(index);
-        let mut found = false;
-        if sift_rs_f2b_am_root_cache_get(
-            loc,
-            meta.derived_link_blk,
-            meta.nderived_links,
-            meta.derived_link_gen,
-            core::ptr::from_mut(header).cast(),
-            size_of::<CDerivedLinkHeader>(),
-            core::ptr::from_mut(root).cast(),
-            size_of::<CDerivedRecord>(),
-            &mut found,
-        ) {
-            return found;
-        }
-        crate::pg_result(index, || {
-            sift_pg_w6a_derived_scope_root(index, meta, header, root, &mut found)
-        });
-        sift_rs_f2b_am_root_cache_put(
-            loc,
-            meta.derived_link_blk,
-            meta.nderived_links,
-            meta.derived_link_gen,
-            found,
-            sift_pg_base::guard::opt_slice(
-                core::ptr::from_ref(header).cast(),
-                size_of::<CDerivedLinkHeader>(),
-            ),
-            core::ptr::from_ref(root).cast(),
-            size_of::<CDerivedRecord>(),
-        );
-        found
+) -> Result<(CDerivedLinkHeader, Option<CDerivedRecord>), sift_host::SiftError> {
+    let loc = unsafe { sift_pg_rel_locator(index) };
+    let blk = meta.derived_link_blk;
+    let links = meta.nderived_links;
+    let generation = meta.derived_link_gen;
+    if let Some(entry) = SCOPE_ROOT_CACHE.with(|c| c.borrow().lookup(loc, blk, links, generation)) {
+        return Ok(entry);
     }
+    let mut header = CDerivedLinkHeader::default();
+    let mut root: CDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
+    let mut found = false;
+    unsafe { sift_pg_w6a_derived_scope_root(index, meta, &mut header, &mut root, &mut found)? };
+    let record = found.then_some(root);
+    SCOPE_ROOT_CACHE.with(|c| {
+        c.borrow_mut()
+            .insert(loc, blk, links, generation, header, record)
+    });
+    Ok((header, record))
 }
 #[derive(Copy, Clone)]
 pub(super) struct AmRefMemoEntry {
@@ -275,11 +256,6 @@ pub(crate) unsafe fn sift_scope_am_ref_header(
         let mut store = ptr::null_mut();
         let mut identity = CDerivedLinkHeader::default();
         let mut meta: SiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut header = CDerivedLinkHeader::default();
-        let mut root: CDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut got = CSiftManifestScopeRef::default();
-        let mut found = false;
-        let mut ok = false;
         crate::pg_result(st.base.cast(), || {
             sift_pg_f2_store_open(st.base.cast(), &mut store)
         });
@@ -289,59 +265,20 @@ pub(crate) unsafe fn sift_scope_am_ref_header(
         crate::pg_result(st.summaries.cast(), || {
             sift_pg_w4_horizon_begin(st.summaries.cast())
         });
-        let res = read_col_meta_eb(st.summaries.cast(), &mut meta).and_then(|()| {
-            let loc = sift_pg_rel_locator(st.summaries.cast());
-            if sift_rs_f2b_am_root_cache_get(
-                loc,
-                meta.derived_link_blk,
-                meta.nderived_links,
-                meta.derived_link_gen,
-                (&raw mut header).cast(),
-                size_of::<CDerivedLinkHeader>(),
-                (&raw mut root).cast(),
-                size_of::<CDerivedRecord>(),
-                &mut found,
-            ) {
-                if found
-                    && header.derived_state == SIFT_DERIVED_READY
-                    && sift_pg_w6a_derived_same_base(&header, &identity)
-                {
-                    got = summary_ref(&root);
-                    ok = true;
-                }
-            } else {
-                sift_pg_w6a_derived_scope_root(
-                    st.summaries.cast(),
-                    &meta,
-                    &mut header,
-                    &mut root,
-                    &mut found,
-                )?;
-                sift_rs_f2b_am_root_cache_put(
-                    loc,
-                    meta.derived_link_blk,
-                    meta.nderived_links,
-                    meta.derived_link_gen,
-                    found,
-                    sift_pg_base::guard::opt_slice(
-                        (&raw const header).cast(),
-                        size_of::<CDerivedLinkHeader>(),
-                    ),
-                    (&raw const root).cast(),
-                    size_of::<CDerivedRecord>(),
-                );
-                if found
-                    && header.derived_state == SIFT_DERIVED_READY
-                    && sift_pg_w6a_derived_same_base(&header, &identity)
-                {
-                    got = summary_ref(&root);
-                    ok = true;
-                }
-            }
-            Ok(())
-        });
+        let res = read_col_meta_eb(st.summaries.cast(), &mut meta)
+            .and_then(|()| cached_scope_root(st.summaries.cast(), &meta));
         sift_pg_w4_horizon_end(st.summaries.cast());
-        crate::pg_result(st.summaries.cast(), || res);
+        let (header, root) = crate::pg_result_val(st.summaries.cast(), || res);
+        let found = root.is_some();
+        let mut got = CSiftManifestScopeRef::default();
+        let mut ok = false;
+        if let Some(record) = root
+            && header.derived_state == SIFT_DERIVED_READY
+            && sift_pg_w6a_derived_same_base(&header, &identity)
+        {
+            got = summary_ref(&record);
+            ok = true;
+        }
         if use_memo {
             AM_REF_MEMO.with(|cell| {
                 let mut m = cell.borrow_mut();
@@ -438,8 +375,6 @@ pub unsafe extern "C" fn sift_scope_am_stamps(
     max_stamps: i32,
 ) -> bool {
     let mut col_meta: SiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut header = CDerivedLinkHeader::default();
-    let mut root: CDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut meta: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut ok = false;
     unsafe {
@@ -449,8 +384,11 @@ pub unsafe extern "C" fn sift_scope_am_stamps(
             sift_pg_w4_horizon_end(summary.cast());
             crate::pg_result(summary.cast(), || res);
         }
-        let found = cached_scope_root(summary.cast(), &col_meta, &mut header, &mut root);
-        if found && header.derived_state == SIFT_DERIVED_READY {
+        let (header, root) =
+            crate::pg_result_val(summary, || cached_scope_root(summary, &col_meta));
+        if let Some(root) = root
+            && header.derived_state == SIFT_DERIVED_READY
+        {
             let r = summary_ref(&root);
             crate::scope::store::cow::api::sift_f2_scope_open_ref(
                 summary.cast(),
@@ -557,15 +495,12 @@ pub unsafe fn sift_scope_am_stored_share(base: *mut u8, summary: *mut sift_abi::
         sift_scope_plan_synopsis_read_meta(summary.cast(), syn.as_mut_ptr().cast(), &mut has_syn)
     };
     let bmeta = unsafe { read_col_meta(base.cast()) };
-    let mut header: CDerivedLinkHeader = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut root: CDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
     let ready = if has_syn {
         syn[48] == SIFT_DERIVED_READY
     } else {
-        unsafe {
-            cached_scope_root(summary.cast(), &meta, &mut header, &mut root)
-                && header.derived_state == SIFT_DERIVED_READY
-        }
+        let (header, root) =
+            unsafe { crate::pg_result_val(summary, || cached_scope_root(summary, &meta)) };
+        root.is_some() && header.derived_state == SIFT_DERIVED_READY
     };
     let covered = if has_syn && unsafe { sift_scope_am_links_base_rows(summary) } {
         u64::from_ne_bytes(syn[88..96].try_into().unwrap_or([0; 8]))

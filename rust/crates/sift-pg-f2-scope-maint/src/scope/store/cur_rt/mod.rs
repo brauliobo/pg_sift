@@ -1,6 +1,6 @@
 use super::INVALID_BLOCK_NUMBER;
 use super::absorb_rt::sift_pg_f2_store_open;
-use super::cur_twohop::{sift_rs_f2b_cur_filter_edits, sift_rs_f2b_watermark_resolve};
+use super::cur_twohop::resolve_stamps;
 use super::impact_members::sift_f2s_sorted_members;
 use super::mem_replace::sift_f2s_mem_map;
 use super::ops_api::{sift_f2s_mem_open, sift_f2s_mem_translate, sift_f2s_mem_translate_stored};
@@ -43,6 +43,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
+use sift_f2_scope_store::cur_twohop_exec::{JournalStamps, SCOPE_JOURNALS, filter_unkept_edits};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub mod pair_currency;
 pub use self::pair_currency::*;
@@ -83,10 +84,10 @@ pub(super) unsafe fn sift_pg_w5b_scope_take(
     rel: *mut HostRel,
     ord: i32,
     snap: *mut sift_abi::HostSnap,
-    st: *mut u8,
+    st: &mut JournalStamps,
     why_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_w6a_scope_take(rel, ord, snap, st.cast(), why_out) }
+    unsafe { sift_pg_w6a_scope_take(rel, ord, snap, st.as_mut_ptr().cast(), why_out) }
 }
 use super::pack_open::sift_f2_scope_ref as sift_pg_w4_scope_ref;
 use sift_pg_plan_cache_get as sift_pg_w4_plan_cache_get;
@@ -409,24 +410,21 @@ pub(super) unsafe fn meta_part_gen(m: &SiftScopeMetaC) -> u64 {
         }
     }
 }
-pub(super) unsafe fn journal_stamps(
-    rel: *mut HostRel,
-    ord: i32,
-    m: *const SiftScopeMetaC,
-    stamp: &mut [u8; 48],
-) {
+unsafe fn journal_count(rel: *mut HostRel, ord: i32) -> usize {
+    let spec = unsafe { crate::scope::store::cfg::structs::sift_pg_scope_spec_at(rel, ord) };
+    let count = unsafe { crate::scope::store::rt::sift_pg_scope_njournals(spec.cast()) };
+    (count as usize).min(SCOPE_JOURNALS)
+}
+
+unsafe fn journal_stamps(rel: *mut HostRel, ord: i32, meta: &SiftScopeMetaC) -> JournalStamps {
     let mut loc = CRelFileLocator::default();
     unsafe {
         sift_pg_rel_locator_copy(rel, &mut loc);
-        sift_rs_f2b_watermark_resolve(
+        resolve_stamps(
             loc,
-            meta_part_gen(&*m),
-            (*m).hdr.stamps.as_ptr().cast(),
-            crate::scope::store::rt::sift_pg_scope_njournals(
-                crate::scope::store::cfg::structs::sift_pg_scope_spec_at(rel, ord).cast(),
-            ) as u32,
-            stamp.as_mut_ptr(),
-        );
+            meta_part_gen(meta),
+            &meta.hdr.stamps[..journal_count(rel, ord)],
+        )
     }
 }
 pub(super) unsafe fn pair_changes(
@@ -441,15 +439,14 @@ pub(super) unsafe fn pair_changes(
     changed: *mut CConnKeysFull,
 ) -> i32 {
     unsafe {
-        let mut stamp = [0u8; 48];
-        journal_stamps(rel, ord, m, &mut stamp);
+        let stamp = journal_stamps(rel, ord, &*m);
         let tags = !sift_pg_w5b_scope_stamp_key_of(rel, ord);
         let mut why = 0i32;
         crate::pg_result(rel, || {
             sift_pg_w5b_scope_changed(
                 rel,
                 ord,
-                stamp.as_ptr(),
+                stamp.as_flattened().as_ptr(),
                 snap,
                 cap,
                 if nkeys > 0 && tags { keys } else { ptr::null() },
@@ -546,7 +543,9 @@ pub unsafe fn sift_f2s_pair_edits(
             }
             return false;
         }
-        let n = sift_rs_f2b_cur_filter_edits(ch.keys, ch.kept.cast(), ch.n, nkeys);
+        let keys = opt_slice_mut(ch.keys, ch.n as usize);
+        let kept = (!ch.kept.is_null()).then(|| opt_slice(ch.kept.cast(), ch.n as usize));
+        let n = filter_unkept_edits(keys, kept, nkeys) as u32;
         if n >= SIFT_SCOPE_DUE_PAIR_EDITS {
             if sift_pg_w5b_rel_is_scope_am(rel)
                 && sift_f2s_pair_journals_current(rel, ord, m, snap, false, ptr::null_mut())
@@ -592,25 +591,17 @@ pub unsafe fn sift_f2s_pairs_unchanged_stamps(
     snap: *mut sift_abi::HostSnap,
 ) -> bool {
     let mut loc = CRelFileLocator::default();
-    let mut stamp = [0u8; 48];
     let mut ch = CConnKeysFull::default();
     let mut why = 0i32;
     unsafe {
         sift_pg_rel_locator_copy(rel, &mut loc);
-        sift_rs_f2b_watermark_resolve(
-            loc,
-            summary_gen,
-            stamps,
-            crate::scope::store::rt::sift_pg_scope_njournals(
-                crate::scope::store::cfg::structs::sift_pg_scope_spec_at(rel, ord).cast(),
-            ) as u32,
-            stamp.as_mut_ptr(),
-        );
+        let meta = opt_slice(stamps.cast::<[u8; 24]>(), journal_count(rel, ord));
+        let stamp = resolve_stamps(loc, summary_gen, meta);
         crate::pg_result(rel, || {
             sift_pg_w5b_scope_changed(
                 rel,
                 ord,
-                stamp.as_ptr(),
+                stamp.as_flattened().as_ptr(),
                 snap,
                 SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
                 ptr::null(),

@@ -1,5 +1,4 @@
 use super::super::INVALID_BLOCK_NUMBER;
-use super::super::cur_twohop::sift_rs_f2b_bridge_coverage_walk;
 use super::super::named_parts::CBridgeDeletes;
 use super::super::pg_leaf::sift_host_pg_mcxt_delete;
 use super::super::slot_rt::sift_f2s_gen_map_put;
@@ -20,11 +19,11 @@ use crate::scope::store::pg::{
 };
 use crate::scope::store::types::CGenMap;
 use crate::shared::SiftPartDesc;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::opt_slice;
+use sift_f2_scope_store::cur_twohop_exec::{BridgeLookupRec, walk_bridge_coverage};
+use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_f2s_bridge_prune_shm(rel: *mut HostRel) {
     let prev = BRIDGE_SKIP_LINEAGE.with(|c| c.replace(true));
@@ -110,82 +109,68 @@ pub(crate) unsafe fn sift_f2s_bridge_lookup(
         false
     }
 }
-pub(super) unsafe fn bridge_cov_lookup_cb(
-    ctx: *mut c_void,
-    gen_val: u64,
-    found_out: *mut bool,
-    old_gens: *mut u64,
-    old_rows: *mut u64,
-    nold_out: *mut u32,
-    new_gens: *mut u64,
-    nnew_out: *mut u32,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn bridge_coverage_record(
+    rel: *mut HostRel,
+    generation: u64,
+) -> Result<Option<BridgeLookupRec>, SiftError> {
+    let mut desc: SiftPartDesc = FromZeros::new_zeroed();
+    let mut inputs: [SiftPartDesc; SIFT_BRIDGE_MAX_OLD] = FromZeros::new_zeroed();
+    let mut part_id = 0u64;
+    let mut sigs = [0u64; SIFT_BRIDGE_MAX_NEW];
+    let mut new_gens = [0u64; SIFT_BRIDGE_MAX_NEW];
+    let (mut nold, mut nnew) = (0u32, 0u32);
+    let mut found = false;
     unsafe {
-        let mut desc: SiftPartDesc = FromZeros::new_zeroed();
-        let mut inputs: [SiftPartDesc; SIFT_BRIDGE_MAX_OLD] = FromZeros::new_zeroed();
-        let mut part_id = 0u64;
-        let mut sigs = [0u64; SIFT_BRIDGE_MAX_NEW];
-        let (mut nold, mut nnew) = (0u32, 0u32);
-        let found = sift_f2s_bridge_lookup(
-            ctx.cast(),
-            gen_val,
-            &mut desc,
-            &mut part_id,
-            inputs.as_mut_ptr(),
-            &mut nold,
-            new_gens,
-            sigs.as_mut_ptr(),
-            &mut nnew,
-        );
-        *found_out = found;
-        if found {
-            crate::scope::store::rt::record_lineage_replay(1);
-            for i in 0..nold as usize {
-                *old_gens.add(i) = inputs[i].part_gen;
-                *old_rows.add(i) = inputs[i].nrows.saturating_sub(inputs[i].ndead);
+        crate::scope::store::pg::pg_try_copy(|| {
+            found = sift_f2s_bridge_lookup(
+                rel,
+                generation,
+                &mut desc,
+                &mut part_id,
+                inputs.as_mut_ptr(),
+                &mut nold,
+                new_gens.as_mut_ptr(),
+                sigs.as_mut_ptr(),
+                &mut nnew,
+            );
+            if found {
+                crate::scope::store::rt::record_lineage_replay(1);
             }
-            *nold_out = nold;
-            *nnew_out = nnew;
-        }
-        SiftStatus::Ok
+        })?;
     }
+    Ok(found.then(|| BridgeLookupRec {
+        old_gens: inputs[..nold as usize]
+            .iter()
+            .map(|part| (part.part_gen, part.nrows.saturating_sub(part.ndead)))
+            .collect(),
+        new_gens: new_gens[..nnew as usize].to_vec(),
+    }))
 }
+
 pub(crate) unsafe fn sift_f2s_bridge_coverage(
     rel: *mut HostRel,
-    retired: *const u64,
-    nretired: u32,
-    live: &CGenMap,
-    named: &CGenMap,
+    retired: &[u64],
+    live: &[u64],
+    named: &[u64],
     covered: *mut CGenMap,
     unnamed_rows: &mut u64,
-) -> bool {
-    unsafe {
-        let (mut cov_gens, mut ncov, mut added_unnamed) = (ptr::null_mut(), 0u32, 0u64);
-        let mut ok = false;
-        crate::pg_result(rel, || {
-            sift_rs_f2b_bridge_coverage_walk(
-                opt_slice(retired, nretired as usize),
-                opt_slice(live.gen_arr, (live.mask + 1) as usize),
-                opt_slice(named.gen_arr, (named.mask + 1) as usize),
-                SIFT_BRIDGE_MAX_HOPS,
-                rel.cast(),
-                bridge_cov_lookup_cb,
-                &mut cov_gens,
-                &mut ncov,
-                &mut added_unnamed,
-                &mut ok,
-            )
-        });
-        if ok {
-            for i in 0..ncov as usize {
-                sift_f2s_gen_map_put(covered, *cov_gens.add(i), 0);
-            }
-            *unnamed_rows += added_unnamed;
-        }
-        sift_pg_base::guard::free_opt(cov_gens);
-        ok
+) -> Result<bool, SiftError> {
+    let generations = |entries: &[u64]| entries.iter().copied().filter(|&g| g != 0).collect();
+    let result = walk_bridge_coverage(
+        retired,
+        &generations(live),
+        &generations(named),
+        SIFT_BRIDGE_MAX_HOPS,
+        |generation| unsafe { bridge_coverage_record(rel, generation) },
+    )?;
+    let Some((gens, added_unnamed)) = result else {
+        return Ok(false);
+    };
+    for generation in gens {
+        unsafe { sift_f2s_gen_map_put(covered, generation, 0) };
     }
+    *unnamed_rows += added_unnamed;
+    Ok(true)
 }
 pub(crate) unsafe fn sift_f2s_bridge_deletes(
     rel: *mut HostRel,

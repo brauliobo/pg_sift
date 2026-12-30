@@ -241,18 +241,17 @@ pub(crate) unsafe fn sift_pg_bridge_coverage(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        use sift_pg_base::guard::opt_slice;
         *ok_out = false;
-        crate::scope::store::pg::pg_try_copy(|| {
-            *ok_out = crate::scope::store::bridge_rt::sift_f2s_bridge_coverage(
-                base.cast(),
-                ret,
-                nret,
-                &*live,
-                &*nm,
-                cov,
-                ur,
-            )
-        })
+        *ok_out = crate::scope::store::bridge_rt::sift_f2s_bridge_coverage(
+            base,
+            opt_slice(ret, nret as usize),
+            opt_slice((*live).gen_arr, ((*live).mask + 1) as usize),
+            opt_slice((*nm).gen_arr, ((*nm).mask + 1) as usize),
+            cov,
+            ur,
+        )?;
+        Ok(())
     }
 }
 #[inline]
