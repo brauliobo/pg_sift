@@ -1,8 +1,8 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use super::bm25_kern::{
-    LUT_COMPRESS, LUT_EXPAND, LUT_SHIFT16, SIFT_KERN_SLOTS, SIFT_OFFMASK_WORDS, SIFT_PAGEMASK_WORDS, SiftAttrCodes,
-    SiftBm25, SiftBm25Kernels, attr_mask_scalar_rs, bm25_for_each_knorm_byte, bm25_ub_accum_loop, expand_scalar_rs,
-    ld64, rank_bits, tf_decode_slot, ub_accum_scalar_rs, vm_scalar_rs,
+    LUT_COMPRESS, LUT_EXPAND, LUT_SHIFT16, SIFT_KERN_SLOTS, SIFT_OFFMASK_WORDS, SiftAttrCodes, SiftBm25,
+    SiftBm25Kernels, attr_mask_scalar_rs, bm25_for_each_knorm_byte, bm25_ub_accum_loop, expand_scalar_rs, rank_bits,
+    tf_decode_slot, ub_accum_scalar_rs,
 };
 use core::arch::x86_64::*;
 use core::ffi::c_int;
@@ -53,9 +53,9 @@ macro_rules! for_each_byte_avx2 {
         }
     };
 }
-#[inline]
+#[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe fn bm25_accum_inner_avx2(
+unsafe extern "C" fn bm25_sel_avx2(
     scores: *mut f32,
     mask: *const u64,
     cand: *const u64,
@@ -69,10 +69,10 @@ unsafe fn bm25_accum_inner_avx2(
         let one = _mm256_set1_ps(1.0);
         let mut r = 0usize;
         for_each_byte_avx2!(mask, npages, |s, k| {
-            let kc = if cand.is_null() { k } else { k & ((*cand.add(s >> 6) >> (s & 63)) as u32) };
+            let kc = k & ((*cand.add(s >> 6) >> (s & 63)) as u32);
             if kc != 0 {
                 let lm = lanes_avx2(k);
-                let lc = if cand.is_null() { lm } else { lanes_avx2(kc) };
+                let lc = lanes_avx2(kc);
                 let t = if tf.is_null() {
                     one
                 } else {
@@ -87,31 +87,6 @@ unsafe fn bm25_accum_inner_avx2(
         });
         r as i32
     }
-}
-#[inline(never)]
-#[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn bm25_accum_avx2(
-    scores: *mut f32,
-    mask: *const u64,
-    npages: c_int,
-    tf: *const u8,
-    knorm: *const f32,
-    w: f32,
-) -> c_int {
-    unsafe { bm25_accum_inner_avx2(scores, mask, ptr::null(), npages, tf, knorm, w) }
-}
-#[inline(never)]
-#[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn bm25_sel_avx2(
-    scores: *mut f32,
-    mask: *const u64,
-    cand: *const u64,
-    npages: c_int,
-    tf: *const u8,
-    knorm: *const f32,
-    w: f32,
-) -> c_int {
-    unsafe { bm25_accum_inner_avx2(scores, mask, cand, npages, tf, knorm, w) }
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
@@ -242,18 +217,6 @@ pub(crate) unsafe extern "C" fn expand_pdep_avx2(
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub(crate) unsafe extern "C" fn vm_pext_avx2(pagemask: *mut u64, vmbytes: *const u8) {
-    const EVEN: u64 = 0x5555_5555_5555_5555;
-    unsafe {
-        for i in 0..SIFT_PAGEMASK_WORDS {
-            let lo = _pext_u64(ld64(vmbytes.add(16 * i)), EVEN);
-            let hi = _pext_u64(ld64(vmbytes.add(16 * i + 8)), EVEN);
-            *pagemask.add(i) = lo | (hi << 32);
-        }
-    }
-}
-#[inline(never)]
-#[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn attr_mask_avx2(
     mask: *mut u64,
     row: *const u8,
@@ -338,25 +301,21 @@ pub(crate) const BM25_TABLE_AVX2: SiftBm25Kernels = SiftBm25Kernels {
     expand: expand_pdep_avx2,
     tf_decode: tf_decode_avx2,
     knorm: knorm_avx2,
-    bm25_accum: bm25_accum_avx2,
     bm25_sel: bm25_sel_avx2,
     prune_gt: prune_gt_avx2,
     max_merge: max_merge_avx2,
     ub_accum: ub_accum_avx2,
     select_gt: select_gt_avx2,
-    vm_allvisible: vm_pext_avx2,
     attr_mask: attr_mask_avx2,
 };
 pub(crate) const BM25_TABLE_AVX2_NOPDEP: SiftBm25Kernels = SiftBm25Kernels {
     expand: expand_scalar_rs,
     tf_decode: tf_decode_avx2,
     knorm: knorm_avx2,
-    bm25_accum: bm25_accum_avx2,
     bm25_sel: bm25_sel_avx2,
     prune_gt: prune_gt_avx2,
     max_merge: max_merge_avx2,
     ub_accum: ub_accum_avx2,
     select_gt: select_gt_avx2,
-    vm_allvisible: vm_scalar_rs,
     attr_mask: attr_mask_avx2,
 };

@@ -213,12 +213,7 @@ typedef struct {
 	void (*vop)(uint64_t *o, const uint64_t *a, const uint64_t *b, size_t nwords, int op);
 	uint64_t (*ef_rank)(const uint8_t *highs, const uint8_t *end, uint64_t h, uint64_t *pos);
 	uint32_t (*tids_below)(const sift_tid *t, uint32_t n, uint64_t lim);
-	uint32_t (*max_off)(const sift_tid *t, uint32_t n);
-	void (*grp_scan)(const sift_tid *t, uint32_t n, uint32_t gid, uint32_t *cnt, uint32_t *npages, uint32_t *maxoff);
-	void (*ef_pack)(const sift_tid *t, uint32_t cnt, uint32_t ob, uint64_t x0, uint32_t l, uint8_t *lows, uint8_t *highs);
 	void (*om_scan)(const uint64_t *om, uint32_t nwords, uint32_t *count, uint32_t *maxbit);
-	void (*postw_stats)(const uint8_t *bound, const uint8_t *tf, uint32_t n, uint8_t *max_bound, uint32_t *nnib, uint32_t *nesc);
-	void (*bmw_minmax)(const uint8_t *tf, const uint16_t *dl, uint32_t n, int dl_unknown, uint8_t *max_tf, uint16_t *min_dl);
 } sift_kernels;
 enum { SIFT_VOP_AND, SIFT_VOP_OR, SIFT_VEC_PRED_ANDNOT };
 extern const sift_kernels sift_kern_scalar, sift_kern_avx2, sift_kern_avx512, sift_kern_neon;
@@ -256,8 +251,6 @@ typedef struct SiftKernels
 							  SiftTfPos *pos, uint32 count);
 	void		(*knorm) (float4 *knorm, const uint16 *const *dl, const uint64 *mask, int npages,
 						  const SiftBm25 *bm);
-	int			(*bm25_accum) (float4 *scores, const uint64 *mask, int npages, const uint8 *tf,
-							   const float4 *knorm, float4 w);
 	int			(*bm25_sel) (float4 *scores, const uint64 *mask, const uint64 *cand, int npages,
 							 const uint8 *tf, const float4 *knorm, float4 w);
 	int			(*prune_gt) (uint64 *cand, const float4 *scores, int npages, float4 thr);
@@ -265,7 +258,6 @@ typedef struct SiftKernels
 	void		(*ub_accum) (float4 *ub, const uint8 *bounds, float4 w, int n);
 	int			(*select_gt) (uint16 *slot, float4 *vals, const float4 *scores,
 							  const uint64 *mask, int npages, float4 theta);
-	void		(*vm_allvisible) (uint64 *pagemask, const uint8 *vmbytes);
 	void		(*attr_mask) (uint64 *mask, const uint8 *row, int width, int nslots, const SiftAttrCodes *c);
 } SiftKernels;
 extern PGDLLIMPORT const SiftKernels *sift_kern;

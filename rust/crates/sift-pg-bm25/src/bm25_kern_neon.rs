@@ -1,8 +1,8 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use super::bm25_kern::{
-    LUT_EXPAND, SIFT_KERN_SLOTS, SIFT_OFFMASK_WORDS, SiftBm25, SiftBm25Kernels, attr_mask_scalar_rs,
-    bm25_for_each_knorm_byte, bm25_one, bm25_sel_scalar_rs, bm25_ub_accum_loop, expand_scalar_rs, select_gt_scalar_rs,
-    tf_decode_scalar_rs, ub_accum_scalar_rs, vm_scalar_rs,
+    SIFT_KERN_SLOTS, SIFT_OFFMASK_WORDS, SiftBm25, SiftBm25Kernels, attr_mask_scalar_rs, bm25_for_each_knorm_byte,
+    bm25_sel_scalar_rs, bm25_ub_accum_loop, expand_scalar_rs, select_gt_scalar_rs, tf_decode_scalar_rs,
+    ub_accum_scalar_rs,
 };
 use core::arch::aarch64::*;
 use core::ffi::c_int;
@@ -34,66 +34,6 @@ unsafe fn bytes_nz_neon(pm: *const u64) -> u64 {
 fn lanes4_neon(k: u32) -> uint32x4_t {
     static BIT: [u32; 4] = [1, 2, 4, 8];
     unsafe { vtstq_u32(vdupq_n_u32(k), vld1q_u32(BIT.as_ptr())) }
-}
-#[inline(always)]
-unsafe fn accum4_neon(scores: *mut f32, knorm: *const f32, w: float32x4_t, t: float32x4_t, k: u32) {
-    unsafe {
-        let l = lanes4_neon(k);
-        let s = vld1q_f32(scores);
-        let u = vbslq_f32(l, t, vdupq_n_f32(1.0));
-        let n = vreinterpretq_f32_u32(vandq_u32(l, vreinterpretq_u32_f32(vld1q_f32(knorm))));
-        vst1q_f32(scores, vbslq_f32(l, vaddq_f32(s, vmulq_f32(w, vdivq_f32(u, vaddq_f32(u, n)))), s));
-    }
-}
-#[inline(never)]
-unsafe extern "C" fn bm25_accum_neon(
-    scores: *mut f32,
-    mask: *const u64,
-    npages: c_int,
-    tf: *const u8,
-    knorm: *const f32,
-    w: f32,
-) -> c_int {
-    let mut r = 0usize;
-    unsafe {
-        let vw = vdupq_n_f32(w);
-        for p in 0..(npages.max(0) as usize) {
-            let mut nz = bytes_nz_neon(mask.add(p * SIFT_OFFMASK_WORDS));
-            while nz != 0 {
-                let s = p * SIFT_KERN_SLOTS + (nz.trailing_zeros() as usize) * 8;
-                let k = ((*mask.add(s >> 6) >> (s & 63)) & 0xFF) as u32;
-                if k.count_ones() <= 2 {
-                    let (mut m, mut j) = (k, 0usize);
-                    while m != 0 {
-                        let b = m.trailing_zeros() as usize;
-                        let t = if tf.is_null() { 1 } else { *tf.add(r + j) };
-                        *scores.add(s + b) += bm25_one(w, t, *knorm.add(s + b));
-                        m &= m - 1;
-                        j += 1;
-                    }
-                } else {
-                    let (t0, t1) = if tf.is_null() {
-                        (vdupq_n_f32(1.0), vdupq_n_f32(1.0))
-                    } else {
-                        let t = vmovl_u8(vqtbl1_u8(
-                            vcombine_u8(vld1_u8(tf.add(r)), vdup_n_u8(0)),
-                            vld1_u8(LUT_EXPAND[k as usize].as_ptr()),
-                        ));
-                        (vcvtq_f32_u32(vmovl_u16(vget_low_u16(t))), vcvtq_f32_u32(vmovl_high_u16(t)))
-                    };
-                    if (k & 15) != 0 {
-                        accum4_neon(scores.add(s), knorm.add(s), vw, t0, k & 15);
-                    }
-                    if (k >> 4) != 0 {
-                        accum4_neon(scores.add(s + 4), knorm.add(s + 4), vw, t1, k >> 4);
-                    }
-                }
-                r += k.count_ones() as usize;
-                nz &= nz - 1;
-            }
-        }
-    }
-    r as i32
 }
 #[inline(never)]
 unsafe extern "C" fn prune_gt_neon(cand: *mut u64, scores: *const f32, npages: c_int, thr: f32) -> c_int {
@@ -199,12 +139,10 @@ pub(crate) const BM25_TABLE_NEON: SiftBm25Kernels = SiftBm25Kernels {
     expand: expand_scalar_rs,
     tf_decode: tf_decode_scalar_rs,
     knorm: knorm_neon,
-    bm25_accum: bm25_accum_neon,
     bm25_sel: bm25_sel_scalar_rs,
     prune_gt: prune_gt_neon,
     max_merge: max_merge_neon,
     ub_accum: ub_accum_neon,
     select_gt: select_gt_scalar_rs,
-    vm_allvisible: vm_scalar_rs,
     attr_mask: attr_mask_scalar_rs,
 };

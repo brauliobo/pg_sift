@@ -1,12 +1,9 @@
 pub use crate::abi::consts::SIFT_GROUP_SHIFT;
-pub(crate) use crate::bm25::tails::{
-    bmw_minmax_tail, ef_pack_tail, finish_postw_stats, grp_scan_tail, max_off_tail, om_scan_tail, vop_tail_inline,
-};
+pub(crate) use crate::bm25::tails::{om_scan_tail, vop_tail_inline};
 use core::ffi::c_int;
 use core::ptr;
 pub use sift_bm25::bitmap::nbits64;
 pub const SIFT_GROUP_PAGES: u64 = 256;
-pub use crate::abi::consts::SIFT_LIST_BLOCK;
 pub const SIFT_VEC_PRED_AND: c_int = 0;
 pub const SIFT_VEC_PRED_OR: c_int = 1;
 /// C-ABI mirror of `sift_grp` in `src/bm25/query/query.h`.
@@ -37,68 +34,7 @@ pub struct SiftKernels {
     pub vop: unsafe extern "C" fn(o: *mut u64, a: *const u64, b: *const u64, nwords: usize, op: c_int),
     pub ef_rank: unsafe extern "C" fn(highs: *const u8, end: *const u8, h: u64, pos: *mut u64) -> u64,
     pub tids_below: unsafe extern "C" fn(t: *const u64, n: u32, lim: u64) -> u32,
-    pub max_off: unsafe extern "C" fn(t: *const u64, n: u32) -> u32,
-    pub grp_scan:
-        unsafe extern "C" fn(t: *const u64, n: u32, gid: u32, cnt: *mut u32, npages: *mut u32, maxoff: *mut u32),
-    pub ef_pack: unsafe extern "C" fn(t: *const u64, cnt: u32, ob: u32, x0: u64, l: u32, lows: *mut u8, highs: *mut u8),
     pub om_scan: unsafe extern "C" fn(om: *const u64, nwords: u32, count: *mut u32, maxbit: *mut u32),
-    pub postw_stats: unsafe extern "C" fn(
-        bound: *const u8,
-        tf: *const u8,
-        n: u32,
-        max_bound: *mut u8,
-        nnib: *mut u32,
-        nesc: *mut u32,
-    ),
-    pub bmw_minmax: unsafe extern "C" fn(
-        tf: *const u8,
-        dl: *const u16,
-        n: u32,
-        dl_unknown: c_int,
-        max_tf: *mut u8,
-        min_dl: *mut u16,
-    ),
-}
-#[derive(Debug)]
-pub(crate) struct GrpScanOut {
-    pub cnt: *mut u32,
-    pub npages: *mut u32,
-    pub maxoff: *mut u32,
-}
-#[cfg(not(feature = "simd-none"))]
-impl GrpScanOut {
-    #[inline(always)]
-    pub const fn new(cnt: *mut u32, npages: *mut u32, maxoff: *mut u32) -> Self {
-        Self { cnt, npages, maxoff }
-    }
-}
-#[derive(Debug)]
-pub(crate) struct EfPackInput {
-    pub t: *const u64,
-    pub cnt: u32,
-    pub ob: u32,
-    pub x0: u64,
-    pub l: u32,
-    pub lows: *mut u8,
-    pub highs: *mut u8,
-}
-#[cfg(not(feature = "simd-none"))]
-impl EfPackInput {
-    #[inline(always)]
-    pub const fn new(t: *const u64, cnt: u32, ob: u32, x0: u64, l: u32, lows: *mut u8, highs: *mut u8) -> Self {
-        Self { t, cnt, ob, x0, l, lows, highs }
-    }
-}
-#[derive(Debug)]
-pub(crate) struct PostwOut {
-    pub max_bound: *mut u8,
-    pub nnib: *mut u32,
-    pub nesc: *mut u32,
-}
-#[derive(Debug)]
-pub(crate) struct BmwMinMaxOut {
-    pub max_tf: *mut u8,
-    pub min_dl: *mut u16,
 }
 #[inline(always)]
 pub(crate) unsafe fn ld8(p: *const u8) -> u64 {
@@ -563,63 +499,6 @@ macro_rules! bm25_vop_vec_body {
             i += $step;
         }
         $crate::bm25::simd::vop_tail_inline($o, $a, $b, i, $n, $op);
-    };
-}
-#[macro_export]
-#[doc(hidden)]
-macro_rules! bm25_ef_pack_vec_body {
-    ($args:expr, $step:expr, ($ld:expr, $st:expr, $set1:expr, $init_vk:expr), ($shl:expr, $shr:expr, $sr16:expr, $and:expr, $or:expr, $sub:expr, $add:expr), ($vob:expr, $vl:expr)) => {
-        let mut lo_buf = [0u64; $crate::bm25::simd::SIFT_LIST_BLOCK];
-        let mut hi_buf = [0u64; $crate::bm25::simd::SIFT_LIST_BLOCK];
-        let m_off = $set1(0xFFFFu64);
-        let one = $set1(1u64);
-        let vx0 = $set1($args.x0);
-        let vmask = $set1((1u64 << $args.l) - 1);
-        let vstep = $set1($step);
-        let mut vk = $init_vk;
-        let mut k = 0u32;
-        while k + ($step) <= $args.cnt {
-            let tv = $ld($args.t.add(k as usize).cast());
-            let blk = $shl($sr16(tv), $vob);
-            let off = $sub($and(tv, m_off), one);
-            let v = $sub($or(blk, off), vx0);
-            if $args.l != 0 {
-                $st(lo_buf.as_mut_ptr().add(k as usize).cast(), $and(v, vmask));
-            }
-            $st(hi_buf.as_mut_ptr().add(k as usize).cast(), $add($shr(v, $vl), vk));
-            vk = $add(vk, vstep);
-            k += $step;
-        }
-        $crate::bm25::simd::ef_pack_tail(&$args, k, &mut lo_buf, &mut hi_buf);
-    };
-}
-#[macro_export]
-#[doc(hidden)]
-macro_rules! bm25_bmw_minmax_vec_body {
-    ($tf:expr, $dl:expr, $n:expr, $dl_unknown:expr, $max_tf:expr, $min_dl:expr, $tf_step:expr, $dl_step:expr, $zero_tf:expr, $ld_tf:expr, $max_u8:expr, $hmax_u8:expr, $max_u16_init:expr, $ld_dl:expr, $min_u16:expr, $hmin_u16:expr) => {
-        let mut vmtf = $zero_tf;
-        let (mut i_tf, mut i_dl) = (0u32, 0u32);
-        while i_tf + $tf_step <= $n {
-            vmtf = $max_u8(vmtf, $ld_tf($tf.add(i_tf as usize).cast()));
-            i_tf += $tf_step;
-        }
-        let mut mdl = u16::MAX;
-        if $dl_unknown == 0 {
-            let mut vmdl = $max_u16_init;
-            while i_dl + $dl_step <= $n {
-                vmdl = $min_u16(vmdl, $ld_dl($dl.add(i_dl as usize).cast()));
-                i_dl += $dl_step;
-            }
-            mdl = $hmin_u16(vmdl);
-        }
-        $crate::bm25::simd::bmw_minmax_tail(
-            $tf,
-            $dl,
-            (i_tf, i_dl, $n),
-            $dl_unknown,
-            ($hmax_u8(vmtf), mdl),
-            $crate::bm25::simd::BmwMinMaxOut { max_tf: $max_tf, min_dl: $min_dl },
-        );
     };
 }
 #[unsafe(no_mangle)]

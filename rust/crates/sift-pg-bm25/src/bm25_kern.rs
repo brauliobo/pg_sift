@@ -2,7 +2,6 @@ pub use crate::bitmap_abi::SiftBm25;
 use core::ffi::c_int;
 use core::ptr;
 pub(crate) use sift_abi::format::SIFT_OFFMASK_WORDS;
-pub(crate) use sift_pg_base::abi::consts::SIFT_PAGEMASK_WORDS;
 use sift_simd::bm25::TfPosition;
 pub(crate) const SIFT_KERN_SLOTS: usize = SIFT_OFFMASK_WORDS * 64;
 /// C-ABI mirror of `SiftTfPos` in `src/bm25/query/query.h`.
@@ -82,14 +81,6 @@ pub struct SiftBm25Kernels {
         npages: c_int,
         bm: *const SiftBm25,
     ),
-    pub bm25_accum: unsafe extern "C" fn(
-        scores: *mut f32,
-        mask: *const u64,
-        npages: c_int,
-        tf: *const u8,
-        knorm: *const f32,
-        w: f32,
-    ) -> c_int,
     pub bm25_sel: unsafe extern "C" fn(
         scores: *mut f32,
         mask: *const u64,
@@ -110,7 +101,6 @@ pub struct SiftBm25Kernels {
         npages: c_int,
         theta: f32,
     ) -> c_int,
-    pub vm_allvisible: unsafe extern "C" fn(pagemask: *mut u64, vmbytes: *const u8),
     pub attr_mask:
         unsafe extern "C" fn(mask: *mut u64, row: *const u8, width: c_int, nslots: c_int, c: *const SiftAttrCodes),
 }
@@ -219,15 +209,6 @@ pub(crate) fn bm25_one(w: f32, tf: u8, knorm: f32) -> f32 {
     w * (tf_f / (tf_f + knorm))
 }
 #[inline(always)]
-const fn even_bits(mut x: u64) -> u64 {
-    x &= 0x5555_5555_5555_5555;
-    x = (x | (x >> 1)) & 0x3333_3333_3333_3333;
-    x = (x | (x >> 2)) & 0x0F0F_0F0F_0F0F_0F0F;
-    x = (x | (x >> 4)) & 0x00FF_00FF_00FF_00FF;
-    x = (x | (x >> 8)) & 0x0000_FFFF_0000_FFFF;
-    (x | (x >> 16)) & 0x0000_0000_FFFF_FFFF
-}
-#[inline(always)]
 const fn pc64_swar(x: u64) -> u32 {
     sift_simd::popcount_u64(x)
 }
@@ -282,30 +263,6 @@ pub(crate) unsafe extern "C" fn knorm_scalar_rs(
             }
         }
     }
-}
-pub(crate) unsafe extern "C" fn bm25_accum_scalar_rs(
-    scores: *mut f32,
-    mask: *const u64,
-    npages: c_int,
-    tf: *const u8,
-    knorm: *const f32,
-    w: f32,
-) -> c_int {
-    let mut r = 0usize;
-    let nwords = (npages.max(0) as usize) * SIFT_OFFMASK_WORDS;
-    unsafe {
-        for word in 0..nwords {
-            let mut m = *mask.add(word);
-            while m != 0 {
-                let s = word * 64 + m.trailing_zeros() as usize;
-                let t = if tf.is_null() { 1 } else { *tf.add(r) };
-                *scores.add(s) += bm25_one(w, t, *knorm.add(s));
-                r += 1;
-                m &= m - 1;
-            }
-        }
-    }
-    r as i32
 }
 pub(crate) unsafe extern "C" fn bm25_sel_scalar_rs(
     scores: *mut f32,
@@ -417,15 +374,6 @@ pub(crate) unsafe extern "C" fn select_gt_scalar_rs(
     }
     n as i32
 }
-pub(crate) unsafe extern "C" fn vm_scalar_rs(pagemask: *mut u64, vmbytes: *const u8) {
-    unsafe {
-        for i in 0..SIFT_PAGEMASK_WORDS {
-            let lo = even_bits(ld64(vmbytes.add(16 * i)));
-            let hi = even_bits(ld64(vmbytes.add(16 * i + 8)));
-            *pagemask.add(i) = lo | (hi << 32);
-        }
-    }
-}
 pub(crate) unsafe extern "C" fn attr_mask_scalar_rs(
     mask: *mut u64,
     row: *const u8,
@@ -466,13 +414,11 @@ const BM25_TABLE_SCALAR: SiftBm25Kernels = SiftBm25Kernels {
     expand: expand_scalar_rs,
     tf_decode: tf_decode_scalar_rs,
     knorm: knorm_scalar_rs,
-    bm25_accum: bm25_accum_scalar_rs,
     bm25_sel: bm25_sel_scalar_rs,
     prune_gt: prune_gt_scalar_rs,
     max_merge: max_merge_scalar_rs,
     ub_accum: ub_accum_scalar_rs,
     select_gt: select_gt_scalar_rs,
-    vm_allvisible: vm_scalar_rs,
     attr_mask: attr_mask_scalar_rs,
 };
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]

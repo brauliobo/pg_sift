@@ -102,8 +102,8 @@ bench_block(const char *scen, int maxoff, double d)
 		const SiftKernels *k = levels[l];
 		const char *n = kt_level_name[l];
 
-		row("bm25_accum", scen, n, BENCH(k->bm25_accum(b.sc, b.mask, NPAGES, b.tf, b.kn, 0.5f)), b.pop, 13);
-		row("bm25 tf=1", scen, n, BENCH(k->bm25_accum(b.sc, b.mask, NPAGES, NULL, b.kn, 0.5f)), b.pop, 12);
+		row("bm25_accum", scen, n, BENCH(k->bm25_sel(b.sc, b.mask, b.mask, NPAGES, b.tf, b.kn, 0.5f)), b.pop, 13);
+		row("bm25 tf=1", scen, n, BENCH(k->bm25_sel(b.sc, b.mask, b.mask, NPAGES, NULL, b.kn, 0.5f)), b.pop, 12);
 		row("bm25_sel", scen, n, BENCH(k->bm25_sel(b.sc, b.mask, cand, NPAGES, b.tf, b.kn, 0.5f)), b.pop, 13);
 		/* a threshold below every score: the candidates stay, so each call does the same work */
 		row("prune_gt", scen, n, BENCH(k->prune_gt(cand, b.sc, NPAGES, -1.0f)), b.pop, 4);
@@ -123,7 +123,7 @@ bench_block(const char *scen, int maxoff, double d)
 		memcpy(orig, b.sc, NPAGES * SIFT_KERN_SLOTS * 4);
 		memcpy(s0, orig, NPAGES * SIFT_KERN_SLOTS * 4);
 		memcpy(s1, orig, NPAGES * SIFT_KERN_SLOTS * 4);
-		k->bm25_accum(s0, b.mask, NPAGES, b.tf, b.kn, 0.5f);
+		k->bm25_sel(s0, b.mask, b.mask, NPAGES, b.tf, b.kn, 0.5f);
 		alt_bm25_ymm(s1, b.mask, NPAGES, b.tf, b.kn, 0.5f);
 		if (memcmp(s0, s1, NPAGES * SIFT_KERN_SLOTS * 4))
 			printf("alt ymm differs\n");
@@ -145,7 +145,7 @@ bench_block(const char *scen, int maxoff, double d)
 		row("bm25_accum", scen, "alt-compress", BENCH(alt_bm25_compress(b.sc, b.mask, NPAGES, b.tf, b.kn, 0.5f, b.dense)), b.pop, 13);
 		row("bm25_accum", scen, "avx512-1pg", BENCH(
 			for (int p = 0, r = 0; p < NPAGES; p++)
-				r += k->bm25_accum(b.sc + p * SIFT_KERN_SLOTS, b.mask + p * 8, 1, b.tf + r, b.kn + p * SIFT_KERN_SLOTS, 0.5f)),
+				r += k->bm25_sel(b.sc + p * SIFT_KERN_SLOTS, b.mask + p * 8, b.mask + p * 8, 1, b.tf + r, b.kn + p * SIFT_KERN_SLOTS, 0.5f)),
 			b.pop, 13);
 		free(s0), free(s1), free(orig);
 	}
@@ -184,20 +184,16 @@ bench_tf(const char *scen, int p1, uint32 count)
 static void
 bench_misc(void)
 {
-	uint8	   *bounds = kt_alloc(4096),
-				vm[64];
+	uint8	   *bounds = kt_alloc(4096);
 	float4	   *ub = kt_alloc(4096 * 4);
 	uint64		base[8],
 				rb[8],
-				out[8],
-				pm[4];
+				out[8];
 
 	for (int i = 0; i < 4096; i++)
 		bounds[i] = (uint8) sift_rng_next(&rng), ub[i] = 0;
 	for (int i = 0; i < 8; i++)
 		base[i] = sift_rng_next(&rng), rb[i] = sift_rng_next(&rng);
-	for (int i = 0; i < 64; i++)
-		vm[i] = (uint8) sift_rng_next(&rng);
 	for (int l = 0; l < nlevels; l++)
 	{
 		const SiftKernels *k = levels[l];
@@ -205,7 +201,6 @@ bench_misc(void)
 		row("ub_accum", "n=16 (one SB)", kt_level_name[l], BENCH(k->ub_accum(ub, bounds, 1e-9f, 16)), 16, 9);
 		row("ub_accum", "n=4096", kt_level_name[l], BENCH(k->ub_accum(ub, bounds, 1e-9f, 4096)), 4096, 9);
 		row("expand", "8 words, 50%", kt_level_name[l], BENCH(k->expand(out, base, base, rb, 0, 8)), 512, 0.25);
-		row("vm_allvisible", "one SB", kt_level_name[l], BENCH(k->vm_allvisible(pm, vm)), 256, 0.25);
 	}
 	free(bounds), free(ub);
 }

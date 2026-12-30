@@ -434,24 +434,6 @@ fn check_bm25_kernel_table(k: &SiftKernels) {
 
         let sorted_tids: Vec<u64> = (1..=40u64).map(|i| ((7u64 << 8 | (i / 5)) << 16) | ((i % 5) + 1)).collect();
         assert_eq!((k.tids_below)(sorted_tids.as_ptr(), 40, sorted_tids[17]), 17);
-        assert_eq!((k.max_off)(sorted_tids.as_ptr(), 40), 5);
-
-        let (mut cnt, mut npages, mut maxoff) = (0u32, 0u32, 0u32);
-        (k.grp_scan)(sorted_tids.as_ptr(), 40, 7, &mut cnt, &mut npages, &mut maxoff);
-        assert_eq!((cnt, npages, maxoff), (40, 9, 5));
-
-        let bound: Vec<u8> = (0..80u8).collect();
-        let tf: Vec<u8> = (0..80u8).map(|i| (i % 20) + 1).collect();
-        let dl: Vec<u16> = (0..80u16).map(|i| 100 - i).collect();
-        let (mut mb, mut nnib, mut nesc) = (0u8, 0u32, 0u32);
-        (k.postw_stats)(bound.as_ptr(), tf.as_ptr(), 80, &mut mb, &mut nnib, &mut nesc);
-        assert_eq!(mb, 79);
-        assert_eq!(nnib, 76);
-        assert_eq!(nesc, 16);
-
-        let (mut mtf, mut mdl) = (0u8, 0u16);
-        (k.bmw_minmax)(tf.as_ptr(), dl.as_ptr(), 80, 0, &mut mtf, &mut mdl);
-        assert_eq!((mtf, mdl), (20, 21));
     }
 }
 

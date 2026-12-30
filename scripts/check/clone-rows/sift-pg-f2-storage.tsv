@@ -396,7 +396,6 @@
 3	fn	sfbs_blk_cache_evict_all_cb
 5	fn	sift_blk_covered
 9	fn	sift_bulk_abort
-14	fn	sift_cc_kernels_for
 17	fn	sift_cdi_part_patches
 14	fn	sift_cdi_remap_is_current
 13	fn	sift_cdi_resize_elem_arr

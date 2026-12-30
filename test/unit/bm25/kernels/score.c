@@ -41,7 +41,7 @@ check_scores(void)
 
 				tf[0] = term;
 				sc[0] = 0;
-				sift_kern->bm25_accum(sc, mask, 1, tf, kn, w);
+				sift_kern->bm25_sel(sc, mask, mask, 1, tf, kn, w);
 				SIFT_CHECK(isfinite(sc[0]) && sc[0] == want);
 			}
 		}

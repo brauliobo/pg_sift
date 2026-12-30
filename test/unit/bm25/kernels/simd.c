@@ -30,7 +30,6 @@ typedef struct Case
 	float4		theta;
 	uint64		base[8];
 	uint64		rank[8];
-	uint8		vm[64];
 	uint8		bounds[64];
 } Case;
 
@@ -46,7 +45,6 @@ typedef struct Out
 	uint16		slot[NSLOTS];
 	uint8		tf[NTF + SIFT_KERN_PAD];
 	uint64		ex[8];
-	uint64		pm[4];
 	uint64		pc[NPAGES * SIFT_OFFMASK_WORDS];
 	float4		ub[64];
 	SiftTfPos	pos;
@@ -107,7 +105,6 @@ gen_case(pg_prng_state *rs, Case *c)
 	}
 	for (int i = 0; i < 64; i++)
 	{
-		c->vm[i] = (uint8) pg_prng_uint32(rs);
 		c->bounds[i] = (uint8) pg_prng_uint32(rs);
 	}
 }
@@ -125,8 +122,8 @@ run_case(const SiftKernels *k, const Case *c, Out *o)
 	k->knorm(o->kn, rows, c->mask, NPAGES, &c->bm);
 	memcpy(o->sc, c->sc, sizeof(o->sc));
 	memcpy(o->sc1, c->sc, sizeof(o->sc1));
-	o->r = k->bm25_accum(o->sc, c->mask, NPAGES, c->tf, o->kn, c->w);
-	o->r1 = k->bm25_accum(o->sc1, c->mask, NPAGES, NULL, o->kn, c->w);
+	o->r = k->bm25_sel(o->sc, c->mask, c->mask, NPAGES, c->tf, o->kn, c->w);
+	o->r1 = k->bm25_sel(o->sc1, c->mask, c->mask, NPAGES, NULL, o->kn, c->w);
 	memcpy(o->sel, c->sc, sizeof(o->sel));
 	o->rs = k->bm25_sel(o->sel, c->mask, c->cand, NPAGES, c->tf, o->kn, c->w);
 	memcpy(o->pc, c->cand, sizeof(o->pc));
@@ -140,7 +137,6 @@ run_case(const SiftKernels *k, const Case *c, Out *o)
 	memset(o->tf + c->count, 0, sizeof(o->tf) - c->count);
 	o->pos = p;
 	o->nex = k->expand(o->ex, c->mask, c->base, c->rank, c->p0.nib, 8);
-	k->vm_allvisible(o->pm, c->vm);
 	k->ub_accum(o->ub, c->bounds, c->w, 61);
 }
 
@@ -184,7 +180,7 @@ check_digest(void)
 		for (size_t j = 0; j < sizeof(*scalar); j++)
 			h = (h ^ ((const uint8 *) scalar)[j]) * UINT64CONST(0x100000001B3);
 	}
-	SIFT_CHECK((int64) h == INT64CONST(-1016711265132619756));
+	SIFT_CHECK((int64) h == INT64CONST(-6630281131037389317));
 	pfree(out);
 	pfree(scalar);
 	pfree(c);

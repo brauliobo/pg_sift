@@ -1,8 +1,7 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use crate::bm25::simd::{
-    EfPackInput, GrpScanOut, PostwOut, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT, SiftGrp, SiftKernels, ef_rank_inline,
-    finish_postw_stats, grp_and_count_inline, grp_and2_inline, grp_andnot_inline, grp_count_mask_inline,
-    grp_or2_inline, grp_pair_meta, grp_ranks_inline, grp_scan_tail, grp_set, grp_tids_inline, load_mask4, max_off_tail,
+    SiftGrp, SiftKernels, ef_rank_inline, grp_and_count_inline, grp_and2_inline, grp_andnot_inline,
+    grp_count_mask_inline, grp_or2_inline, grp_pair_meta, grp_ranks_inline, grp_set, grp_tids_inline, load_mask4,
     nbits64, om_scan_tail,
 };
 use core::arch::x86_64::*;
@@ -522,97 +521,6 @@ unsafe extern "C" fn bm25_tids_below_avx512(t: *const u64, n: u32, lim: u64) -> 
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
-unsafe extern "C" fn bm25_max_off_avx512(t: *const u64, n: u32) -> u32 {
-    unsafe {
-        let mask = _mm512_set1_epi64(0xFFFF);
-        let mut vmax = _mm512_set1_epi32(1);
-        let mut i = 0u32;
-        while i + 8 <= n {
-            vmax = _mm512_max_epu32(vmax, _mm512_and_si512(_mm512_loadu_si512(t.add(i as usize).cast()), mask));
-            i += 8;
-        }
-        max_off_tail(t, i, n, _mm512_reduce_max_epu32(vmax))
-    }
-}
-#[inline(never)]
-#[target_feature(
-    enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
-)]
-unsafe extern "C" fn bm25_grp_scan_avx512(
-    t: *const u64,
-    n: u32,
-    gid: u32,
-    cnt: *mut u32,
-    npages: *mut u32,
-    maxoff: *mut u32,
-) {
-    unsafe {
-        let vgid = _mm512_set1_epi64(i64::from(gid));
-        let m_off = _mm512_set1_epi64(0xFFFF);
-        let m_pg = _mm512_set1_epi64((SIFT_GROUP_PAGES - 1) as i64);
-        let mut vmax = _mm512_setzero_si512();
-        let mut prev_pg = _mm512_set1_epi64(-1);
-        let (mut j, mut np) = (0u32, 0u32);
-        while j + 8 <= n {
-            let v = _mm512_loadu_si512(t.add(j as usize).cast());
-            if _mm512_cmpeq_epu64_mask(_mm512_srli_epi64(v, 16 + SIFT_GROUP_SHIFT), vgid) != 0xFF {
-                break;
-            }
-            vmax = _mm512_max_epu32(vmax, _mm512_and_si512(v, m_off));
-            let pg = _mm512_and_si512(_mm512_srli_epi64(v, 16), m_pg);
-            let shifted = _mm512_alignr_epi64(pg, prev_pg, 7);
-            np += u32::from(_mm512_cmpneq_epu64_mask(pg, shifted)).count_ones();
-            prev_pg = pg;
-            j += 8;
-        }
-        let mo = _mm512_reduce_max_epu32(vmax);
-        let last =
-            if j > 0 { ((*t.add((j - 1) as usize) >> 16) as u32) & (SIFT_GROUP_PAGES as u32 - 1) } else { u32::MAX };
-        grp_scan_tail(t, j, n, gid, (np, mo, last), GrpScanOut::new(cnt, npages, maxoff));
-    }
-}
-#[inline(never)]
-#[target_feature(
-    enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
-)]
-unsafe extern "C" fn bm25_ef_pack_avx512(
-    t: *const u64,
-    cnt: u32,
-    ob: u32,
-    x0: u64,
-    l: u32,
-    lows: *mut u8,
-    highs: *mut u8,
-) {
-    let args = EfPackInput::new(t, cnt, ob, x0, l, lows, highs);
-    unsafe {
-        let shifts = (_mm_cvtsi32_si128(ob as i32), _mm_cvtsi32_si128(l as i32));
-        crate::bm25_ef_pack_vec_body!(
-            args,
-            8,
-            (
-                _mm512_loadu_si512,
-                _mm512_storeu_si512,
-                |v: u64| _mm512_set1_epi64(v as i64),
-                _mm512_setr_epi64(0, 1, 2, 3, 4, 5, 6, 7)
-            ),
-            (
-                _mm512_sll_epi64,
-                _mm512_srl_epi64,
-                |v| _mm512_srli_epi64(v, 16),
-                _mm512_and_si512,
-                _mm512_or_si512,
-                _mm512_sub_epi64,
-                _mm512_add_epi64
-            ),
-            (shifts.0, shifts.1)
-        );
-    }
-}
-#[inline(never)]
-#[target_feature(
-    enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
-)]
 unsafe extern "C" fn bm25_om_scan_avx512(om: *const u64, nwords: u32, count: *mut u32, maxbit: *mut u32) {
     unsafe {
         let mut acc = _mm512_setzero_si512();
@@ -633,87 +541,6 @@ unsafe extern "C" fn bm25_om_scan_avx512(om: *const u64, nwords: u32, count: *mu
         om_scan_tail(om, k, nwords, (hsum_u64x8(acc) as u32, hi), count, maxbit);
     }
 }
-#[inline(always)]
-fn hmax_u8_512(v: __m512i) -> u8 {
-    unsafe {
-        let m2 = _mm256_max_epu8(_mm512_castsi512_si256(v), _mm512_extracti64x4_epi64(v, 1));
-        let m = _mm_max_epu8(_mm256_castsi256_si128(m2), _mm256_extracti128_si256(m2, 1));
-        let m = _mm_max_epu8(m, _mm_srli_si128(m, 8));
-        let m = _mm_max_epu8(m, _mm_srli_si128(m, 4));
-        let m = _mm_max_epu8(m, _mm_srli_si128(m, 2));
-        _mm_cvtsi128_si32(_mm_max_epu8(m, _mm_srli_si128(m, 1))) as u8
-    }
-}
-#[inline(always)]
-unsafe fn hmin_u16_512(v: __m512i) -> u16 {
-    unsafe {
-        let m2 = _mm256_min_epu16(_mm512_castsi512_si256(v), _mm512_extracti64x4_epi64(v, 1));
-        let m = _mm_min_epu16(_mm256_castsi256_si128(m2), _mm256_extracti128_si256(m2, 1));
-        let m = _mm_min_epu16(m, _mm_srli_si128(m, 8));
-        let m = _mm_min_epu16(m, _mm_srli_si128(m, 4));
-        _mm_cvtsi128_si32(_mm_min_epu16(m, _mm_srli_si128(m, 2))) as u16
-    }
-}
-#[inline(never)]
-#[target_feature(
-    enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
-)]
-unsafe extern "C" fn bm25_postw_stats_avx512(
-    bound: *const u8,
-    tf: *const u8,
-    n: u32,
-    max_bound: *mut u8,
-    nnib: *mut u32,
-    nesc: *mut u32,
-) {
-    unsafe {
-        let v1 = _mm512_set1_epi8(1);
-        let v17 = _mm512_set1_epi8(17);
-        let mut vmax = _mm512_set1_epi8(*max_bound as i8);
-        let (mut nb, mut ne, mut i) = (0u32, 0u32, 0u32);
-        while i + 64 <= n {
-            let vt = _mm512_loadu_si512(tf.add(i as usize).cast());
-            vmax = _mm512_max_epu8(vmax, _mm512_loadu_si512(bound.add(i as usize).cast()));
-            nb += _mm512_cmpgt_epu8_mask(vt, v1).count_ones();
-            ne += _mm512_cmpge_epu8_mask(vt, v17).count_ones();
-            i += 64;
-        }
-        finish_postw_stats(bound, tf, i, n, (hmax_u8_512(vmax), nb, ne), PostwOut { max_bound, nnib, nesc });
-    }
-}
-#[inline(never)]
-#[target_feature(
-    enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
-)]
-unsafe extern "C" fn bm25_bmw_minmax_avx512(
-    tf: *const u8,
-    dl: *const u16,
-    n: u32,
-    dl_unknown: c_int,
-    max_tf: *mut u8,
-    min_dl: *mut u16,
-) {
-    unsafe {
-        crate::bm25_bmw_minmax_vec_body!(
-            tf,
-            dl,
-            n,
-            dl_unknown,
-            max_tf,
-            min_dl,
-            64,
-            32,
-            _mm512_setzero_si512(),
-            _mm512_loadu_si512,
-            _mm512_max_epu8,
-            hmax_u8_512,
-            _mm512_set1_epi16(-1i16),
-            _mm512_loadu_si512,
-            _mm512_min_epu16,
-            hmin_u16_512
-        );
-    }
-}
 pub const AVX512_TABLE: SiftKernels = SiftKernels {
     popcount: bm25_popcount_avx512,
     and2: bm25_and2_avx512,
@@ -726,10 +553,5 @@ pub const AVX512_TABLE: SiftKernels = SiftKernels {
     vop: bm25_vop_avx512,
     ef_rank: bm25_ef_rank_avx512,
     tids_below: bm25_tids_below_avx512,
-    max_off: bm25_max_off_avx512,
-    grp_scan: bm25_grp_scan_avx512,
-    ef_pack: bm25_ef_pack_avx512,
     om_scan: bm25_om_scan_avx512,
-    postw_stats: bm25_postw_stats_avx512,
-    bmw_minmax: bm25_bmw_minmax_avx512,
 };

@@ -12,6 +12,7 @@
 #include "bm25/query/query.h"
 
 #include "core/cpu.h"
+#include "core/span.h"
 
 __attribute__((weak)) SiftCpu sift_cpu;
 

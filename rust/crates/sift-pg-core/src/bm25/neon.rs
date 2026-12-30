@@ -1,9 +1,8 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use crate::bm25::simd::{
-    EfPackInput, GrpScanOut, PostwOut, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT, SiftGrp, SiftKernels, and_wide_gen,
-    andnot_wide_gen, ef_rank_inline, finish_postw_stats, grp_and_count_inline, grp_and2_inline, grp_andnot_inline,
-    grp_count_mask_inline, grp_or2_inline, grp_ranks_inline, grp_scan_tail, grp_tids_inline, max_off_tail,
-    om_scan_tail, or_wide_gen, popcount_words_inline,
+    SiftGrp, SiftKernels, and_wide_gen, andnot_wide_gen, ef_rank_inline, grp_and_count_inline, grp_and2_inline,
+    grp_andnot_inline, grp_count_mask_inline, grp_or2_inline, grp_ranks_inline, grp_tids_inline, om_scan_tail,
+    or_wide_gen, popcount_words_inline,
 };
 use core::arch::aarch64::*;
 use core::ffi::c_int;
@@ -103,133 +102,8 @@ unsafe extern "C" fn bm25_tids_below_neon(t: *const u64, n: u32, lim: u64) -> u3
     }
 }
 #[inline(never)]
-unsafe extern "C" fn bm25_max_off_neon(t: *const u64, n: u32) -> u32 {
-    unsafe {
-        let mask = vdupq_n_u64(0xFFFF);
-        let mut vmax = vdupq_n_u32(1);
-        let mut i = 0u32;
-        while i + 2 <= n {
-            vmax = vmaxq_u32(vmax, vreinterpretq_u32_u64(vandq_u64(vld1q_u64(t.add(i as usize)), mask)));
-            i += 2;
-        }
-        max_off_tail(t, i, n, vmaxvq_u32(vmax))
-    }
-}
-#[inline(never)]
-unsafe extern "C" fn bm25_grp_scan_neon(
-    t: *const u64,
-    n: u32,
-    gid: u32,
-    cnt: *mut u32,
-    npages: *mut u32,
-    maxoff: *mut u32,
-) {
-    unsafe {
-        let vgid = vdupq_n_u64(u64::from(gid));
-        let m_off = vdupq_n_u64(0xFFFF);
-        let m_pg = vdupq_n_u64(SIFT_GROUP_PAGES - 1);
-        let mut vmax = vdupq_n_u32(0);
-        let mut prev_pg = vdupq_n_u64(u64::MAX);
-        let (mut j, mut np) = (0u32, 0u32);
-        while j + 2 <= n {
-            let v = vld1q_u64(t.add(j as usize));
-            let eqg = vceqq_u64(vshrq_n_u64(v, 16 + SIFT_GROUP_SHIFT as i32), vgid);
-            if vminvq_u32(vreinterpretq_u32_u64(eqg)) == 0 {
-                break;
-            }
-            vmax = vmaxq_u32(vmax, vreinterpretq_u32_u64(vandq_u64(v, m_off)));
-            let pg = vandq_u64(vshrq_n_u64(v, 16), m_pg);
-            let shifted = vextq_u64(prev_pg, pg, 1);
-            let eqp = vceqq_u64(pg, shifted);
-            np += (2u64.wrapping_sub(0u64.wrapping_sub(vaddvq_u64(eqp)))) as u32;
-            prev_pg = pg;
-            j += 2;
-        }
-        let mo = vmaxvq_u32(vmax);
-        let last = if j > 0 { vgetq_lane_u64(prev_pg, 1) as u32 } else { u32::MAX };
-        grp_scan_tail(t, j, n, gid, (np, mo, last), GrpScanOut::new(cnt, npages, maxoff));
-    }
-}
-#[inline(never)]
-unsafe extern "C" fn bm25_ef_pack_neon(
-    t: *const u64,
-    cnt: u32,
-    ob: u32,
-    x0: u64,
-    l: u32,
-    lows: *mut u8,
-    highs: *mut u8,
-) {
-    let args = EfPackInput::new(t, cnt, ob, x0, l, lows, highs);
-    unsafe {
-        let shifts = (vdupq_n_s64(i64::from(ob)), vdupq_n_s64(-i64::from(l)));
-        let k01: [u64; 2] = [0, 1];
-        crate::bm25_ef_pack_vec_body!(
-            args,
-            2,
-            (vld1q_u64, vst1q_u64, vdupq_n_u64, vld1q_u64(k01.as_ptr())),
-            (vshlq_u64, vshlq_u64, |v| vshrq_n_u64(v, 16), vandq_u64, vorrq_u64, vsubq_u64, vaddq_u64),
-            (shifts.0, shifts.1)
-        );
-    }
-}
-#[inline(never)]
 unsafe extern "C" fn bm25_om_scan_neon(om: *const u64, nwords: u32, count: *mut u32, maxbit: *mut u32) {
     unsafe { om_scan_tail(om, 0, nwords, (0, 1), count, maxbit) };
-}
-#[inline(never)]
-unsafe extern "C" fn bm25_postw_stats_neon(
-    bound: *const u8,
-    tf: *const u8,
-    n: u32,
-    max_bound: *mut u8,
-    nnib: *mut u32,
-    nesc: *mut u32,
-) {
-    unsafe {
-        let v1 = vdupq_n_u8(1);
-        let v17 = vdupq_n_u8(17);
-        let mut vmax = vdupq_n_u8(*max_bound);
-        let (mut nb, mut ne, mut i) = (0u32, 0u32, 0u32);
-        while i + 16 <= n {
-            let vt = vld1q_u8(tf.add(i as usize));
-            vmax = vmaxq_u8(vmax, vld1q_u8(bound.add(i as usize)));
-            nb += u32::from(vaddvq_u8(vshrq_n_u8(vcgtq_u8(vt, v1), 7)));
-            ne += u32::from(vaddvq_u8(vshrq_n_u8(vcgeq_u8(vt, v17), 7)));
-            i += 16;
-        }
-        finish_postw_stats(bound, tf, i, n, (vmaxvq_u8(vmax), nb, ne), PostwOut { max_bound, nnib, nesc });
-    }
-}
-#[inline(never)]
-unsafe extern "C" fn bm25_bmw_minmax_neon(
-    tf: *const u8,
-    dl: *const u16,
-    n: u32,
-    dl_unknown: c_int,
-    max_tf: *mut u8,
-    min_dl: *mut u16,
-) {
-    unsafe {
-        crate::bm25_bmw_minmax_vec_body!(
-            tf,
-            dl,
-            n,
-            dl_unknown,
-            max_tf,
-            min_dl,
-            16,
-            8,
-            vdupq_n_u8(0),
-            vld1q_u8,
-            vmaxq_u8,
-            vmaxvq_u8,
-            vdupq_n_u16(u16::MAX),
-            vld1q_u16,
-            vminq_u16,
-            vminvq_u16
-        );
-    }
 }
 pub const NEON_TABLE: SiftKernels = SiftKernels {
     popcount: bm25_popcount_neon,
@@ -243,10 +117,5 @@ pub const NEON_TABLE: SiftKernels = SiftKernels {
     vop: bm25_vop_neon,
     ef_rank: bm25_ef_rank_neon,
     tids_below: bm25_tids_below_neon,
-    max_off: bm25_max_off_neon,
-    grp_scan: bm25_grp_scan_neon,
-    ef_pack: bm25_ef_pack_neon,
     om_scan: bm25_om_scan_neon,
-    postw_stats: bm25_postw_stats_neon,
-    bmw_minmax: bm25_bmw_minmax_neon,
 };

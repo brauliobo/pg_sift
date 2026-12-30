@@ -3,7 +3,7 @@ use super::bm25_kern::{
     LUT_EXPAND, SIFT_KERN_SLOTS, SIFT_OFFMASK_WORDS, SiftBm25, SiftBm25Kernels, bm25_ub_accum_loop, tf_decode_slot,
     ub_accum_scalar_rs,
 };
-use super::bm25_kern_avx2::{attr_mask_avx2, expand_pdep_avx2, vm_pext_avx2};
+use super::bm25_kern_avx2::{attr_mask_avx2, expand_pdep_avx2};
 use core::arch::x86_64::*;
 use core::ffi::c_int;
 tf_decode_slot!(
@@ -51,11 +51,11 @@ unsafe fn chunk_tf_avx512(tf: *const u8, k: u16) -> __m512 {
         _mm512_cvtepi32_ps(_mm512_cvtepu8_epi32(_mm_shuffle_epi8(_mm_loadu_si128(tf.cast()), ctl)))
     }
 }
-#[inline]
+#[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
-unsafe fn bm25_accum_inner_avx512(
+unsafe extern "C" fn bm25_sel_avx512(
     scores: *mut f32,
     mask: *const u64,
     cand: *const u64,
@@ -69,7 +69,7 @@ unsafe fn bm25_accum_inner_avx512(
         let one = _mm512_set1_ps(1.0);
         let mut r = 0usize;
         for_each_chunk_avx512!(mask, npages, |s, k| {
-            let active = if !cand.is_null() { k & ((*cand.add(s >> 6) >> (s & 63)) as u16) } else { k };
+            let active = k & ((*cand.add(s >> 6) >> (s & 63)) as u16);
             if active != 0 {
                 let tf_vec = if tf.is_null() { one } else { chunk_tf_avx512(tf.add(r), k) };
                 let denom = _mm512_maskz_add_ps(active, tf_vec, _mm512_load_ps(knorm.add(s)));
@@ -84,35 +84,6 @@ unsafe fn bm25_accum_inner_avx512(
         });
         r as i32
     }
-}
-#[inline(never)]
-#[target_feature(
-    enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
-)]
-unsafe extern "C" fn bm25_accum_avx512(
-    scores: *mut f32,
-    mask: *const u64,
-    npages: c_int,
-    tf: *const u8,
-    knorm: *const f32,
-    w: f32,
-) -> c_int {
-    unsafe { bm25_accum_inner_avx512(scores, mask, core::ptr::null(), npages, tf, knorm, w) }
-}
-#[inline(never)]
-#[target_feature(
-    enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
-)]
-unsafe extern "C" fn bm25_sel_avx512(
-    scores: *mut f32,
-    mask: *const u64,
-    cand: *const u64,
-    npages: c_int,
-    tf: *const u8,
-    knorm: *const f32,
-    w: f32,
-) -> c_int {
-    unsafe { bm25_accum_inner_avx512(scores, mask, cand, npages, tf, knorm, w) }
 }
 #[inline(never)]
 #[target_feature(
@@ -216,12 +187,10 @@ pub(crate) const BM25_TABLE_AVX512: SiftBm25Kernels = SiftBm25Kernels {
     expand: expand_pdep_avx2,
     tf_decode: tf_decode_avx512,
     knorm: knorm_avx512,
-    bm25_accum: bm25_accum_avx512,
     bm25_sel: bm25_sel_avx512,
     prune_gt: prune_gt_avx512,
     max_merge: max_merge_avx512,
     ub_accum: ub_accum_avx512,
     select_gt: select_gt_avx512,
-    vm_allvisible: vm_pext_avx2,
     attr_mask: attr_mask_avx2,
 };

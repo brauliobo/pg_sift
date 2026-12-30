@@ -112,7 +112,7 @@ fill_garbage(SiftRng *r, void *p, size_t n)
 	}
 }
 
-/* knorm, bm25_accum, max_merge, select_gt on one random page run */
+/* knorm, bm25_sel, max_merge, select_gt on one random page run */
 static void
 check_mask_kernels(SiftRng *r)
 {
@@ -173,21 +173,21 @@ check_mask_kernels(SiftRng *r)
 			FAIL("knorm mismatch on %s\n", tabs[t].name);
 	}
 
-	/* bm25_accum */
+	/* bm25_sel with every slot selected */
 	memcpy(ref, sc0, nslots * 4);
-	if (sift_kernels_scalar.bm25_accum(ref, mask, npages, tf1 ? NULL : tf, kn, w) != pop)
-		FAIL("bm25_accum scalar count\n");
+	if (sift_kernels_scalar.bm25_sel(ref, mask, mask, npages, tf1 ? NULL : tf, kn, w) != pop)
+		FAIL("bm25_sel of all slots: scalar count\n");
 	for (int s = 0; s < nslots; s++)
 		if (mask[s / 64] >> (s % 64) & 1)
 			valid &= isfinite(ref[s]) && ref[s] >= 0;
 	if (!valid)
-		FAIL("bm25_accum non-finite score (k1 %g b %g avgdl %g w %g)\n", bm.k1, bm.b, bm.avgdl, w);
+		FAIL("bm25_sel of all slots: non-finite score (k1 %g b %g avgdl %g w %g)\n", bm.k1, bm.b, bm.avgdl, w);
 	for (int t = 1; t < ntabs; t++)
 	{
 		memcpy(out, sc0, nslots * 4);
-		if (tabs[t].k->bm25_accum(out, mask, npages, tf1 ? NULL : tf, kn, w) != pop ||
+		if (tabs[t].k->bm25_sel(out, mask, mask, npages, tf1 ? NULL : tf, kn, w) != pop ||
 			memcmp(out, ref, nslots * 4))
-			FAIL("bm25_accum mismatch on %s\n", tabs[t].name);
+			FAIL("bm25_sel of all slots: mismatch on %s\n", tabs[t].name);
 	}
 
 	/* bm25_sel and prune_gt on a random subset of the slots (cand may reach past mask) */
@@ -333,12 +333,9 @@ check_misc(SiftRng *r)
 	uint64		base[16],
 				emask[16],
 				outr[16],
-				outs[16],
-				pm[4],
-				pr[4];
+				outs[16];
 	uint64	   *rb;
-	uint8		vm[64],
-				bounds[304];
+	uint8		bounds[304];
 	float4		ubr[304],
 				ubs[304],
 				ub0[304],
@@ -366,18 +363,6 @@ check_misc(SiftRng *r)
 	for (int t = 1; t < ntabs; t++)
 		if (tabs[t].k->expand(outs, emask, base, rb, bit0, nwords) != popcount_words(outr, nwords) || memcmp(outs, outr, nwords * 8))
 			FAIL("expand mismatch on %s\n", tabs[t].name);
-
-	fill_garbage(r, vm, 64);
-	sift_kernels_scalar.vm_allvisible(pr, vm);
-	for (int i = 0; i < 256; i++)
-		if ((pr[i / 64] >> (i % 64) & 1) != ((vm[i / 4] >> (i % 4 * 2)) & 1))
-			FAIL("vm_allvisible scalar bit %d\n", i);
-	for (int t = 1; t < ntabs; t++)
-	{
-		tabs[t].k->vm_allvisible(pm, vm);
-		if (memcmp(pm, pr, 32))
-			FAIL("vm_allvisible mismatch on %s\n", tabs[t].name);
-	}
 
 	for (int i = 0; i < n + off; i++)
 	{
@@ -434,7 +419,7 @@ check_bound(SiftRng *r, int n, bool same)
 		}
 		b = sift_kern_bound_u8(&ref, tf, dl);
 
-		sift_kernels_scalar.bm25_accum(sc, mask, 1, &tf, kn, w);
+		sift_kernels_scalar.bm25_sel(sc, mask, mask, 1, &tf, kn, w);
 		sift_kernels_scalar.ub_accum(&ub, &b, sift_kern_ub_weight(w, now.avgdl, ref.avgdl, n), 1);
 	}
 	if (!(sc[0] <= ub))
@@ -550,11 +535,11 @@ grid_worker(void *arg)
 		{
 			memset(tf, tfv, 65536);
 			memset(ref, 0, 65536 * 4);
-			sift_kernels_scalar.bm25_accum(ref, mask, npages, tf, kn, w);
+			sift_kernels_scalar.bm25_sel(ref, mask, mask, npages, tf, kn, w);
 			for (int t = 1; t < ntabs; t++)
 			{
 				memset(out, 0, 65536 * 4);
-				tabs[t].k->bm25_accum(out, mask, npages, tf, kn, w);
+				tabs[t].k->bm25_sel(out, mask, mask, npages, tf, kn, w);
 				if (memcmp(out, ref, 65536 * 4))
 					FAIL("grid bm25 mismatch on %s (tf %d)\n", tabs[t].name, tfv);
 			}

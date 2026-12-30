@@ -1,8 +1,7 @@
 use crate::bm25_kern::{
-    SiftBm25, SiftBm25Kernels, SiftTfPos, attr_mask_scalar_rs, bm25_accum_scalar_rs, bm25_sel_scalar_rs,
-    expand_scalar_rs, knorm_scalar_rs, max_merge_scalar_rs, prune_gt_scalar_rs, select_gt_scalar_rs, sift_kernels_avx2,
-    sift_kernels_avx2_nopdep, sift_kernels_avx512, sift_kernels_neon, tf_decode_scalar_rs, ub_accum_scalar_rs,
-    vm_scalar_rs,
+    SiftBm25, SiftBm25Kernels, SiftTfPos, attr_mask_scalar_rs, bm25_sel_scalar_rs, expand_scalar_rs, knorm_scalar_rs,
+    max_merge_scalar_rs, prune_gt_scalar_rs, select_gt_scalar_rs, sift_kernels_avx2, sift_kernels_avx2_nopdep,
+    sift_kernels_avx512, sift_kernels_neon, tf_decode_scalar_rs, ub_accum_scalar_rs,
 };
 use core::ffi::c_int;
 use core::ptr;
@@ -52,13 +51,11 @@ pub static sift_kernels_scalar: SiftBm25Kernels = SiftBm25Kernels {
     expand: expand_scalar_rs,
     tf_decode: tf_decode_scalar_rs,
     knorm: knorm_scalar_rs,
-    bm25_accum: bm25_accum_scalar_rs,
     bm25_sel: bm25_sel_scalar_rs,
     prune_gt: prune_gt_scalar_rs,
     max_merge: max_merge_scalar_rs,
     ub_accum: sift_kern_ub_accum,
     select_gt: select_gt_scalar_rs,
-    vm_allvisible: vm_scalar_rs,
     attr_mask: attr_mask_scalar_rs,
 };
 #[unsafe(no_mangle)]
