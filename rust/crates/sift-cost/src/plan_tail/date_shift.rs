@@ -2,15 +2,13 @@
 
 use super::host::*;
 use sift_abi::pg::USECS_PER_DAY;
+use sift_plan_ir::unnest_abi_consts::{SIFT_DATEBIN_MONTH_DAY_MAX, SIFT_DATEBIN_MONTH_DAY_MIN};
 
 /// Extension ops in `date_shift.c`.
 pub(crate) const DS_EXT_PLAN_INFO: u32 = 1;
 pub(crate) const DS_EXT_DATE_IN_RANGE: u32 = 2;
 pub(crate) const DS_EXT_APPEND_AND: u32 = 3;
 pub(crate) const DS_EXT_PLACE_KEYS: u32 = 4;
-
-const DATEBIN_MONTH_DAY_MIN: i64 = -2_451_544;
-const DATEBIN_MONTH_DAY_MAX: i64 = 2_147_483_647;
 
 fn op_date_kind<H: PlanTailHost>(h: &H, op: u64) -> Result<u64, H::Error> {
     let oi = h.op_info(op)?;
@@ -274,8 +272,8 @@ fn date_shift_safe_to_place<H: PlanTailHost>(
     let baserestrict = plan_info[1];
     let out_exprs = plan_info[2];
     let has_parent_root = plan_info[3] != 0;
-    let lo = DATEBIN_MONTH_DAY_MIN + max_days + 2;
-    let hi = DATEBIN_MONTH_DAY_MAX - max_days - 2;
+    let lo = i64::from(SIFT_DATEBIN_MONTH_DAY_MIN) + max_days + 2;
+    let hi = i64::from(SIFT_DATEBIN_MONTH_DAY_MAX) - max_days - 2;
     let qi = h.query_info(q)?;
     if lo <= hi {
         let mut quals = 0u64;
