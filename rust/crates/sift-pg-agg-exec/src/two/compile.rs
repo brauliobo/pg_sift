@@ -364,7 +364,7 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-unsafe fn key_index_of(t: &CTwoPlan, sref: u32) -> Result<c_int, SiftError> {
+fn key_index_of(t: &CTwoPlan, sref: u32) -> Result<c_int, SiftError> {
     let group_position = super::ops::group_index(t.root.cast(), u64::from(sref))?;
     Ok(group_position as c_int)
 }

@@ -17,7 +17,7 @@ use crate::two::plan_exports::{sift_rs_two_format_agg_label, sift_rs_two_reduce_
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_host::SiftError;
-unsafe fn stripped(mut e: *mut u8) -> Result<*mut u8, SiftError> {
+fn stripped(mut e: *mut u8) -> Result<*mut u8, SiftError> {
     while !e.is_null() && matches!(node_tag(e.cast()), PWT_TAG_RELABEL | PWT_TAG_PHV) {
         e = u64_p(node_fields(22, e)?[0]);
     }
@@ -105,7 +105,7 @@ unsafe fn expr_label(sub: *mut u8, e_in: *mut u8) -> Result<String, SiftError> {
         ))
     }
 }
-unsafe fn arm_col(t: &CTwoPlan, a: &CTwoArm, e: *const u8) -> Result<*mut u8, SiftError> {
+fn arm_col(t: &CTwoPlan, a: &CTwoArm, e: *const u8) -> Result<*mut u8, SiftError> {
     if node_tag(e.cast()) != PWT_TAG_VAR {
         return Ok(ptr::null_mut());
     }

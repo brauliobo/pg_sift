@@ -73,7 +73,7 @@ unsafe fn strip_domain_relabel(n: *mut sift_abi::PgNode) -> Result<*mut c_void, 
     }
     Ok(n.cast())
 }
-unsafe fn index_operand_ok(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+fn index_operand_ok(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let tag = node_tag(n.cast());
     if tag == PWT_TAG_CONST {
         return Ok(node_fields(1, n.cast())?[1] == 0);

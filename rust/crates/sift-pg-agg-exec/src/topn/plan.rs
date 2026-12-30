@@ -155,7 +155,7 @@ pub unsafe fn sift_agg_topn_tournament_keys_ok(spec: *const CSiftAggTopNSpec) ->
         true
     }
 }
-unsafe fn count_param(mut n: *const c_void) -> Result<*const c_void, SiftError> {
+fn count_param(mut n: *const c_void) -> Result<*const c_void, SiftError> {
     if node_tag(n.cast()) == PWT_TAG_FUNCEXPR {
         let ff = node_fields(4, n.cast())?;
         let fid = ff[0] as u32;
@@ -176,7 +176,7 @@ unsafe fn count_ok(n: *const c_void) -> Result<bool, SiftError> {
     if node_tag(n.cast()) == PWT_TAG_CONST {
         return Ok((node_fields(1, n.cast())?[0] as u32) == INT8OID);
     }
-    let prm = unsafe { count_param(n)? };
+    let prm = count_param(n)?;
     if prm.is_null() {
         return Ok(false);
     }
