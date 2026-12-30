@@ -80,8 +80,11 @@ unsafe extern "C" {
 }
 pub fn sql_scan_counters(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let reset = arg_bool(fcinfo, 0)?;
-    let mut cc = sift_pg_base::req!(requests::CacheStats; reset: reset);
-    cc.call()?;
+    let cc = requests::CacheStats {
+        reset,
+        ..Default::default()
+    }
+    .run()?;
     let kernel = cc.count;
     let st = unsafe {
         let st = sift_f2_scan_stats;
@@ -161,8 +164,11 @@ pub fn sql_plan_cache_drop(_fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
 }
 pub fn sql_scan_owns_cddir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
-    let mut c = sift_pg_base::req!(requests::ScanPlan; relation: (rel.raw()).cast());
-    c.call()?;
+    let c = requests::ScanPlan {
+        relation: (rel.raw()).cast(),
+        ..Default::default()
+    }
+    .run()?;
     let plan = unsafe { &*c.plan.cast::<CPlanSnap>() };
     let mut indexed = false;
     let mut complete = true;
@@ -181,9 +187,12 @@ pub fn sql_plan_snapshot(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
     let rel = open_idx_share_nolock(fcinfo)?;
     let rsi = srf_begin(fcinfo)?;
     let cx = pg_xact_ctx(0)?.cur_cx;
-    let mut c =
-        sift_pg_base::req!(requests::PlanCache; relation: (rel.raw()).cast(), context: (cx).cast());
-    c.call()?;
+    let c = requests::PlanCache {
+        relation: (rel.raw()).cast(),
+        context: (cx).cast(),
+        ..Default::default()
+    }
+    .run()?;
     let snap = unsafe { &*c.plan.cast::<CPlanSnap>() };
     let mut nparts = 0i64;
     for i in 0..snap.npartitions as usize {
@@ -206,8 +215,14 @@ pub fn sql_f2_init(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         REL_CLOSE_INDEX,
         LOCK_NO,
     )?;
-    let mut c = sift_pg_base::req!(requests::InitMeta; relation: (rel.raw()).cast(), kind: F2T_AM_COL, major: 0, minor: 0x5EED, flags: F2T_META_FLAG_UNKEYED);
-    c.call()?;
+    requests::InitMeta {
+        relation: (rel.raw()).cast(),
+        kind: F2T_AM_COL,
+        major: 0,
+        minor: 0x5EED,
+        flags: F2T_META_FLAG_UNKEYED,
+    }
+    .run()?;
     Ok(SqlRet::Void)
 }
 pub fn sql_meta_resize(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
@@ -267,29 +282,35 @@ pub fn sql_f2_scopes(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     )?;
     Ok(SqlRet::i64(ver as i64))
 }
+pub(super) fn read_scope_refs(
+    rel: *mut HostRel,
+    meta: &sift_f2_manifest::wire::SiftColMetaPageData,
+) -> Result<Vec<CScopeRef>, SiftError> {
+    let c = requests::ReadScopes {
+        relation: rel.cast(),
+        meta: (&raw const *meta).cast::<u8>().cast_mut(),
+        ..Default::default()
+    }
+    .run()?;
+    let n = c.count as usize;
+    if n == 0 || c.scopes.is_null() {
+        return Ok(Vec::new());
+    }
+    let ptr: *const CScopeRef = c.scopes.cast();
+    Ok(unsafe { sift_pg_base::guard::opt_slice(ptr, n) }.to_vec())
+}
 pub fn sql_f2_scope_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let rsi = srf_begin(fcinfo)?;
     let m = col_meta_read(rel.raw())?;
-    let mut c = sift_pg_base::req!(requests::ReadScopes; relation: (rel.raw()).cast(), meta: ((&raw const m).cast_mut()).cast());
-    c.call()?;
-    let n = c.count as usize;
-    if n > 0 && !c.scopes.is_null() {
-        let refs = unsafe {
-            {
-                let ptr: *const CScopeRef = c.scopes.cast();
-                sift_pg_base::guard::opt_slice(ptr, n)
-            }
-        };
-        for r in refs {
-            let v = [
-                d_i32(i32::from(r.scope_ord)),
-                d_i32(i32::from(r.flags)),
-                d_i64(i64::from(r.header_blk)),
-                d_i64(r.meta_gen as i64),
-            ];
-            srf_put(rsi.cast(), &v, &[false; 4])?;
-        }
+    for r in read_scope_refs(rel.raw(), &m)? {
+        let v = [
+            d_i32(i32::from(r.scope_ord)),
+            d_i32(i32::from(r.flags)),
+            d_i64(i64::from(r.header_blk)),
+            d_i64(r.meta_gen as i64),
+        ];
+        srf_put(rsi.cast(), &v, &[false; 4])?;
     }
     Ok(SqlRet::Void)
 }
@@ -513,7 +534,10 @@ pub fn sql_f2_split(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let lo = arg_bound_rs(fcinfo, 2)?;
     let sp = encode_key(arg_i64(fcinfo, 3)?);
-    let mut c = sift_pg_base::req!(requests::SplitManifest; relation: (rel.raw()).cast());
+    let mut c = requests::SplitManifest {
+        relation: (rel.raw()).cast(),
+        ..Default::default()
+    };
     c.part_id = arg_i64(fcinfo, 1)? as u64;
     c.low = lo.as_ptr().cast_mut().cast();
     c.high = sp.as_ptr().cast_mut().cast();
@@ -528,7 +552,10 @@ pub fn sql_f2_split_many(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
     let step = arg_i64(fcinfo, 4)?;
     for i in 1..=n {
         let sp = encode_key(i64::from(i) * step);
-        let mut c = sift_pg_base::req!(requests::SplitManifest; relation: (rel.raw()).cast());
+        let mut c = requests::SplitManifest {
+            relation: (rel.raw()).cast(),
+            ..Default::default()
+        };
         c.part_id = id;
         c.low = lo.as_ptr().cast_mut().cast();
         c.high = sp.as_ptr().cast_mut().cast();
@@ -542,7 +569,10 @@ pub fn sql_f2_merge(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let a = arg_bound_rs(fcinfo, 2)?;
     let b = arg_bound_rs(fcinfo, 4)?;
-    let mut c = sift_pg_base::req!(requests::MergeManifest; relation: (rel.raw()).cast());
+    let mut c = requests::MergeManifest {
+        relation: (rel.raw()).cast(),
+        ..Default::default()
+    };
     c.left_id = arg_i64(fcinfo, 1)? as u64;
     c.left_key = a.as_ptr().cast_mut().cast();
     c.right_id = arg_i64(fcinfo, 3)? as u64;

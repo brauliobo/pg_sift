@@ -52,19 +52,20 @@ fn sift_tier_cache_alloc_host() -> *mut CSiftTierCache {
             return ptr::null_mut();
         };
         let c = c_raw.cast::<CSiftTierCache>();
-        (*c).cx = cx;
+        let cr = &mut *c;
+        cr.cx = cx;
         if let Ok(cl_raw) =
             crate::f2::storage::common::pg_alloc_in(cx, size_of::<TierCacheCleanup>(), true)
         {
             let cl = cl_raw.cast::<TierCacheCleanup>();
             (*cl).cache = c;
-            (*c).cleanup = cl.cast();
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let _ = crate::f2::storage::col_delta::sift_host_mcxt_register_cb(
-                cx,
-                tier_cache_reset_cb,
-                cl.cast(),
-                &mut eb,
+            cr.cleanup = cl.cast();
+            let _ = sift_pg_base::host_result!(
+                crate::f2::storage::col_delta::sift_host_mcxt_register_cb(
+                    cx,
+                    tier_cache_reset_cb,
+                    cl.cast(),
+                )
             );
         }
         c
@@ -72,8 +73,9 @@ fn sift_tier_cache_alloc_host() -> *mut CSiftTierCache {
 }
 unsafe fn sift_tier_cache_free_host(c: *mut CSiftTierCache) {
     unsafe {
-        if !(*c).cleanup.is_null() {
-            (*(*c).cleanup.cast::<TierCacheCleanup>()).cache = ptr::null_mut();
+        let cr = &*c;
+        if !cr.cleanup.is_null() {
+            (*cr.cleanup.cast::<TierCacheCleanup>()).cache = ptr::null_mut();
         }
         crate::f2::storage::tier::cache::tier_cache_destroy_rs(c);
         crate::c::sift_host_free(c);
@@ -88,16 +90,17 @@ unsafe fn quota_slot_find(
         let start = (hash as u32 as usize) % TIER_QUOTA_SLOTS;
         for k in 0..TIER_QUOTA_SLOTS {
             let s = slots.add((start + k) % TIER_QUOTA_SLOTS);
-            if (*s).hash == hash {
+            let sr = &mut *s;
+            if sr.hash == hash {
                 return s;
             }
-            if (*s).hash == 0 {
+            if sr.hash == 0 {
                 if !create {
                     return ptr::null_mut();
                 }
-                (*s).hash = hash;
-                (*s).bytes = 0;
-                (*s).inited = false;
+                sr.hash = hash;
+                sr.bytes = 0;
+                sr.inited = false;
                 return s;
             }
         }

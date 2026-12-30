@@ -3,7 +3,7 @@ use sift_abi::handles::{ArrayIteratorData, Const, Jsonb};
 use sift_abi::{SiftErrBuf, SiftStatus};
 mod catalog;
 use catalog::*;
-mod relations;
+pub(super) mod relations;
 use relations::*;
 mod tuples;
 use tuples::*;
@@ -108,7 +108,6 @@ leaf_request!(MemPressure(oid0, arg0, flag0), sift_pg_f2agg_mem_pressure, in arg
 leaf_request!(SiftPreaggStatAdd(value0), sift_pg_f2agg_sift_preagg_stat_add, in value0: u64);
 leaf_request!(TableClose(arg0), sift_pg_f2agg_table_close, in arg0: *mut sift_abi::HostRel, in index0: i32);
 leaf_request!(ConstructArray(arg0, oid1, index0), sift_pg_f2agg_get_typlenbyvalalign_32_2, in arg0: *mut u64, out value0: u64, in oid1: u32, in index0: i32);
-leaf_request!(NumericPlaceholder, sift_pg_f2agg_direct_function_call1_33_4_5, out value0: u64);
 leaf_request!(TryIndexOpenNowait, sift_pg_f2agg_try_index_open_nowait, out arg0: *mut c_void, in oid1: u32, in index0: i32, out flag0: bool);
 leaf_request!(DatumGetArrayTypeP, sift_pg_f2agg_datum_get_array_type_p, out arg0: *mut u64, out arg1: *mut bool, in value0: u64, out oid0: u32, out index0: i32);
 leaf_request!(PgstatCountIndexScan, sift_pg_f2agg_pgstat_count_index_scan, in arg0: *mut sift_abi::HostRel);
@@ -153,7 +152,7 @@ pub unsafe fn f2s_pg_datum_op(
     let status = unsafe {
         match op {
             6 => return sift_pg_f2agg_ereport_25_5(err),
-            7 => sift_pg_f2agg_cstring_to_text(s.cast_mut().cast(), &raw mut datum, i0, false, err),
+            7 => sift_pg_f2agg_cstring_to_text(s.cast_mut(), &raw mut datum, i0, false, err),
             0 => sift_pg_f2agg_direct_function_call1(&raw mut datum, fval, err),
             1 => sift_pg_f2agg_f4_datum(&raw mut datum, fval, err),
             2 => sift_pg_f2agg_direct_function_call1_33_4(&raw mut datum, fval, err),
@@ -250,8 +249,6 @@ pub use catalog::sift_pg_f2agg_table_open as table_open;
 pub use catalog::sift_pg_f2agg_try_index_open_nowait as try_index_open_nowait;
 pub use relations::sift_pg_f2agg_check_for_interrupts as check_for_interrupts;
 pub use relations::sift_pg_f2agg_ereport as ereport;
-pub use relations::sift_pg_f2agg_ereport_25_5 as ereport_25_5;
-pub use relations::sift_pg_f2agg_err_rethrow as err_rethrow;
 pub use relations::sift_pg_f2agg_float_overflow_error as float_overflow_error;
 pub use relations::sift_pg_f2agg_get_typlenbyval as get_typlenbyval;
 pub use relations::sift_pg_f2agg_pg_pp_note_stat_impl as pg_pp_note_stat_impl;
@@ -259,7 +256,6 @@ pub use relations::sift_pg_f2agg_pg_pp_note_stat_impl_24_7 as pg_pp_note_stat_im
 pub use relations::sift_pg_f2agg_phase_inputs as phase_inputs;
 pub use relations::sift_pg_f2agg_sift_el_add as sift_el_add;
 pub use relations::sift_pg_f2agg_sift_fail_corrupt as sift_fail_corrupt;
-pub use relations::sift_pg_f2agg_sift_invariant as sift_invariant;
 pub use relations::sift_pg_f2agg_sift_testing as sift_testing;
 pub use relations::sift_pg_f2agg_stat_add as stat_add;
 pub use relations::sift_pg_f2agg_value as value;

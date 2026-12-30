@@ -21,14 +21,14 @@ use crate::f2::storage::test_sql::common::{
 };
 use crate::f2::storage::test_sql::format_vis_zone::CF2tColSchema;
 use crate::f2::storage::test_sql::host::{
-    LOCK_ACCESS_SHARE, LOCK_NO, RelGuard, SqlRet, arg_opt_i64, check_st, d_bool, d_i32, d_i64,
-    datum_itemptr, datum_payload_text, datum_record, datum_text, pg_xact_ctx, srf_begin, srf_put,
+    LOCK_ACCESS_SHARE, LOCK_NO, RelGuard, SqlRet, arg_opt_i64, d_bool, d_i32, d_i64, datum_itemptr,
+    datum_payload_text, datum_record, datum_text, pg_xact_ctx, srf_begin, srf_put,
 };
 use crate::f2::storage::test_sql::requests;
 use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 const F2T_COLT_NUMERIC: u8 = 7;
 use crate::f2::storage::abi::consts::F2T_DV_MASK_WORDS;
@@ -122,8 +122,11 @@ pub fn sql_f2_check(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
 }
 pub fn sql_f2_check_keys(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
-    let mut c = sift_pg_base::req!(requests::CheckKeys; relation: (rel.raw()).cast());
-    c.call()?;
+    let c = requests::CheckKeys {
+        relation: (rel.raw()).cast(),
+        ..Default::default()
+    }
+    .run()?;
     let s = unsafe { sift_pg_base::cstr::cstr_lossy(c.result.cast::<c_char>()) }.into_owned();
     SqlRet::text(&s)
 }
@@ -150,7 +153,6 @@ fn leaves_of_granule(
     snap: *mut sift_abi::HostSnap,
 ) -> Result<(), SiftError> {
     let (_rec, gd, v) = open_part_granule_rs(rel, p, g)?;
-    let mut eb = SiftErrBuf::default();
     let nr = gd.nrows as usize;
     let mut tid = vec![0u64; nr];
     unsafe { sift_rs_granule_tids_head(&v, nr as c_int, tid.as_mut_ptr()) }?;
@@ -160,10 +162,9 @@ fn leaves_of_granule(
         let dg = unsafe { sift_dv_granule(dv, g) };
         if !dg.is_null() {
             let mut nd = 0u16;
-            check_st(
-                unsafe { sift_r3_dv_mask64(dg, snap, mask.as_mut_ptr(), &mut nd, &mut eb) },
-                &eb,
-            )?;
+            crate::guard::call_host(|eb| unsafe {
+                sift_r3_dv_mask64(dg, snap, mask.as_mut_ptr(), &mut nd, eb)
+            })?;
             any_dv = nd > 0;
         }
     }
@@ -173,8 +174,12 @@ fn leaves_of_granule(
         })
         .collect();
     let cur_cx = pg_xact_ctx(0)?.cur_cx;
-    let mut mc = sift_pg_base::req!(requests::MemoryContext; context: (cur_cx).cast(), name: (c"f2 test leaf value".as_ptr().cast_mut()).cast(), action: 1);
-    mc.call()?;
+    let mc = requests::MemoryContext {
+        context: (cur_cx).cast(),
+        name: (c"f2 test leaf value".as_ptr().cast_mut()).cast(),
+        action: 1,
+    }
+    .run()?;
     let row_cx = mc.context;
     let ncols = f.ncols as usize;
     let mut len_cols: Vec<Vec<i64>> = vec![Vec::new(); ncols];
@@ -329,14 +334,17 @@ pub fn sql_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         let rel = RelGuard::open_col_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_NO)?;
         let rsi = srf_begin(fcinfo)?;
         let snap = pg_xact_ctx(8)?.snap;
-        let mut fc = sift_pg_base::req!(requests::Storage; relation: (rel.raw()).cast(), kind: 1);
+        let mut fc = requests::Storage {
+            relation: (rel.raw()).cast(),
+            kind: 1,
+            ..Default::default()
+        };
         fc.call()?;
         let f2rel = &*fc.store.cast::<CSiftF2Rel>();
         fc.kind = 0;
         fc.call()?;
         let schema = &*fc.schema.cast::<CF2tColSchema>();
         let (_, entries) = read_all_partitions(rel.raw())?;
-        let mut eb = SiftErrBuf::default();
         for e in &entries {
             let parts = read_parts_vec(rel.raw(), e)?;
             let pend = pending_dead_vec_rs(rel.raw(), e, snap)?;
@@ -346,17 +354,12 @@ pub fn sql_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
                 if pd.dv_blk != INVALID_BLOCK_NUMBER {
                     let rows = dir_rows_vec(rel.raw(), p)?;
                     let mut slen = 0u32;
-                    check_st(
-                        sift_pg_base::guard::run_ffi(&mut eb, || {
-                            sift_r3_dv_read_stream(
-                                rel.raw(),
-                                (&raw const *pd).cast::<CPartDesc>(),
-                                rows.as_ptr(),
-                                &mut slen,
-                                &mut dv,
-                            )
-                        }),
-                        &eb,
+                    sift_r3_dv_read_stream(
+                        rel.raw(),
+                        (&raw const *pd).cast::<CPartDesc>(),
+                        rows.as_ptr(),
+                        &mut slen,
+                        &mut dv,
                     )?;
                 }
                 let ng = (*p).hdr.ngranules;
@@ -384,8 +387,12 @@ pub fn sql_f2_pending_dead(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
 pub fn sql_f2_array_layout(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
         let rel = RelGuard::open_col_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_NO)?;
-        let mut fc = sift_pg_base::req!(requests::Storage; relation: (rel.raw()).cast(), kind: 1);
-        fc.call()?;
+        let fc = requests::Storage {
+            relation: (rel.raw()).cast(),
+            kind: 1,
+            ..Default::default()
+        }
+        .run()?;
         let f = &*fc.store.cast::<CSiftF2Rel>();
         let ncols = f.ncols as usize;
         let parents = sift_pg_base::guard::opt_slice(f.parent, ncols);

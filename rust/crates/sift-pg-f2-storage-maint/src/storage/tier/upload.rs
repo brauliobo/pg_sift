@@ -15,7 +15,6 @@ use crate::f2::storage::tier::prefetch::{CRemoteRange, RustTierPrefetch};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_f2_tier::crypto::{SHA256_LEN, Sha256, crc32c_extend, hex_encode};
 use sift_f2_tier::wire::{SIFT_REMOTE_V2_ROOT_MAX, SIFT_TIER_OBJ_V2, SIFT_TIER_REMOTE_ONLY};
 use sift_host::SiftError;
@@ -186,13 +185,10 @@ fn digest_stored(
     unsafe {
         let mut buf = vec![0u8; SIFT_TIER_CHUNK.min(len.max(1)) as usize];
         let mut hasher = Sha256::new();
-        let (mut crc, mut off) = (0u32, 0u64);
-        let mut rc = SIFT_TIER_OK;
-        while off < len && rc == SIFT_TIER_OK {
+        let (mut crc, mut rc) = (0u32, SIFT_TIER_OK);
+        for off in (0..len).step_by(SIFT_TIER_CHUNK as usize) {
             let n = SIFT_TIER_CHUNK.min(len - off);
-            let mut eb = SiftErrBuf::default();
-            let ist = sift_host_check_interrupts(&mut eb);
-            sift_pg_base::pg::error::check_status(ist, &eb)?;
+            sift_pg_base::host_result!(sift_host_check_interrupts())?;
             rc = sift_r3_be_get_try(be, key, off, n, buf.as_mut_ptr().cast(), tier_err)?;
             if rc != SIFT_TIER_OK {
                 break;
@@ -200,7 +196,6 @@ fn digest_stored(
             let chunk = &buf[..(n as usize)];
             hasher.update(chunk);
             crc = crc32c_extend(crc, chunk);
-            off += n;
         }
         *sha_out = hasher.finalize();
         *crc_out = crc;

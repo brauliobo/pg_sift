@@ -652,8 +652,12 @@ pub fn sql_f2_pull(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let group_att = arg_i32(fcinfo, 4)?;
         let (children, _) = arg_array_copy::<i32>(fcinfo, 5)?;
         let epreds = arg_text_array(fcinfo, 6)?;
-        let mut rc = sift_pg_base::req!(requests::Storage; relation: (index.raw()).cast(), kind: 0);
-        rc.call()?;
+        let rc = requests::Storage {
+            relation: (index.raw()).cast(),
+            kind: 0,
+            ..Default::default()
+        }
+        .run()?;
         let schema = &*rc.schema.cast::<CF2tColSchema>();
         let first = rc.first.cast::<c_int>();
         let nleaves = rc.leaves.cast::<c_int>();
@@ -673,13 +677,21 @@ pub fn sql_f2_pull(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
             return Err(err_msg(format!("unknown mode \"{mode}\"")));
         }
         let snap = pg_xact_ctx(8)?.snap;
-        let mut bc = sift_pg_base::req!(requests::BeginPull; relation: (index.raw()).cast(), snapshot: (snap).cast(), spec: ((&raw const t.spec).cast_mut()).cast());
-        bc.call()?;
+        let bc = requests::BeginPull {
+            relation: (index.raw()).cast(),
+            snapshot: (snap).cast(),
+            spec: ((&raw const t.spec).cast_mut()).cast(),
+            ..Default::default()
+        }
+        .run()?;
         let pull = bc.pull;
         let run_res = (|| -> Result<CF2tPullStats, SiftError> {
             loop {
-                let mut nc = sift_pg_base::req!(requests::NextPull; pull: (pull).cast());
-                nc.call()?;
+                let nc = requests::NextPull {
+                    pull: (pull).cast(),
+                    ..Default::default()
+                }
+                .run()?;
                 if nc.batch.is_null() {
                     break;
                 }
@@ -688,7 +700,9 @@ pub fn sql_f2_pull(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
             }
             Ok(*sift_f2_pull_stats(pull).cast::<CF2tPullStats>())
         })();
-        let mut ec = sift_pg_base::req!(requests::EndPull; pull: (pull).cast());
+        let mut ec = requests::EndPull {
+            pull: (pull).cast(),
+        };
         let _ = ec.call();
         let st = run_res?;
         let groups_str = t.groups_text();

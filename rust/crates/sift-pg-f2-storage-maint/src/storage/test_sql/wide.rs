@@ -22,13 +22,13 @@ use crate::f2::storage::test_sql::common::{
 };
 use crate::f2::storage::test_sql::host::{
     BUF_LOCK_EXCL, BufPin, LOCK_ACCESS_SHARE, RelGuard, SqlRet, arg_bool, arg_bytes, arg_i64,
-    arg_string, check_st, d_bool, d_i32, d_i64, err_msg, srf_begin, srf_put,
+    arg_string, d_bool, d_i32, d_i64, err_msg, srf_begin, srf_put,
 };
 use crate::f2::storage::test_sql::requests;
 use core::mem::{offset_of, size_of};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_part::wide::SiftWideMeta;
 use sift_f2_wire::tags::part_hdr::{SiftSecBlockDesc, SiftSecBlockHdr};
 use sift_host::SiftError;
@@ -112,18 +112,15 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
         let mut residual_bytes = 0i64;
         let mut recon_ok = true;
         for_each_part_rs(rel.raw(), |e, pd| {
-            let mut raw_pin = ptr::null_mut();
-            let mut eb = SiftErrBuf::zero();
-            let st = {
+            let raw_pin = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
                 sift_rs_f2_scan_pin(
                     rel.raw(),
                     (&raw const *pd).cast::<CPartDesc>(),
                     e.part_id as u32,
-                    &mut raw_pin,
-                    &mut eb,
+                    out,
+                    eb,
                 )
-            };
-            check_st(st, &eb)?;
+            })?;
             let mut hc = requests::HoldPin::default();
             hc.part = raw_pin.cast();
             hc.call()?;
@@ -169,23 +166,18 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                         let mut out_ptr = ptr::null_mut();
                         let mut out_len = 0usize;
                         let mut out_cap = 0usize;
-                        let mut reb = SiftErrBuf::zero();
-                        let rst = {
-                            sift_pg_base::guard::run_ffi(&mut reb, || {
-                                sift_rs_dyn_reconstruct_jsonb(
-                                    dp.cast(),
-                                    0,
-                                    &mut found,
-                                    &mut out_ptr,
-                                    &mut out_len,
-                                    &mut out_cap,
-                                )
-                            })
-                        };
+                        let res = sift_rs_dyn_reconstruct_jsonb(
+                            dp.cast(),
+                            0,
+                            &mut found,
+                            &mut out_ptr,
+                            &mut out_len,
+                            &mut out_cap,
+                        );
                         if !out_ptr.is_null() {
                             sift_rs_cc_buf_free(out_ptr, out_len, out_cap);
                         }
-                        check_st(rst, &reb)?;
+                        res?;
                         if !found {
                             recon_ok = false;
                         }
@@ -193,7 +185,10 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                 }
                 Ok(())
             })();
-            let mut uc = sift_pg_base::req!(requests::Unhold; handle: (pin).cast());
+            let mut uc = requests::Unhold {
+                handle: (pin).cast(),
+                ..Default::default()
+            };
             let _ = uc.call();
             inner
         })?;

@@ -15,15 +15,15 @@ use crate::f2::storage::test_sql::common::{
     splitmix_next,
 };
 use crate::f2::storage::test_sql::host::{
-    SqlRet, arg_array_copy, arg_bool, arg_f64, arg_i32, arg_i64, arg_string, check_st, err_msg,
-    err_param, pg_xact_ctx,
+    SqlRet, arg_array_copy, arg_bool, arg_f64, arg_i32, arg_i64, arg_string, err_msg, err_param,
+    pg_xact_ctx,
 };
 use crate::f2::storage::test_sql::requests;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_GRANULE_ROWS;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_part::point_dir::{PointCol, PointHdr};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
@@ -83,8 +83,12 @@ fn verdict_name(v: ZoneVerdict) -> &'static str {
     }
 }
 fn col_rel_schema(rel: *mut HostRel) -> Result<&'static CF2tColSchema, SiftError> {
-    let mut c = sift_pg_base::req!(requests::Storage; relation: (rel).cast(), kind: 0);
-    c.call()?;
+    let c = requests::Storage {
+        relation: (rel).cast(),
+        kind: 0,
+        ..Default::default()
+    }
+    .run()?;
     let schema = c.schema.cast::<CF2tColSchema>();
     if schema.is_null() {
         return Err(err_msg("missing SiftColSchema"));
@@ -435,20 +439,16 @@ fn call_point_dir_build(
 ) -> Result<bool, SiftError> {
     out.len = 0;
     let mut built = false;
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
-            sift_rs_point_dir_build(
-                (&raw const *rows).cast(),
-                gstart.as_ptr(),
-                (gstart.len() - 1) as i32,
-                part_bytes,
-                (&raw mut *out).cast(),
-                &mut built,
-            )
-        })
-    };
-    check_st(st, &eb)?;
+    unsafe {
+        sift_rs_point_dir_build(
+            (&raw const *rows).cast(),
+            gstart.as_ptr(),
+            (gstart.len() - 1) as i32,
+            part_bytes,
+            (&raw mut *out).cast(),
+            &mut built,
+        )
+    }?;
     Ok(built)
 }
 pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
@@ -528,12 +528,7 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         cols[UUIDKEY].s = uuidp.as_ptr();
         cols[UUIDKEY].slen = uuidlen.as_ptr();
         cols[UUIDKEY].isnull = none.as_ptr();
-        let mut gstart = Vec::with_capacity(nu / SIFT_GRANULE_ROWS + 2);
-        let mut from = 0i32;
-        while from < n {
-            gstart.push(from);
-            from += SIFT_GRANULE_ROWS as i32;
-        }
+        let mut gstart: Vec<i32> = (0..n).step_by(SIFT_GRANULE_ROWS).collect();
         gstart.push(n);
         let sort_cols = [UNIQUE as u16];
         let mut rows: CF2tRows = FromZeros::new_zeroed();
@@ -550,8 +545,7 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
             cursor: 0,
             pad: 0,
         };
-        let mut eb = SiftErrBuf::default();
-        check_st(sift_f2d_gran_sb_init(&mut out, &mut eb), &eb)?;
+        crate::guard::call_host(|eb| sift_f2d_gran_sb_init(&mut out, eb))?;
         let mut failures = 0i32;
         failures += i32::from(!call_point_dir_build(
             &rows,
@@ -655,11 +649,7 @@ pub fn sql_point_keys(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     for_each_part_rs(rel.raw(), |e, pd| unsafe {
         let part = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, e.part_id as u32)?;
         let mut dir = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let st = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_point_dir_open(rel.raw(), part, cx, &mut dir)
-        });
-        check_st(st, &eb)?;
+        sift_rs_point_dir_open(rel.raw(), part, cx, &mut dir)?;
         if !out.is_empty() {
             out.push_str(" | ");
         }

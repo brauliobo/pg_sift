@@ -40,6 +40,8 @@ impl<T, U> LeafArg<*mut *const U> for &mut *mut T {
     }
 }
 macro_rules! leaf_request {
+    (@arg in $obj:ident $field:ident) => { $obj.$field };
+    (@arg out $obj:ident $field:ident) => { &mut $obj.$field };
     ($name:ident $(($($input:ident),*))?, $function:ident, $($mode:ident $field:ident: $ty:ty),*) => {
         #[derive(Default, Debug, Clone, Copy)]
         pub struct $name {
@@ -70,7 +72,7 @@ macro_rules! leaf_request {
                 unsafe {
                     $function(
                         $($crate::f2::storage::leaf::LeafArg::into_leaf_arg(
-                            sift_pg_base::pg_leaf!(@arg $mode self $field),
+                            leaf_request!(@arg $mode self $field),
                         ),)*
                         err,
                     )
@@ -115,7 +117,7 @@ pub unsafe fn pg_create_small_mcxt(
     err: *mut SiftErrBuf,
 ) -> (SiftStatus, *mut HostMemCtx) {
     let (status, result) = unsafe {
-        primitives::AllocSetContextCreateInternal::new(parent.cast(), name.cast_mut().cast())
+        primitives::AllocSetContextCreateInternal::new(parent.cast(), name.cast_mut())
             .with_status(err)
     };
     (status, result.arg0.cast())
@@ -148,7 +150,7 @@ pub unsafe fn pg_mcxt_current() -> *mut HostMemCtx {
 pub use sift_pg_base::pg::mcxt_switch as pg_mcxt_switch;
 #[inline]
 pub unsafe fn pg_chunk_cx(p: *const c_void) -> *mut HostMemCtx {
-    unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(p.cast_mut().cast()) }
+    unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(p.cast::<u8>().cast_mut()) }
 }
 #[inline]
 pub unsafe fn pg_mcxt_mem_allocated(cx: *mut HostMemCtx) -> usize {
@@ -290,7 +292,7 @@ pub unsafe fn pg_placeholder_datum(
             let use_a = (typid == 25 || typid == 1043) && non_empty_text;
             let text = if use_a { c"a" } else { c"" };
             let (status, datum) =
-                primitives::CstringToText::new(i32::from(use_a), text.as_ptr().cast_mut().cast())
+                primitives::CstringToText::new(i32::from(use_a), text.as_ptr().cast_mut())
                     .with_status(err);
             return (status, datum.value0);
         }
@@ -304,8 +306,10 @@ pub unsafe fn pg_placeholder_datum(
             return (st, p as usize as u64);
         }
         if typid == 1700 && non_empty_text {
-            let (status, datum) = primitives::NumericPlaceholder::default().with_status(err);
-            return (status, datum.value0);
+            let mut datum = 0u64;
+            let status =
+                primitives::relations::sift_pg_f2agg_direct_function_call1_33_4_5(&mut datum, err);
+            return (status, datum);
         }
         let (status, info) = primitives::GetTyplenbyvalalign::new(typid).with_status(err);
         *ok_out = info.flag0;

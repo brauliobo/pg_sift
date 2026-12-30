@@ -1,6 +1,6 @@
 use crate::c::{sift_host_check_interrupts, sift_host_free};
 use crate::f2::storage::abi::{KEY_SLOT_LEN, LISTING_CAP, SIFT_TIER_CHUNK, SIFT_TIER_ETAG_LEN};
-use crate::f2::storage::common::{err_from_buf, pg_alloc_cur};
+use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_E_IO, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK,
     SiftTierErrC, map_tier_status, write_tier_err,
@@ -10,7 +10,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::store::{TierScheme, parse_uri};
 use sift_f2_tier::wire::key_ok;
 use std::fs;
@@ -288,8 +287,8 @@ pub(crate) unsafe fn sift_rs_tier_file_put(
         };
         let total = sift_r3_tier_src_len(src.cast());
         let mut buf = vec![0u8; SIFT_TIER_CHUNK.min(total.max(1)) as usize];
-        let (mut off, mut rc) = (0u64, SIFT_TIER_OK);
-        while off < total && rc == SIFT_TIER_OK {
+        let mut rc = SIFT_TIER_OK;
+        for off in (0..total).step_by(SIFT_TIER_CHUNK as usize) {
             let n = SIFT_TIER_CHUNK.min(total - off);
             if let Err(e) = sift_r3_tier_src_read_try(src.cast(), off, n, buf.as_mut_ptr().cast()) {
                 drop(f);
@@ -304,7 +303,6 @@ pub(crate) unsafe fn sift_rs_tier_file_put(
                 );
                 break;
             }
-            off += n;
         }
         let mut meta_opt = None;
         if rc == SIFT_TIER_OK {
@@ -381,17 +379,21 @@ pub(crate) unsafe extern "C" fn sift_r3_file_head(
 }
 fn read_exact_at(f: &File, key_s: &str, off: u64, dst: &mut [u8], err: *mut SiftTierErrC) -> c_int {
     unsafe {
-        let mut got = 0usize;
-        while got < dst.len() {
-            match f.read_at(&mut dst[got..], off + got as u64) {
+        let mut cur_off = off;
+        let mut rem = dst;
+        while !rem.is_empty() {
+            match f.read_at(rem, cur_off) {
                 Ok(0) => {
                     return write_tier_err(
                         err,
                         SIFT_TIER_E_CORRUPT,
-                        &format!("object {key_s} ends before byte {}", off + got as u64),
+                        &format!("object {key_s} ends before byte {cur_off}"),
                     );
                 }
-                Ok(n) => got += n,
+                Ok(n) => {
+                    cur_off += n as u64;
+                    rem = &mut rem[n..];
+                }
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                 Err(e) => {
                     return write_tier_err(
@@ -490,11 +492,9 @@ pub(crate) unsafe fn sift_rs_tier_file_list(
             }
         }
         while (p.n as usize) < LISTING_CAP {
-            let mut eb = SiftErrBuf::default();
-            let st = sift_host_check_interrupts(&mut eb);
-            if st != SiftStatus::Ok {
+            if let Err(e) = sift_pg_base::host_result!(sift_host_check_interrupts()) {
                 sift_tier_list_close(be, page);
-                return Err(err_from_buf(st, &eb));
+                return Err(e);
             }
             let cur = &mut *p.cursor.cast::<FileListCursor>();
             match cur.iter.next() {

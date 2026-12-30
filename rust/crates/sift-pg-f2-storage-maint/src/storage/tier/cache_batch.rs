@@ -141,8 +141,7 @@ pub(crate) unsafe fn sift_rs_tier_cache_read_batch(
             }
             if rc == SIFT_TIER_OK {
                 for (p, b) in plans.iter().zip(bufs.iter()) {
-                    let mut pos = 0u64;
-                    while pos < p.len {
+                    for pos in (0..p.len).step_by(cb64 as usize) {
                         let idx = ((p.off + pos) / cb64) as u32;
                         let clen = chunk_bytes_of(cb, r.byte_len, idx) as usize;
                         let piece = &b[pos as usize..pos as usize + clen];
@@ -157,7 +156,6 @@ pub(crate) unsafe fn sift_rs_tier_cache_read_batch(
                         {
                             let _ = ensure_chunk_fd(cache, host, (hi, lo, idx), &mut scratch);
                         }
-                        pos += cb64;
                     }
                 }
                 host.engine.stats.fetches =

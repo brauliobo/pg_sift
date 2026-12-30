@@ -30,16 +30,16 @@ use crate::f2::storage::root::pg_prims::{
     PG_EXCLUSIVE_LOCK, SIFT_PART_CHANGE, mf_read_parts, mf_read_range,
 };
 use crate::f2::storage::test_sql::host::{
-    F2T_FROZEN_XID, LOCK_ACCESS_SHARE, RelGuard, arg_i64, arg_opt_i64, check_st, d_i64, err_msg,
-    pg_xact_ctx, rel_info,
+    F2T_FROZEN_XID, LOCK_ACCESS_SHARE, RelGuard, arg_i64, arg_opt_i64, d_i64, err_msg, pg_xact_ctx,
+    rel_info,
 };
 use crate::f2::storage::test_sql::requests;
 use crate::host::{SiftPreaggDecl, sift_part_lock_mode_held};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
 static F2_KINDS: [i32; F2_NCOLS] = [
@@ -185,24 +185,35 @@ pub fn xmin_of_rs(arg: i64) -> Result<u32, SiftError> {
 }
 pub fn col_meta_read(rel: *mut HostRel) -> Result<SiftColMetaPageData, SiftError> {
     let mut meta: SiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut c = sift_pg_base::req!(requests::ReadMeta; relation: (rel).cast(), meta: (&raw mut meta).cast());
-    c.call()?;
+    requests::ReadMeta {
+        relation: (rel).cast(),
+        meta: (&raw mut meta).cast(),
+        ..Default::default()
+    }
+    .run()?;
     Ok(meta)
 }
 pub fn manifest_new_gen(rel: *mut HostRel, count: u64) -> Result<u64, SiftError> {
-    let mut c =
-        sift_pg_base::req!(requests::NextGeneration; relation: (rel).cast(), generation: count);
-    c.call()?;
+    let c = requests::NextGeneration {
+        relation: (rel).cast(),
+        generation: count,
+    }
+    .run()?;
     Ok(c.generation)
 }
 pub fn manifest_check(rel: *mut HostRel) -> Result<u64, SiftError> {
-    let mut c = sift_pg_base::req!(requests::CheckManifest; relation: (rel).cast());
-    c.call()?;
+    let c = requests::CheckManifest {
+        relation: (rel).cast(),
+        ..Default::default()
+    }
+    .run()?;
     Ok(c.count)
 }
 pub fn fsm_check_rs(rel: *mut HostRel) -> Result<CSiftFsmStats, SiftError> {
-    let mut c = sift_pg_base::req!(requests::DrainMeta; relation: (rel).cast());
-    c.call()?;
+    requests::DrainMeta {
+        relation: (rel).cast(),
+    }
+    .run()?;
     let info = rel_info(rel, false)?;
     let mut out = CSiftFsmStats::default();
     unsafe {
@@ -216,8 +227,14 @@ pub fn fsm_check_rs(rel: *mut HostRel) -> Result<CSiftFsmStats, SiftError> {
 }
 pub fn check_compact_locks_rs(rel: *mut HostRel, part_id: u64) -> Result<(), SiftError> {
     let info = rel_info(rel, false)?;
-    let mut c = sift_pg_base::req!(requests::Lock; action: 2, database: u64::from(info.lock_db_id), oid: u64::from(info.lock_rel_id), block: u64::from(F2T_SPLIT_LOCK_BLKNO));
-    c.call()?;
+    let c = requests::Lock {
+        action: 2,
+        database: u64::from(info.lock_db_id),
+        oid: u64::from(info.lock_rel_id),
+        block: u64::from(F2T_SPLIT_LOCK_BLKNO),
+        ..Default::default()
+    }
+    .run()?;
     let held_compact = unsafe {
         sift_part_lock_mode_held(rel, part_id as u32, F2T_PART_COMPACT, PG_EXCLUSIVE_LOCK)
     };
@@ -323,30 +340,18 @@ pub fn part_open_rs(
     part_gen: u64,
     part_id: u32,
 ) -> Result<*mut CSiftPart, SiftError> {
-    let mut out = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_r3_part_open(rel, header_blk, part_gen, part_id, &mut out, &mut eb) };
-    check_st(st, &eb)?;
-    Ok(out)
+    sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
+        sift_r3_part_open(rel, header_blk, part_gen, part_id, out, eb)
+    })
 }
 pub fn part_open_desc_rs(
     rel: *mut HostRel,
     pd: &CSiftPartDesc,
     part_id: u32,
 ) -> Result<*mut CSiftPart, SiftError> {
-    let mut out = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        sift_r3_part_open_desc(
-            rel,
-            (&raw const *pd).cast::<CPartDesc>(),
-            part_id,
-            &mut out,
-            &mut eb,
-        )
-    };
-    check_st(st, &eb)?;
-    Ok(out)
+    sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
+        sift_r3_part_open_desc(rel, (&raw const *pd).cast::<CPartDesc>(), part_id, out, eb)
+    })
 }
 pub fn part_section_rs(part: *const CSiftPart, tag: u16) -> Option<CSecDirEntry> {
     unsafe {
@@ -365,11 +370,9 @@ pub fn part_granule_dir_rs(
     rel: *mut HostRel,
     part: *const CSiftPart,
 ) -> Result<*mut CGranuleDesc, SiftError> {
-    let mut out = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_r3_part_granule_dir(rel, part, &mut out, &mut eb) };
-    check_st(st, &eb)?;
-    Ok(out)
+    sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
+        sift_r3_part_granule_dir(rel, part, out, eb)
+    })
 }
 pub fn part_tid_ends_rs(
     rel: *mut HostRel,
@@ -415,15 +418,10 @@ pub fn part_read_sec_rs(
     tag: u16,
 ) -> Result<Option<(*mut u8, u64)>, SiftError> {
     let (mut ptr_out, mut len_out) = (ptr::null_mut(), 0u64);
-    let mut eb = SiftErrBuf::default();
-    let st =
-        unsafe { sift_f2d_part_read_sec_try(rel, part, tag, &mut len_out, &mut ptr_out, &mut eb) };
-    check_st(st, &eb)?;
-    if ptr_out.is_null() {
-        Ok(None)
-    } else {
-        Ok(Some((ptr_out.cast::<u8>(), len_out)))
-    }
+    crate::guard::call_host(|eb| unsafe {
+        sift_f2d_part_read_sec_try(rel, part, tag, &mut len_out, &mut ptr_out, eb)
+    })?;
+    Ok((!ptr_out.is_null()).then_some((ptr_out.cast::<u8>(), len_out)))
 }
 pub fn part_read_sec_bytes_rs(
     rel: *mut HostRel,
@@ -432,8 +430,7 @@ pub fn part_read_sec_bytes_rs(
     off: u64,
     dst: &mut [u8],
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
+    crate::guard::call_host(|eb| unsafe {
         sift_f2d_part_read_sec_bytes_try(
             rel,
             part,
@@ -441,10 +438,9 @@ pub fn part_read_sec_bytes_rs(
             off,
             dst.len() as u64,
             dst.as_mut_ptr().cast(),
-            &mut eb,
+            eb,
         )
-    };
-    check_st(st, &eb)
+    })
 }
 pub fn part_read_granule_rs(
     rel: *mut HostRel,
@@ -453,13 +449,7 @@ pub fn part_read_granule_rs(
 ) -> Result<(*mut c_char, CGranuleDesc), SiftError> {
     let mut gd = CGranuleDesc::default();
     let mut rec = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
-            sift_r3_part_read_granule_cols(rel, part, g, ptr::null(), &mut gd, &mut rec)
-        })
-    };
-    check_st(st, &eb)?;
+    unsafe { sift_r3_part_read_granule_cols(rel, part, g, ptr::null(), &mut gd, &mut rec) }?;
     Ok((rec, gd))
 }
 pub fn part_read_tids_rs(
@@ -468,25 +458,17 @@ pub fn part_read_tids_rs(
     dir: *const CGranuleDesc,
     g: u32,
 ) -> Result<*mut u64, SiftError> {
-    let mut out = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_r3_part_read_tids(rel, part, dir, g, &mut out, &mut eb) };
-    check_st(st, &eb)?;
-    Ok(out)
+    sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
+        sift_r3_part_read_tids(rel, part, dir, g, out, eb)
+    })
 }
 pub fn part_blocks_rs(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError> {
     unsafe {
         let mut n: c_int = 0;
         let mut ptr_out = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let st = {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
-                sift_r3_part_blocks(part, &mut n, &mut ptr_out)
-            })
-        };
-        check_st(st, &eb)?;
+        sift_r3_part_blocks(part, &mut n, &mut ptr_out)?;
         let out = if n > 0 && !ptr_out.is_null() {
-            { sift_pg_base::guard::opt_slice(ptr_out, n.max(0) as usize) }.to_vec()
+            sift_pg_base::guard::opt_slice(ptr_out, n.max(0) as usize).to_vec()
         } else {
             Vec::new()
         };
@@ -498,13 +480,7 @@ pub fn part_blocks_rs(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError>
 }
 pub fn part_write_rs(rel: *mut HostRel, input: &CPartIn) -> Result<CSiftPartDesc, SiftError> {
     let mut out: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
-            sift_r3_part_write(rel, input, (&raw mut out).cast::<CPartDesc>())
-        })
-    };
-    check_st(st, &eb)?;
+    unsafe { sift_r3_part_write(rel, input, (&raw mut out).cast::<CPartDesc>()) }?;
     Ok(out)
 }
 pub fn part_write_rows_rs(
@@ -516,22 +492,18 @@ pub fn part_write_rows_rs(
     rows: *const c_void,
 ) -> Result<CSiftPartDesc, SiftError> {
     let mut out: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
-            sift_r3_part_write_rows(SiftR3PartWriteRowsArgs {
-                rel,
-                part_id,
-                part_gen,
-                level,
-                tier,
-                rows,
-                memory: ptr::null_mut(),
-                out: (&raw mut out).cast::<CPartDesc>(),
-            })
+    unsafe {
+        sift_r3_part_write_rows(SiftR3PartWriteRowsArgs {
+            rel,
+            part_id,
+            part_gen,
+            level,
+            tier,
+            rows,
+            memory: ptr::null_mut(),
+            out: (&raw mut out).cast::<CPartDesc>(),
         })
-    };
-    check_st(st, &eb)?;
+    }?;
     Ok(out)
 }
 pub fn part_dicts_rs(
@@ -539,11 +511,7 @@ pub fn part_dicts_rs(
     part: *const CSiftPart,
 ) -> Result<*const CPartDicts, SiftError> {
     let mut out = ptr::null();
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || sift_r3_part_dicts(rel, part, &mut out))
-    };
-    check_st(st, &eb)?;
+    unsafe { sift_r3_part_dicts(rel, part, &mut out) }?;
     Ok(out)
 }
 pub fn part_dict_load_rs(
@@ -552,10 +520,9 @@ pub fn part_dict_load_rs(
     col: i32,
     kind: u16,
 ) -> Result<*const CGranulePartDict, SiftError> {
-    let mut out = ptr::null();
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_r3_part_dict_load(rel, part, col, kind, &mut out, &mut eb) };
-    check_st(st, &eb)?;
+    let out = sift_pg_base::guard::host_out(ptr::null(), |out, eb| unsafe {
+        sift_r3_part_dict_load(rel, part, col, kind, out, eb)
+    })?;
     Ok(out.cast::<CGranulePartDict>())
 }
 pub fn dir_rows_vec(rel: *mut HostRel, part: *const CSiftPart) -> Result<Vec<u16>, SiftError> {
@@ -631,7 +598,12 @@ pub fn part_tail_read_rs(
     ver: Option<u64>,
 ) -> Result<CF2tPartTailView, SiftError> {
     let mut tv: CF2tPartTailView = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut c = sift_pg_base::req!(requests::ReadTail; relation: (rel).cast(), entry: ((&raw const *entry).cast_mut()).cast(), view: (&raw mut tv).cast());
+    let mut c = requests::ReadTail {
+        relation: (rel).cast(),
+        entry: ((&raw const *entry).cast_mut()).cast(),
+        view: (&raw mut tv).cast(),
+        ..Default::default()
+    };
     if let Some(v) = ver {
         c.versioned = true;
         c.version = v;
@@ -667,8 +639,21 @@ pub fn manifest_commit_rs(
     update_scopes: *const c_void,
     nupdate_scopes: i32,
 ) -> Result<u64, SiftError> {
-    let mut c = sift_pg_base::req!(requests::CommitManifest; relation: rel.cast(), key: key_lo.cast_mut().cast(), drop_gens: drop_gens.cast_mut().cast(), parts: add_parts.cast_mut().cast(), release: release.cast_mut().cast(), scopes: update_scopes.cast_mut(), part_id: part_id, signature: u64::from(key_sig), drop_count: i64::from(ndrop), add_count: i64::from(nadd), release_count: i64::from(nrelease), update_count: i64::from(nupdate_scopes));
-    c.call()?;
+    let c = requests::CommitManifest {
+        relation: rel.cast(),
+        key: key_lo.cast_mut().cast(),
+        drop_gens: drop_gens.cast_mut().cast(),
+        parts: add_parts.cast_mut().cast(),
+        release: release.cast_mut().cast(),
+        scopes: update_scopes.cast_mut().cast(),
+        part_id,
+        signature: u64::from(key_sig),
+        drop_count: i64::from(ndrop),
+        add_count: i64::from(nadd),
+        release_count: i64::from(nrelease),
+        update_count: i64::from(nupdate_scopes),
+    }
+    .run()?;
     Ok(c.part_id)
 }
 pub fn open_part_granule_rs(
@@ -679,15 +664,9 @@ pub fn open_part_granule_rs(
     unsafe {
         let (rec, gd) = part_read_granule_rs(rel, part, g)?;
         let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut eb = SiftErrBuf::default();
-        let st = {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
-                sift_rs_granule_open_part(rel, part, rec, gd.data_len, &gd, &mut v)
-            })
-        };
-        if st != sift_abi::SiftStatus::Ok {
+        if let Err(e) = sift_rs_granule_open_part(rel, part, rec, gd.data_len, &gd, &mut v) {
             pg_free(rec);
-            check_st(st, &eb)?;
+            return Err(e);
         }
         Ok((rec, gd, v))
     }
@@ -732,8 +711,13 @@ pub fn pend_del_read_chain_rs(
     part_id: u64,
     pd_head: u32,
 ) -> Result<(*mut CPendDelRec, c_int, c_int), SiftError> {
-    let mut c = sift_pg_base::req!(requests::ReadDeletes; relation: (rel).cast(), generation: part_id, block: u64::from(pd_head));
-    c.call()?;
+    let c = requests::ReadDeletes {
+        relation: (rel).cast(),
+        generation: part_id,
+        block: u64::from(pd_head),
+        ..Default::default()
+    }
+    .run()?;
     Ok((c.data.cast(), c.count as c_int, c.pages as c_int))
 }
 pub fn pending_dead_vec_rs(
@@ -754,9 +738,12 @@ pub fn pending_dead_vec_rs(
 }
 pub fn plan_cache_get_rs(rel: *mut HostRel) -> Result<*mut c_void, SiftError> {
     let cx = pg_xact_ctx(0)?.cur_cx;
-    let mut pc =
-        sift_pg_base::req!(requests::PlanCache; relation: (rel).cast(), context: (cx).cast());
-    pc.call()?;
+    let pc = requests::PlanCache {
+        relation: (rel).cast(),
+        context: (cx).cast(),
+        ..Default::default()
+    }
+    .run()?;
     Ok(pc.plan.cast())
 }
 pub fn dv_read_stream_rs(
@@ -766,21 +753,15 @@ pub fn dv_read_stream_rs(
 ) -> Result<*mut crate::f2::storage::l0::delvec::CDv, SiftError> {
     let mut dv = ptr::null_mut();
     let mut slen = 0u32;
-    let mut eb = SiftErrBuf::default();
-    check_st(
-        unsafe {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
-                crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_read_stream(
-                    rel,
-                    (&raw const *d).cast::<CPartDesc>(),
-                    rows.as_ptr(),
-                    &mut slen,
-                    &mut dv,
-                )
-            })
-        },
-        &eb,
-    )?;
+    unsafe {
+        crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_read_stream(
+            rel,
+            (&raw const *d).cast::<CPartDesc>(),
+            rows.as_ptr(),
+            &mut slen,
+            &mut dv,
+        )
+    }?;
     Ok(dv)
 }
 pub fn open_idx_share_nolock(fcinfo: *mut sift_abi::HostCallInfo) -> Result<RelGuard, SiftError> {

@@ -10,7 +10,6 @@ use crate::f2::storage::tier::upload::cstr_str;
 use core::ffi::{CStr, c_char, c_int, c_long, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_f2_tier::crypto::EMPTY_SHA256_HEX;
 use sift_f2_tier::s3::{S3Config, S3RangeResponse, S3RequestBuilder, retryable_http_status};
 use sift_f2_tier::sigv4::{SigHeader, SigV4Input, sigv4_sign, uri_encode};
@@ -107,7 +106,7 @@ impl PreparedReq {
     }
 }
 use crate::f2::storage::tier::policy::op_dispatch::sift_r3_tier_src_len;
-use crate::f2::storage::tier::remote_api::{curl_perform_batch_status, curl_perform_status};
+use crate::f2::storage::tier::remote_api::{curl_perform, curl_perform_batch};
 pub(crate) fn env_value(getenv_fn: Option<GetenvFn>, name: &str) -> Option<String> {
     if let Some(f) = getenv_fn {
         let cname = CString::new(name).ok()?;
@@ -358,22 +357,11 @@ fn s3_send(
         Err(rc) => return Ok(rc),
     };
     prep.apply_to(r);
-    let mut rc = SIFT_TIER_OK;
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        curl_perform_status(
-            b.curl.cast(),
-            core::ptr::from_mut(r).cast(),
-            tier_err,
-            &mut rc,
-            &mut eb,
-        )
-    };
+    let res = unsafe { curl_perform(b.curl.cast(), core::ptr::from_mut(r).cast(), tier_err) };
     r.headers = ptr::null();
     r.nheaders = 0;
     r.url = ptr::null();
-    sift_pg_base::pg::error::check_status(st, &eb)?;
-    Ok(rc)
+    res
 }
 
 pub(crate) fn s3_request(
@@ -662,18 +650,9 @@ pub(crate) unsafe fn sift_rs_s3_get_batch(
         for (i, p) in preps.iter().enumerate() {
             p.apply_to(&mut reqs[i]);
         }
-        let mut rc = SIFT_TIER_OK;
-        let mut eb = SiftErrBuf::default();
-        let st = curl_perform_batch_status(
-            b.curl.cast(),
-            reqs.as_mut_ptr().cast(),
-            n,
-            tier_err,
-            &mut rc,
-            &mut eb,
-        );
+        let res = curl_perform_batch(b.curl.cast(), reqs.as_mut_ptr().cast(), n, tier_err);
         drop(preps);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let rc = res?;
         if rc != SIFT_TIER_OK {
             rc_out.write(rc);
             return Ok(());

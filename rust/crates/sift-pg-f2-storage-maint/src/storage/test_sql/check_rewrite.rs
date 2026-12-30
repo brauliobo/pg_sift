@@ -15,14 +15,13 @@ use crate::f2::storage::test_sql::common::{
     col_meta_read, part_blocks_rs, part_dict_load_rs, part_read_granule_rs, part_read_sec_rs,
 };
 use crate::f2::storage::test_sql::host::{
-    LOCK_NO, LOCK_ROW_EXCL, RELKIND_INDEX_BYTE, RelGuard, SqlRet, arg_i32, check_st, err_msg,
-    rel_info,
+    LOCK_NO, LOCK_ROW_EXCL, RELKIND_INDEX_BYTE, RelGuard, SqlRet, arg_i32, err_msg, rel_info,
 };
 use crate::f2::storage::test_sql::requests;
 use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 const F2T_PDIM_DICT32: u8 = 2;
@@ -92,24 +91,18 @@ fn rewrite_dicts_unsorted(
         let mut blob_len = 0usize;
         let mut blob_cap = 0usize;
         let mut used_dict = false;
-        let mut eb = SiftErrBuf::zero();
-        check_st(
-            sift_pg_base::guard::run_ffi(&mut eb, || {
-                sift_rs_cc_encode_strs(SiftRsCcEncodeStrsArgs {
-                    off: off.as_ptr(),
-                    bytes: bytes.as_ptr().cast(),
-                    n: dn as u32,
-                    pol: &pol,
-                    scan: ptr::null_mut(),
-                    cdict: ptr::null(),
-                    used_dict_out: &mut used_dict,
-                    out_ptr: &mut blob_ptr,
-                    out_len: &mut blob_len,
-                    out_cap: &mut blob_cap,
-                })
-            }),
-            &eb,
-        )?;
+        sift_rs_cc_encode_strs(SiftRsCcEncodeStrsArgs {
+            off: off.as_ptr(),
+            bytes: bytes.as_ptr().cast(),
+            n: dn as u32,
+            pol: &pol,
+            scan: ptr::null_mut(),
+            cdict: ptr::null(),
+            used_dict_out: &mut used_dict,
+            out_ptr: &mut blob_ptr,
+            out_len: &mut blob_len,
+            out_cap: &mut blob_cap,
+        })?;
         let blob = {
             let v = sift_pg_base::guard::opt_slice(blob_ptr, blob_len).to_vec();
             if !blob_ptr.is_null() {
@@ -347,8 +340,12 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
         let key_sig = if info.relkind == RELKIND_INDEX_BYTE {
             0
         } else {
-            let mut sc = sift_pg_base::req!(requests::Storage; relation: (rel).cast(), kind: 2);
-            sc.call()?;
+            let sc = requests::Storage {
+                relation: (rel).cast(),
+                kind: 2,
+                ..Default::default()
+            }
+            .run()?;
             sift_f2_spec_key_sig((&raw const (*sc.store.cast::<CSiftF2Store>()).spec).cast())
         };
         let drop_gen = fdesc.part_gen;

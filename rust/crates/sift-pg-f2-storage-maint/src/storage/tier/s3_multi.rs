@@ -174,10 +174,11 @@ pub(crate) unsafe fn sift_rs_s3_multipart(
         let mut buf = vec![0u8; part_size.min(total_len.max(1)) as usize];
         let mut parts_xml = String::from("<CompleteMultipartUpload>");
         let mut hasher = Sha256::new();
-        let (mut crc, mut off, mut part_no) = (0u32, 0u64, 1u32);
+        let mut crc = 0u32;
         let res = (|| -> Result<c_int, SiftError> {
             let mut cur_rc = SIFT_TIER_OK;
-            while off < total_len && cur_rc == SIFT_TIER_OK {
+            for (idx, off) in (0..total_len).step_by(part_size as usize).enumerate() {
+                let part_no = idx as u32 + 1;
                 let piece_len = part_size.min(total_len - off);
                 sift_r3_tier_src_read_try(src.cast(), off, piece_len, buf.as_mut_ptr().cast())?;
                 let slice_b = &buf[..(piece_len as usize)];
@@ -203,13 +204,12 @@ pub(crate) unsafe fn sift_rs_s3_multipart(
                 {
                     cur_rc = http_fail(&put, tier_err, "the multipart PUT", ks);
                 }
-                if cur_rc == SIFT_TIER_OK {
-                    parts_xml.push_str(&format!(
-                        "<Part><PartNumber>{part_no}</PartNumber><ETag>\"{etag_s}\"</ETag></Part>"
-                    ));
+                if cur_rc != SIFT_TIER_OK {
+                    break;
                 }
-                off += piece_len;
-                part_no += 1;
+                parts_xml.push_str(&format!(
+                    "<Part><PartNumber>{part_no}</PartNumber><ETag>\"{etag_s}\"</ETag></Part>"
+                ));
             }
             let sha = hasher.finalize();
             crc_out.write(crc);

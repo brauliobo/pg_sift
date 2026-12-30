@@ -49,7 +49,6 @@ pub mod storage {
                     pub use super::maint_step::sift_f2v_has_sub_l2_parts;
                     pub use super::maint_step::{
                         sift_f2_maint_note_flushes, sift_f2_maint_step, sift_f2_rescan_rel,
-                        vac_maint_op_try,
                     };
                     pub use sift_pg_f2_storage::storage::compact::runner::vac::maint_api::*;
                 }

@@ -6,15 +6,12 @@ use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftManifestRead, CSiftPartSpec, CSiftPartitionEntry,
 };
 use crate::f2::storage::compact::vac_orch::CSiftMaintCursor;
-use crate::f2::storage::compact::vac_run::{
-    CSiftMaintCleanStamp, sift_rs_vac_clean_and_reloc, sift_rs_vac_fold_high_cd,
-    sift_rs_vac_hand_off,
-};
+use crate::f2::storage::compact::vac_run::{CSiftMaintCleanStamp, scan_clean_entries};
 use crate::f2::storage::l0::del::route_slab::sift_pend_del_foldable;
 use crate::f2::storage::l0::delvec::api::sift_dv_consolidate;
 use crate::f2::storage::l0::ops::l0_api::sift_l0_slab_flush_at;
 use crate::f2::storage::part::prune::{sift_f2_hot_cut, sift_f2_rel_cut};
-use crate::f2::storage::root::pg_prims::{VacReadGuard, sift_f2_pg_vac_delay_point_try};
+use crate::f2::storage::root::pg_prims::{VacReadGuard, vac_delay_point};
 use crate::f2::storage::tier::vac::sift_rs_vac_fsm_reusable;
 use crate::host::sift_worker_paced;
 use crate::storage::compact::runner::pg_try::{
@@ -22,15 +19,17 @@ use crate::storage::compact::runner::pg_try::{
     run_pg_call_out,
 };
 use crate::storage::compact::runner::vac::maint_api::sift_f2_fold_pages;
+use crate::storage::compact::runner::vac::run::{run_fold_high_cd_host, run_hand_off_host};
 use crate::storage::compact::runner::vac::run_api::*;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_f2_compact::vac::orch::{CleanStampCheck, clean_stamp_matches};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn settle_due(
     rel: *mut HostRel,
@@ -41,25 +40,22 @@ pub(crate) unsafe fn settle_due(
     unsafe {
         let mr = sift_manifest_read_range(rel, ptr::null(), ptr::null());
         let budget = sift_f2_step_budget();
-        for i in 0..mr.n.max(0) as usize {
+        for e in opt_slice(mr.entries, mr.n.max(0) as usize) {
             if sift_maint_step_spent(budget) {
                 break;
             }
-            let e = mr.entries.add(i);
             let slab = sift_l0_slab_due(rel, e, horizon);
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let _ = sift_f2_pg_vac_delay_point_try(&mut eb);
+            let _ = vac_delay_point();
             if !backpressure && slab.state == SIFT_SLAB_DUE {
-                let _ =
-                    sift_l0_slab_flush_at(rel, (*e).part_id, (*e).key_lo.as_ptr(), spec, slab.head);
+                let _ = sift_l0_slab_flush_at(rel, e.part_id, e.key_lo.as_ptr(), spec, slab.head);
             }
             if !sift_maint_step_spent(budget)
                 && part_pd_head(rel, e) != INVALID_BLOCK_NUMBER
                 && (!sift_f2v_is_autovac()
                     || sift_pend_del_foldable(
                         rel,
-                        (*e).part_id,
-                        (*e).key_lo.as_ptr(),
+                        e.part_id,
+                        e.key_lo.as_ptr(),
                         0,
                         false,
                         ptr::null_mut(),
@@ -67,8 +63,8 @@ pub(crate) unsafe fn settle_due(
             {
                 let _ = sift_del_bulk(
                     rel,
-                    (*e).part_id,
-                    (*e).key_lo.as_ptr(),
+                    e.part_id,
+                    e.key_lo.as_ptr(),
                     ptr::null(),
                     0,
                     true,
@@ -76,7 +72,7 @@ pub(crate) unsafe fn settle_due(
                 );
             }
             if !sift_maint_step_spent(budget) {
-                let _ = sift_dv_consolidate(rel, (*e).part_id, (*e).key_lo.as_ptr());
+                let _ = sift_dv_consolidate(rel, e.part_id, e.key_lo.as_ptr());
             }
             sift_f2_pace_pay();
         }
@@ -226,38 +222,39 @@ pub(crate) unsafe fn clean_maint_fast_path(
             return false;
         }
         let fs = sift_fsm_stats_fast(rel);
-        let u = [
-            meta.manifest_version,
-            meta.next_gen,
-            meta.scope_dir_gen,
-            meta.tier_dir_gen,
-            u64::from(meta.state_flags),
-            u64::from(meta.npartitions),
-            u64::from(meta.high_water),
-            meta.total_dead,
-            u64::from(meta.jrnl_blk),
-            u64::from(meta.failures_consec),
-            u64::from(sift_f2d_rel_nblocks(rel)),
-            fs.meta_free,
-            fs.quarantine_blocks,
-            fs.struct_pending_blocks,
-            fsm_reusable_from_stats(&fs),
-        ];
-        let i0 = cut.at;
-        let matched = pg_result_out(rel, false, |m_out| {
-            sift_rs_vac_clean_and_reloc(
-                &clean,
-                ptr::null(),
-                0,
-                0,
-                0,
-                u.as_ptr(),
-                &i0,
-                m_out,
-                ptr::null_mut(),
-            )
-        });
-        if !matched {
+        let live = CleanStampCheck {
+            manifest_version: meta.manifest_version,
+            next_gen: meta.next_gen,
+            scope_dir_gen: meta.scope_dir_gen,
+            tier_dir_gen: meta.tier_dir_gen,
+            state_flags: meta.state_flags,
+            npartitions: meta.npartitions,
+            high_water: meta.high_water,
+            total_dead: meta.total_dead,
+            jrnl_blk: meta.jrnl_blk,
+            failures_consec: meta.failures_consec,
+            nblocks: sift_f2d_rel_nblocks(rel),
+            meta_free: fs.meta_free as u32,
+            quarantine_blocks: fs.quarantine_blocks,
+            struct_pending_blocks: fs.struct_pending_blocks,
+            reusable_blocks: fsm_reusable_from_stats(&fs),
+            cut_at: cut.at,
+        };
+        if !clean_stamp_matches(
+            &live,
+            clean.manifest_version,
+            clean.next_gen,
+            clean.scope_dir_gen,
+            clean.tier_dir_gen,
+            clean.state_flags,
+            clean.npartitions,
+            clean.high_water,
+            clean.meta_free,
+            clean.reusable_blocks,
+            clean.hot_cut,
+            clean.has_hot_parts,
+            INVALID_BLOCK_NUMBER,
+        ) {
             return false;
         }
         if sift_col_track_on(rel) {
@@ -296,23 +293,12 @@ pub(crate) unsafe fn clean_maint_record(
         {
             return;
         }
-        let (mut all_clean, mut has_hot) = (false, false);
-        pg_result(rel, || {
-            sift_rs_vac_clean_and_reloc(
-                ptr::null(),
-                r.entries,
-                r.n,
-                SIFT_PARTENTRY_HOT_ACTIVE | SIFT_PARTENTRY_HAS_HOT_PART,
-                1,
-                ptr::null(),
-                ptr::null(),
-                &mut all_clean,
-                &mut has_hot,
-            )
-        });
-        if !all_clean {
+        let Some(has_hot) = scan_clean_entries(
+            opt_slice(r.entries, r.n.max(0) as usize),
+            SIFT_PARTENTRY_HOT_ACTIVE | SIFT_PARTENTRY_HAS_HOT_PART,
+        ) else {
             return;
-        }
+        };
         let fs = sift_fsm_stats_fast(rel);
         if fs.quarantine_blocks != 0 || fs.struct_pending_blocks != 0 {
             return;
@@ -342,12 +328,13 @@ pub(crate) unsafe fn clean_maint_record(
 pub(crate) unsafe fn end_run(v: *mut RunHostCtx, meta: &CSiftColMeta, lock_skipped: bool) {
     unsafe {
         let vr = &mut *v;
-        (*vr.stats).num_pages = sift_f2d_rel_nblocks(vr.rel);
-        (*vr.stats).num_index_tuples = ((*meta).total_rows - (*meta).total_dead) as f64;
+        let stats = &mut *vr.stats;
+        stats.num_pages = sift_f2d_rel_nblocks(vr.rel);
+        stats.num_index_tuples = (meta.total_rows - meta.total_dead) as f64;
         sift_f2_say_vacuum(
             vr.tr,
             (*vr.info).message_level,
-            (*vr.stats).tuples_removed,
+            stats.tuples_removed,
             lock_skipped,
         );
         sift_f2_trace_end(vr.tr.cast());
@@ -369,16 +356,14 @@ pub(crate) unsafe fn hand_off_entries(
         let mut hctx = RunHostCtx::base(rel, spec, horizon, cut);
         hctx.mr = *mr;
         hctx.backpressure = backpressure;
-        let mut ok = false;
-        pg_result(rel, || {
-            sift_rs_vac_hand_off(
-                (&raw mut hctx).cast(),
+        pg_result_out(rel, false, |ok_out| {
+            *ok_out = run_hand_off_host(
+                &mut hctx,
                 opt_slice(mr.entries, mr.n.max(0) as usize),
                 backpressure,
-                &mut ok,
-            )
-        });
-        ok
+            )?;
+            Ok(())
+        })
     }
 }
 
@@ -411,17 +396,16 @@ pub unsafe fn sift_f2_vac_fold_high_cd(
         hctx.fold_gens = gens;
         hctx.keep_dead = keep_dead;
         hctx.scoped = n > 0 && sift_f2s_bridge_needed(rel);
-        let mut step = SIFT_MSTEP_DONE;
-        pg_result(rel, || {
-            sift_rs_vac_fold_high_cd(
-                (&raw mut hctx).cast(),
-                n,
+        let step = pg_result_out(rel, SIFT_MSTEP_DONE, |out| {
+            *out = run_fold_high_cd_host(
+                &mut hctx,
+                n.max(0) as usize,
                 budget,
                 sift_worker_paced(),
-                written,
-                progress,
-                &mut step,
-            )
+                &mut *written,
+                &mut *progress,
+            )?;
+            Ok(())
         });
         pg_free(gens);
         pg_free(parts);

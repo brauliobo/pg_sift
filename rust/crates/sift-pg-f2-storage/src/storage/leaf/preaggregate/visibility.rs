@@ -74,16 +74,16 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2store_preagg_part_cube_stats(p_0: *mut SiftPreaggPart, p_1: *mut *mut SiftPreaggCubeStats, s_1: i32);
 }
 sift_pg_base::pg_try_status_fns! {
-    pub(super) sift_pg_f2store_plan_cache_get(p_0: *mut *mut sift_abi::HostRel, p_1: *mut sift_abi::HostMemCtx) => *p_0 = crate::storage::root::cache::sift_plan_cache_get(*p_0, p_1).cast_mut().cast();
-    pub(super) sift_pg_f2store_f2_slab_view(p_0: *mut *mut sift_abi::HostRel, p_1: *mut SiftF2Store, p_2: *mut SiftPlanSnapshot, p_3: *mut sift_abi::HostMemCtx) => *p_0 = crate::storage::root::scan::slab_view::sift_f2_slab_view(*p_0, p_1.cast(), p_2.cast(), p_3).cast_mut().cast();
-    pub(super) sift_pg_f2store_part_section(p_0: *mut *mut c_void, w_1: u32) => *p_0 = crate::storage::part::base::read::sift_part_section((*p_0).cast(), w_1 as u16).cast_mut().cast();
+    pub(super) sift_pg_f2store_plan_cache_get(p_0: *mut *mut sift_abi::HostRel, p_1: *mut sift_abi::HostMemCtx) => *p_0 = crate::storage::root::cache::sift_plan_cache_get(*p_0, p_1).cast::<sift_abi::HostRel>().cast_mut();
+    pub(super) sift_pg_f2store_f2_slab_view(p_0: *mut *mut sift_abi::HostRel, p_1: *mut SiftF2Store, p_2: *mut SiftPlanSnapshot, p_3: *mut sift_abi::HostMemCtx) => *p_0 = crate::storage::root::scan::slab_view::sift_f2_slab_view(*p_0, p_1.cast(), p_2.cast(), p_3).cast::<sift_abi::HostRel>().cast_mut();
+    pub(super) sift_pg_f2store_part_section(p_0: *mut *mut c_void, w_1: u32) => { let p = *p_0; *p_0 = crate::storage::part::base::read::sift_part_section(p.cast(), w_1 as u16).cast::<c_void>().cast_mut(); };
     pub(super) sift_pg_f2store_part_read_section_bytes(p_0: *mut sift_abi::HostRel, p_1: *mut SiftPart, p_2: *mut sift_abi::ffi::CSiftSecDirEntry, p_3: *mut c_void, u_0: u64, u_1: u64) => crate::storage::part::base::api::sift_part_read_section_bytes(p_0, p_1.cast(), p_2.cast(), u_0, u_1, p_3.cast());
     pub(super) sift_pg_f2store_part_granule_dir(p_0: *mut *mut sift_abi::HostRel, p_1: *mut SiftPart) => *p_0 = crate::storage::abi::sift_part_granule_dir(*p_0, p_1.cast()).cast();
-    pub(super) sift_pg_f2store_f2_pin_zones(p_0: *mut *mut sift_abi::HostRel, p_1: *mut SiftF2PartPin, s_0: i32) => *p_0 = crate::storage::root::trampolines::sift_f2_pin_zones(*p_0, p_1.cast(), s_0).cast_mut().cast();
+    pub(super) sift_pg_f2store_f2_pin_zones(p_0: *mut *mut sift_abi::HostRel, p_1: *mut SiftF2PartPin, s_0: i32) => *p_0 = crate::storage::root::trampolines::sift_f2_pin_zones(*p_0, p_1.cast(), s_0).cast::<sift_abi::HostRel>().cast_mut();
     pub(super) sift_pg_f2store_f2_exc_has(p_0: *mut SiftVariantExcSummary, w_1: u32, s_0: i32, s_1: i32, b_0: *mut bool) => *b_0 = crate::storage::part::pin_scan::sift_f2_exc_has(p_0.cast(), s_0, w_1, s_1);
     pub(super) sift_pg_f2store_l0_slab_rows(p_0: *mut sift_abi::HostRel, u_0: *mut u64, w_1: u32, s_0: i32) => *u_0 = crate::storage::l0::ops::slab::sift_l0_slab_rows(p_0, i64::from(s_0) as u64, w_1);
-    pub(super) sift_pg_f2store_f2_decode_keyp(p_0: *mut *mut c_void, s_1: i32, s_2: i32) => *p_0 = crate::storage::root::view::sift_f2_decode_keyp((*p_0).cast(), s_1, s_2).cast();
-    pub(super) sift_pg_f2store_f2_decode_view(p_0: *mut sift_abi::ffi::CSiftColDef, p_1: *mut SiftGranuleView, p_2: *mut u16, p_3: *mut *mut ColView, s_1: i32, s_2: i32, s_3: i32, b_0: bool) => core::ptr::write((*p_3).cast(), crate::storage::root::view::sift_f2_decode_view(p_0.cast(), p_1.cast(), s_1, s_2, b_0, p_2, s_3));
+    pub(super) sift_pg_f2store_f2_decode_keyp(p_0: *mut *mut c_void, s_1: i32, s_2: i32) => { let p = *p_0; *p_0 = crate::storage::root::view::sift_f2_decode_keyp(p.cast(), s_1, s_2).cast(); };
+    pub(super) sift_pg_f2store_f2_decode_view(p_0: *mut sift_abi::ffi::CSiftColDef, p_1: *mut SiftGranuleView, p_2: *mut u16, p_3: *mut *mut ColView, s_1: i32, s_2: i32, s_3: i32, b_0: bool) => { let dst = *p_3; core::ptr::write(dst.cast(), crate::storage::root::view::sift_f2_decode_view(p_0.cast(), p_1.cast(), s_1, s_2, b_0, p_2, s_3)); };
     pub(super) sift_pg_f2store_f2_decode_payloads(p_0: *mut SiftGranuleView, p_1: *mut ColView, s_1: i32) => crate::storage::root::view::sift_f2_decode_payloads(p_0.cast(), s_1, p_1.cast());
     pub(super) sift_pg_f2store_col_delta_patches_of(p_0: *mut SiftColDeltaPatchIter, p_1: *mut SiftColDeltaGranMap, s_1: i32) => crate::manifest::col_delta_overlay::iter::sift_col_delta_patches_of(p_0.cast(), p_1.cast(), s_1 as i16);
 }

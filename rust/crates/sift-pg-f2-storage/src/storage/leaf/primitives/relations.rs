@@ -65,7 +65,7 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2agg_direct_function_call1_33_4_4(i_0: i64, i_1: i64, u_0: *mut u64, s_1: i32, s_2: i32);
     pub(super) fn sift_pg_f2agg_direct_function_call2_33_4(i_0: i64, i_1: i64, u_0: *mut u64, s_1: i32, s_2: i32);
     pub(super) fn sift_pg_f2agg_direct_function_call2_33_4_2(i_0: i64, i_1: i64, u_0: *mut u64, s_1: i32, s_2: i32);
-    pub(super) fn sift_pg_f2agg_direct_function_call1_33_4_5(u_0: *mut u64);
+    pub(in crate::storage::leaf) fn sift_pg_f2agg_direct_function_call1_33_4_5(u_0: *mut u64);
     pub(super) fn sift_pg_f2agg_direct_function_call2_33_4_3(i_0: i64, i_1: i64, u_0: *mut u64, s_1: i32, s_2: i32);
     pub(super) fn sift_pg_f2agg_date_to_tz(i_0: *mut i64, s_0: *mut i32);
     pub(super) fn sift_pg_f2agg_date_to_ts(i_0: *mut i64, s_0: *mut i32);
@@ -73,7 +73,7 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2agg_datum_get_date_adt(i_0: *mut i64, s_0: *mut i32);
 }
 sift_pg_base::pg_try_status_fns! {
-    pub(super) sift_pg_f2agg_f2_store_open_22_3(p_0: *mut *mut sift_abi::HostRel) => *p_0 = crate::storage::store::sift_f2_store_open(*p_0).cast();
+    pub(super) sift_pg_f2agg_f2_store_open_22_3(p_0: *mut *mut sift_abi::HostRel) => { let rel = *p_0; *p_0 = crate::storage::store::sift_f2_store_open(rel).cast(); };
     pub(super) sift_pg_f2agg_get_element_type(w_0: *mut u32, w_1: u32) => *w_0 = sift_pg_base::pg::externs::get_element_type(w_1);
     pub(super) sift_pg_f2agg_get_commutator(w_0: *mut u32, w_1: u32) => *w_0 = sift_pg_base::pg::server::get_commutator(w_1);
     pub sift_pg_f2agg_get_typlenbyval(w_1: *mut u32, s_0: *mut i32, s_1: *mut i32, b_0: *mut bool) => {

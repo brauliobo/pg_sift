@@ -14,6 +14,11 @@ macro_rules! request {
                 unsafe extern "C" { fn $function(request: *mut $name, err: *mut SiftErrBuf) -> SiftStatus; }
                 crate::guard::call_host(|err| unsafe { $function(self, err) })
             }
+            #[allow(dead_code)]
+            pub(super) fn run(mut self) -> Result<Self, SiftError> {
+                self.call()?;
+                Ok(self)
+            }
         }
     };
     ($name:ident, $function:ident) => {
@@ -35,6 +40,11 @@ macro_rules! local_request {
             pub(super) fn call(&mut self) -> Result<(), SiftError> {
                 let $s = self;
                 unsafe { sift_pg_base::pg::pg_try_call(|| { $body }) }
+            }
+            #[allow(dead_code)]
+            pub(super) fn run(mut self) -> Result<Self, SiftError> {
+                self.call()?;
+                Ok(self)
             }
         }
     };
@@ -89,19 +99,19 @@ local_request!(InitMeta, relation: *mut HostRel, kind: i64, major: u64, minor: u
 local_request!(UpgradeMeta, relation: *mut HostRel, minor: i64, flags: u64 => |c| root::rel::meta::sift_col_meta_upgrade_minor(c.relation, c.minor as u16, c.flags));
 local_request!(NextGeneration, relation: *mut HostRel, generation: u64 => |c| c.generation = sift_pg_base::pg::externs::sift_manifest_new_gen(c.relation, c.generation as u32));
 local_request!(SetProbed, relation: *mut HostRel, generation: u64, xid: u64 => |c| root::rel::meta_api::sift_col_meta_set_probed(c.relation, c.generation as u32, c.xid as u32));
-local_request!(CommitManifest, relation: *mut HostRel, key: *mut u8, drop_gens: *mut c_void, parts: *mut c_void, release: *mut c_void, scopes: *mut c_void, drop_count: i64, add_count: i64, release_count: i64, update_count: i64, part_id: u64, signature: u64 => |c| {
+local_request!(CommitManifest, relation: *mut HostRel, key: *mut u8, drop_gens: *mut u8, parts: *mut u8, release: *mut u8, scopes: *mut u8, drop_count: i64, add_count: i64, release_count: i64, update_count: i64, part_id: u64, signature: u64 => |c| {
     let ed = sift_pg_table::types::CSiftManifestEdit { part_id: c.part_id, key_lo: c.key, drop_gens: c.drop_gens.cast(), ndrop: c.drop_count as i32, add_parts: c.parts.cast(), nadd: c.add_count as i32, key_sig: c.signature as u32, release: c.release.cast(), nrelease: c.release_count as i32, update_scopes: c.scopes.cast(), nupdate_scopes: c.update_count as i32, ..Default::default() };
     c.part_id = mf::rt_write::sift_manifest_commit(c.relation, &ed);
 });
 local_request!(CheckManifest, relation: *mut HostRel, count: u64 => |c| c.count = mf::rt_parts::sift_manifest_check(c.relation));
-local_request!(SplitManifest, relation: *mut HostRel, low: *mut c_void, high: *mut c_void, part_id: u64 => |c| c.part_id = mf::rt_edit::sift_manifest_split(c.relation, c.part_id, c.low.cast(), c.high.cast()));
-local_request!(MergeManifest, relation: *mut HostRel, left_key: *mut c_void, right_key: *mut c_void, left_id: u64, right_id: u64 => |c| mf::rt_edit::sift_manifest_merge(c.relation, c.left_id, c.left_key.cast(), c.right_id, c.right_key.cast()));
-local_request!(ReadScopes, relation: *mut HostRel, meta: *mut u8, scopes: *mut c_void, count: u64 => |c| { let mut n = 0i32; c.scopes = mf::rt_parts::sift_manifest_read_scopes(c.relation, c.meta.cast(), &mut n).cast(); c.count = n as u64; });
+local_request!(SplitManifest, relation: *mut HostRel, low: *mut u8, high: *mut u8, part_id: u64 => |c| c.part_id = mf::rt_edit::sift_manifest_split(c.relation, c.part_id, c.low.cast(), c.high.cast()));
+local_request!(MergeManifest, relation: *mut HostRel, left_key: *mut u8, right_key: *mut u8, left_id: u64, right_id: u64 => |c| mf::rt_edit::sift_manifest_merge(c.relation, c.left_id, c.left_key.cast(), c.right_id, c.right_key.cast()));
+local_request!(ReadScopes, relation: *mut HostRel, meta: *mut u8, scopes: *mut u8, count: u64 => |c| { let mut n = 0i32; c.scopes = mf::rt_parts::sift_manifest_read_scopes(c.relation, c.meta.cast(), &mut n).cast(); c.count = n as u64; });
 local_request!(FindKey, relation: *mut HostRel, key: *mut u8, entry: *mut u8 => |c| mf::rt_read::sift_manifest_find_key(c.relation, c.key, c.entry.cast()));
 request!(FindVersion, sift_f2t_find_version, relation: *mut HostRel, key: *mut u8, entry: *mut u8, part_id: u64, version: u64, found: bool);
 local_request!(RehomeOwners, relation: *mut HostRel, count: i64, block: u64, version: u64, changed: bool => |c| { let mut m = 0i32; c.changed = mf::rt_owners::sift_manifest_rehome_owners(c.relation, c.block as u32, &mut c.version, &mut m); c.count = i64::from(m); });
 local_request!(RequireOwners, relation: *mut HostRel => |c| mf::rt_owners::sift_manifest_require_owners(c.relation));
-local_request!(ReadDelta, relation: *mut HostRel, entry: *mut u8, anchor: *mut c_void => |c| core::ptr::write(c.anchor.cast(), mf::rt_parts::sift_manifest_read_col_delta(c.relation, c.entry.cast())));
+local_request!(ReadDelta, relation: *mut HostRel, entry: *mut u8, anchor: *mut u8 => |c| core::ptr::write(c.anchor.cast(), mf::rt_parts::sift_manifest_read_col_delta(c.relation, c.entry.cast())));
 local_request!(BeginBatch, relation: *mut HostRel, entry: *mut u8, batch: *mut u8, version: u64, flags: u64 => |c| c.batch = mf::rt_owners::sift_manifest_batch_begin(c.relation, c.entry.cast(), c.version, c.flags as u32).cast());
 local_request!(ExpectBatch, batch: *mut u8, part: *mut u8, flags: u64 => |c| batch::sift_manifest_batch_expect(c.batch.cast(), c.part.cast(), c.flags as u32));
 local_request!(RetireBatch, batch: *mut u8, extents: *mut u8, count: i64 => |c| batch::sift_manifest_batch_retire(c.batch.cast(), c.extents.cast(), c.count as i32));
@@ -125,14 +135,14 @@ local_request!(NextSource, relation: *mut HostRel, entry: *mut u8, cursor: *mut 
     c.depth = i64::from((*c.cursor.cast::<sift_pg_table::types::CSiftSourceCursor>()).depth);
 });
 local_request!(CloseSource, cursor: *mut u8 => |c| mf::rt_parts::sift_source_close(c.cursor.cast()));
-local_request!(Allocate, relation: *mut HostRel, extent: *mut c_void, blocks: i64 => |c| core::ptr::write(c.extent.cast(), fsm::rt::sift_fsm_alloc(c.relation, c.blocks as u32)));
+local_request!(Allocate, relation: *mut HostRel, extent: *mut u8, blocks: i64 => |c| core::ptr::write(c.extent.cast(), fsm::rt::sift_fsm_alloc(c.relation, c.blocks as u32)));
 local_request!(AllocateBelow, relation: *mut HostRel, extents: *mut u8, capacity: i64, count: i64, blocks: u64, limit: u64, exact: bool => |c| c.count = i64::from(fsm::rt::sift_fsm_alloc_below(c.relation, c.blocks, c.limit as u32, c.exact, c.extents.cast(), c.capacity as i32)));
 local_request!(AllocateStream, relation: *mut HostRel, extents: *mut u8, capacity: i64, count: i64, blocks: u64 => |c| c.count = i64::from(fsm::rt::sift_fsm_alloc_stream(c.relation, c.blocks, c.extents.cast(), c.capacity as i32)));
 local_request!(AllocateMeta, relation: *mut HostRel, block: u64 => |c| c.block = u64::from(fsm::rt_release::sift_fsm_alloc_meta_page(c.relation)));
 local_request!(Release, relation: *mut HostRel, extents: *mut u8, count: i64, xid: u64 => |c| fsm::rt_release::sift_fsm_release(c.relation, c.extents.cast(), c.count as i32, c.xid));
 local_request!(Reclaim, relation: *mut HostRel, count: u64 => |c| c.count = fsm::rt_release::sift_fsm_reclaim(c.relation));
 local_request!(Sweep, relation: *mut HostRel, count: u64 => |c| c.count = fsm::rt_sweep::sift_fsm_sweep_orphans(c.relation));
-local_request!(BulkExtent, relation: *mut HostRel, extent: *mut c_void, blocks: u64 => |c| crate::f2::manifest::rt::bulk::sift_fsm_alloc_bulk_extent(c.relation, c.blocks as u32, c.extent.cast(), core::ptr::null_mut()));
+local_request!(BulkExtent, relation: *mut HostRel, extent: *mut u8, blocks: u64 => |c| crate::f2::manifest::rt::bulk::sift_fsm_alloc_bulk_extent(c.relation, c.blocks as u32, c.extent.cast(), core::ptr::null_mut()));
 local_request!(DrainMeta, relation: *mut HostRel => |c| fsm::rt_release::sift_fsm_meta_pool_drain(c.relation));
 request!(ReleaseUnpublished, sift_f2t_release_unpublished, relation: *mut HostRel, guard: *mut u8, mode: i64);
 request!(ReclaimBatch, sift_f2t_reclaim_batch, relation: *mut HostRel);

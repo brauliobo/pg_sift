@@ -19,15 +19,14 @@ use crate::f2::storage::test_sql::common::{
 };
 use crate::f2::storage::test_sql::host::{
     F2T_FROZEN_XID, LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, PgUsage, RelGuard, SqlRet,
-    TEST_ACCESS_EXCLUSIVE_LOCK, arg_bool, arg_i32, arg_i64, check_st, datum_record_i64s, err_msg,
-    pg_usage,
+    TEST_ACCESS_EXCLUSIVE_LOCK, arg_bool, arg_i32, arg_i64, datum_record_i64s, err_msg, pg_usage,
 };
 use crate::f2::storage::test_sql::requests;
 use crate::f2::storage::tier::build_anchor::sift_rs_tier_release_extents;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use std::sync::Mutex;
 const F2T_FIRST_SLAB_BLKNO: u32 = 2;
@@ -128,9 +127,12 @@ fn owns_declarations(
         if p.is_null() {
             return Ok(false);
         }
-        let mut c =
-            sift_pg_base::req!(requests::MemoryContext; context: (p.cast_mut()).cast(), action: 0);
-        c.call()?;
+        let c = requests::MemoryContext {
+            context: (p.cast_mut()).cast(),
+            action: 0,
+            ..Default::default()
+        }
+        .run()?;
         if c.context != cx.cast() {
             return Ok(false);
         }
@@ -141,23 +143,19 @@ pub fn sql_spec_owns_declarations(
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
-    let mut sc = sift_pg_base::req!(requests::Storage; relation: (rel.raw()).cast(), kind: 2);
+    let mut sc = requests::Storage {
+        relation: (rel.raw()).cast(),
+        kind: 2,
+        ..Default::default()
+    };
     sc.call()?;
     let store = sc.store.cast::<CSiftF2Store>();
     sc.kind = 1;
     sc.call()?;
     let f2rel = sc.store.cast::<CSiftF2Rel>();
-    let mut stage_ptr = ptr::null_mut();
-    let mut eb = SiftErrBuf::zero();
-    let st = unsafe {
-        sift_r3_stage_get(
-            rel.raw(),
-            (&raw const (*f2rel).spec).cast(),
-            &mut stage_ptr,
-            &mut eb,
-        )
-    };
-    check_st(st, &eb)?;
+    let stage_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
+        sift_r3_stage_get(rel.raw(), (&raw const (*f2rel).spec).cast(), out, eb)
+    })?;
     let (store_spec, store_cx, stage_spec, stage_cx) = unsafe {
         let sp = &*stage_ptr.cast::<CTxnStagePrefix>();
         ((*store).spec, (*store).cx.cast::<u8>(), sp.spec, sp.cx)
@@ -170,10 +168,9 @@ pub fn sql_stage_spec_abort(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
     unsafe {
         let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
         let spec = make_test_spec(false);
-        let mut stage_ptr = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let st = sift_r3_stage_get(rel.raw(), (&raw const spec).cast(), &mut stage_ptr, &mut eb);
-        check_st(st, &eb)?;
+        let stage_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
+            sift_r3_stage_get(rel.raw(), (&raw const spec).cast(), out, eb)
+        })?;
         let n = arg_i32(fcinfo, 1)?;
         let tid_base = arg_i64(fcinfo, 2)?;
         let mut changed = 0i32;
@@ -210,13 +207,7 @@ pub fn sql_l0_hot_dirs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         let l0_head = part_l0_head_rs(rel.raw(), e)?;
         if l0_head != INVALID_BLOCK_NUMBER {
             let mut is_dir = false;
-            let mut eb = SiftErrBuf::default();
-            let st = unsafe {
-                sift_pg_base::guard::run_ffi(&mut eb, || {
-                    sift_r3_l0_slab_is_dir(rel.raw(), e.part_id, l0_head, &mut is_dir)
-                })
-            };
-            check_st(st, &eb)?;
+            unsafe { sift_r3_l0_slab_is_dir(rel.raw(), e.part_id, l0_head, &mut is_dir) }?;
             n += i32::from(is_dir);
         }
     }
@@ -244,7 +235,10 @@ pub fn sql_l0_hot_holders(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
 pub fn sql_l0_hot_promote(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_ROW_EXCL)?;
     let mut first: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut fc = sift_pg_base::req!(requests::FindKey; relation: (rel.raw()).cast());
+    let mut fc = requests::FindKey {
+        relation: (rel.raw()).cast(),
+        ..Default::default()
+    };
     fc.entry = (&raw mut first).cast();
     fc.call()?;
     let mut hot = false;
@@ -273,20 +267,9 @@ pub fn sql_l0_totals(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
             return Ok(SqlRet::Null);
         }
         let mut walked = CChainStamp::default();
-        let mut eb = SiftErrBuf::default();
-        let st = {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
-                sift_r3_l0_slab_stamp(rel.raw(), e.part_id, tv.l0_head, &mut walked)
-            })
-        };
-        check_st(st, &eb)?;
+        sift_r3_l0_slab_stamp(rel.raw(), e.part_id, tv.l0_head, &mut walked)?;
         let mut is_dir = false;
-        let st2 = {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
-                sift_r3_l0_slab_is_dir(rel.raw(), e.part_id, tv.l0_head, &mut is_dir)
-            })
-        };
-        check_st(st2, &eb)?;
+        sift_r3_l0_slab_is_dir(rel.raw(), e.part_id, tv.l0_head, &mut is_dir)?;
         let mut draining = INVALID_BLOCK_NUMBER;
         if is_dir {
             { sift_r3_l0_hot_test_draining(rel.raw(), e.part_id, tv.l0_head, &mut draining) }?;
@@ -317,8 +300,13 @@ pub fn sql_pack_rehome(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
     let mut cursor = 0u64;
     let mut total = 0i64;
     loop {
-        let mut c = sift_pg_base::req!(requests::RehomeOwners; relation: (rel.raw()).cast(), block: u64::from(F2T_FIRST_SLAB_BLKNO), version: cursor);
-        c.call()?;
+        let c = requests::RehomeOwners {
+            relation: (rel.raw()).cast(),
+            block: u64::from(F2T_FIRST_SLAB_BLKNO),
+            version: cursor,
+            ..Default::default()
+        }
+        .run()?;
         cursor = c.version;
         if c.changed {
             break;
@@ -338,23 +326,39 @@ fn drain_parts(
     version: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut sr = sift_pg_base::req!(requests::BeginRead; relation: (rel).cast(), lock: true);
-        sr.call()?;
+        let sr = requests::BeginRead {
+            relation: (rel).cast(),
+            lock: true,
+            ..Default::default()
+        }
+        .run()?;
         let sr_ptr = sr.reader;
         let mut keep: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
         let res = (|| -> Result<(), SiftError> {
-            let mut rc = sift_pg_base::req!(requests::RecheckVersion; reader: (sr_ptr).cast());
-            rc.call()?;
+            let rc = requests::RecheckVersion {
+                reader: (sr_ptr).cast(),
+                ..Default::default()
+            }
+            .run()?;
             if rc.version != version {
                 return Err(err_msg("the fixture still has the captured list"));
             }
-            let mut sc = sift_pg_base::req!(requests::OpenSource; entry: ((&raw const *e).cast_mut()).cast());
-            sc.call()?;
+            let sc = requests::OpenSource {
+                entry: ((&raw const *e).cast_mut()).cast(),
+                ..Default::default()
+            }
+            .run()?;
             let cur = sc.cursor;
             let mut page: CF2tSourcePage = sift_pg_base::zero::FromZeros::new_zeroed();
             loop {
-                let mut nc = sift_pg_base::req!(requests::NextSource; relation: (rel).cast(), entry: ((&raw const *e).cast_mut()).cast(), cursor: (cur).cast(), page: (&raw mut page).cast());
-                nc.call()?;
+                let nc = requests::NextSource {
+                    relation: (rel).cast(),
+                    entry: ((&raw const *e).cast_mut()).cast(),
+                    cursor: (cur).cast(),
+                    page: (&raw mut page).cast(),
+                    ..Default::default()
+                }
+                .run()?;
                 if !nc.found {
                     break;
                 }
@@ -365,8 +369,12 @@ fn drain_parts(
                     if d.dv_blk != INVALID_BLOCK_NUMBER {
                         return Err(err_msg("the packing fixture has no deletes"));
                     }
-                    let mut ec = sift_pg_base::req!(requests::ExpectBatch; batch: (batch).cast(), part: ((&raw const *d).cast_mut()).cast());
-                    ec.call()?;
+                    requests::ExpectBatch {
+                        batch: (batch).cast(),
+                        part: ((&raw const *d).cast_mut()).cast(),
+                        ..Default::default()
+                    }
+                    .run()?;
                     if (d.flags & F2T_PART_FLAG_PACKED_SLOT) != 0 {
                         continue;
                     }
@@ -393,55 +401,84 @@ fn drain_parts(
                     )
                 }?;
                 if next > 0 {
-                    let mut rc2 = sift_pg_base::req!(requests::RetireBatch; batch: (batch).cast(), extents: (ext).cast(), count: i64::from(next));
-                    rc2.call()?;
+                    requests::RetireBatch {
+                        batch: (batch).cast(),
+                        extents: (ext).cast(),
+                        count: i64::from(next),
+                    }
+                    .run()?;
                     pg_free(ext);
                 }
             }
-            let mut cc = sift_pg_base::req!(requests::CloseSource; cursor: (cur).cast());
+            let mut cc = requests::CloseSource {
+                cursor: (cur).cast(),
+            };
             cc.call()
         })();
-        let mut end_c = sift_pg_base::req!(requests::EndRead; reader: (sr_ptr).cast());
+        let mut end_c = requests::EndRead {
+            reader: (sr_ptr).cast(),
+        };
         let _ = end_c.call();
         res?;
         if keep.part_gen == 0 {
             return Err(err_msg("the replacement retains one unpacked part"));
         }
-        let mut pc = sift_pg_base::req!(requests::PutBatch; batch: (batch).cast(), part: ((&raw const keep).cast_mut()).cast());
+        let mut pc = requests::PutBatch {
+            batch: (batch).cast(),
+            part: ((&raw const keep).cast_mut()).cast(),
+        };
         pc.call()
     }
 }
 pub fn sql_pack_drain(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let mut e: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut fc =
-        sift_pg_base::req!(requests::FindVersion; relation: (rel.raw()).cast(), part_id: 1);
+    let mut fc = requests::FindVersion {
+        relation: (rel.raw()).cast(),
+        part_id: 1,
+        ..Default::default()
+    };
     fc.entry = (&raw mut e).cast();
     fc.call()?;
     if !fc.found {
         return Err(err_msg("the packed test partition exists"));
     }
     let version = fc.version;
-    let mut rc = sift_pg_base::req!(requests::RequireOwners; relation: (rel.raw()).cast());
-    rc.call()?;
-    let mut bc = sift_pg_base::req!(requests::BeginBatch; relation: (rel.raw()).cast(), entry: ((&raw const e).cast_mut()).cast(), version: version);
-    bc.call()?;
+    requests::RequireOwners {
+        relation: (rel.raw()).cast(),
+    }
+    .run()?;
+    let bc = requests::BeginBatch {
+        relation: (rel.raw()).cast(),
+        entry: ((&raw const e).cast_mut()).cast(),
+        version,
+        ..Default::default()
+    }
+    .run()?;
     let batch = bc.batch;
     let res = (|| -> Result<bool, SiftError> {
         drain_parts(rel.raw(), batch.cast(), &e, version)?;
-        let mut pc = sift_pg_base::req!(requests::PublishBatch; batch: (batch).cast());
-        pc.call()?;
+        let pc = requests::PublishBatch {
+            batch: (batch).cast(),
+            ..Default::default()
+        }
+        .run()?;
         Ok(pc.changed)
     })();
-    let mut ec = sift_pg_base::req!(requests::EndBatch; batch: (batch).cast());
+    let mut ec = requests::EndBatch {
+        batch: (batch).cast(),
+    };
     let _ = ec.call();
     Ok(SqlRet::bool(res?))
 }
 pub fn sql_pack_pending(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let blk = arg_i64(fcinfo, 1)? as u32;
-    let mut sc = sift_pg_base::req!(requests::ShareRoot; relation: (rel.raw()).cast());
-    sc.call()?;
+    let sc = requests::ShareRoot {
+        relation: (rel.raw()).cast(),
+        ..Default::default()
+    }
+    .run()?;
     let root = sc.buffer;
     let holdoff = sc.holdoff;
     let qhead = sc.head as u32;
@@ -457,23 +494,23 @@ pub fn sql_pack_pending(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     };
     let nblocks = crate::f2::storage::test_sql::host::rel_info(rel.raw(), false)?.nblocks;
     let mut tail_blk = INVALID_BLOCK_NUMBER;
-    let mut eb = SiftErrBuf::zero();
-    let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
-            sift_rs_fsm_walk_list(
-                rel.raw(),
-                qhead,
-                F2T_FSM_CLASS_QUEUE as u16,
-                nblocks,
-                (&raw mut queue).cast(),
-                (&raw mut pages).cast(),
-                &mut tail_blk,
-            )
-        })
+    let res = unsafe {
+        sift_rs_fsm_walk_list(
+            rel.raw(),
+            qhead,
+            F2T_FSM_CLASS_QUEUE as u16,
+            nblocks,
+            (&raw mut queue).cast(),
+            (&raw mut pages).cast(),
+            &mut tail_blk,
+        )
     };
-    let mut rel_c = sift_pg_base::req!(requests::CatchRelease; buffer: root, holdoff: holdoff);
+    let mut rel_c = requests::CatchRelease {
+        buffer: root,
+        holdoff,
+    };
     let _ = rel_c.call();
-    check_st(st, &eb)?;
+    res?;
     let mut count = 0i32;
     if queue.n > 0 && !queue.v.is_null() {
         let qs = unsafe { sift_pg_base::guard::opt_slice(queue.v, queue.n) };

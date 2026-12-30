@@ -269,13 +269,10 @@ pub use subtract::sift_pg_f2store_agg_arm_candidate_refused as agg_arm_candidate
 pub use subtract::sift_pg_f2store_agg_bq_filter as agg_bq_filter;
 pub use subtract::sift_pg_f2store_agg_bq_open as agg_bq_open;
 pub use subtract::sift_pg_f2store_agg_bq_open_uncast as agg_bq_open_uncast;
-pub use subtract::sift_pg_f2store_agg_cells_vqual_absent_leaf as agg_cells_vqual_absent_leaf;
-pub use subtract::sift_pg_f2store_agg_cells_vqual_dict_var as agg_cells_vqual_dict_var;
 pub use subtract::sift_pg_f2store_agg_datebin as agg_datebin;
 pub use subtract::sift_pg_f2store_agg_derive_batch as agg_derive_batch;
 pub use subtract::sift_pg_f2store_agg_derived_eval as agg_derived_eval;
 pub use subtract::sift_pg_f2store_agg_group_update as agg_group_update;
-pub use subtract::sift_pg_f2store_agg_index_advice as agg_index_advice;
 pub use subtract::sift_pg_f2store_agg_par_begin as agg_par_begin;
 pub use subtract::sift_pg_f2store_agg_par_end as agg_par_end;
 pub use subtract::sift_pg_f2store_agg_pgexpr_bind as agg_pgexpr_bind;

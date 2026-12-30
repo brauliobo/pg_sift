@@ -20,8 +20,9 @@ use crate::f2::storage::tier::upload::{
 };
 use core::ffi::{c_char, c_int, c_long, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::ffi::CByteRange;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
 #[repr(C)]
 struct CTierOpsClosePrefix {
@@ -201,7 +202,10 @@ pub(crate) unsafe fn sift_curl_multi_submit(
 ) -> c_int {
     unsafe {
         pg_global::result_out(SIFT_TIER_OK, |rc| {
-            sift_rs_curl_multi_submit(c.cast(), owner, r.cast(), ud, out, err, rc)
+            let (code, id) = sift_rs_curl_multi_submit(c.cast(), owner, r.cast(), ud, err)?;
+            out.write(id);
+            *rc = code;
+            Ok(())
         })
     }
 }
@@ -213,8 +217,9 @@ pub(crate) unsafe fn sift_curl_multi_step(
     err: *mut SiftTierErrC,
 ) -> c_int {
     unsafe {
-        pg_global::call_out(SIFT_TIER_OK, |rc, eb| {
-            sift_rs_curl_multi_step(c.cast(), owner, wait_ms, owner_inflight, err, rc, eb)
+        pg_global::result_out(SIFT_TIER_OK, |rc| {
+            *rc = sift_rs_curl_multi_step(c.cast(), owner, wait_ms, owner_inflight, err)?;
+            Ok(())
         })
     }
 }
@@ -229,16 +234,16 @@ pub(crate) unsafe fn sift_curl_multi_pop(
     unsafe {
         let mut held = ptr::null_mut();
         let found = pg_global::result_out(false, |f_out| {
-            sift_rs_curl_multi_pop(
-                c.cast(),
-                owner,
-                req_out.cast(),
-                ud_out,
-                status_out,
-                &mut held,
-                f_out,
-                err,
-            )
+            if let Some(pop) = sift_rs_curl_multi_pop(c.cast(), owner, err)? {
+                held = pop.held;
+                if held.is_null() {
+                    req_out.write(pop.req.cast());
+                    *ud_out = pop.ud;
+                    *status_out = pop.status;
+                }
+                *f_out = true;
+            }
+            Ok(())
         });
         if !held.is_null() {
             sift_curl_c_rethrow(held);
@@ -251,69 +256,48 @@ pub(crate) unsafe fn sift_curl_multi_cancel(c: *mut c_void, target: *mut sift_ab
         pg_global::result(|| sift_rs_curl_multi_cancel(c.cast(), target));
     }
 }
-pub(crate) unsafe fn curl_perform_batch_status(
+pub(crate) unsafe fn curl_perform_batch(
     c: *mut CSiftCurl,
     requests: *mut CSiftCurlReq,
     n: c_int,
     tier_err: *mut SiftTierErrC,
-    rc_out: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<c_int, SiftError> {
     unsafe {
-        let mut held = ptr::null_mut();
-        sift_pg_base::try_status!(crate::guard::run_ffi(err, || {
-            sift_rs_curl_perform_batch(c, requests, n, tier_err, &mut held, rc_out)
-        }));
+        let (rc, held) = sift_rs_curl_perform_batch(c, requests, n, tier_err)?;
         if !held.is_null() {
             sift_curl_c_free_err(held);
-            return SiftStatus::ErrInvalidParam;
+            return Err(SiftError::invalid("curl batch callback failed"));
         }
-        crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(err)
+        sift_pg_base::host_result!(
+            crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try()
+        )?;
+        Ok(rc)
     }
 }
-pub(crate) unsafe fn curl_perform_status(
+pub(crate) unsafe fn curl_perform(
     c: *mut CSiftCurl,
     r: *mut CSiftCurlReq,
     tier_err: *mut SiftTierErrC,
-    rc_out: *mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<c_int, SiftError> {
     unsafe {
         let mut attempt: c_int = 1;
         loop {
-            let (mut again, mut aborted) = (false, false);
-            let mut retry_after_s: c_long = 0;
-            let (mut held, mut tier_rc) = (ptr::null_mut(), SIFT_TIER_OK);
-            let st = crate::guard::run_ffi(err, || {
-                sift_rs_curl_perform_once(
-                    c,
-                    r,
-                    tier_err,
-                    &mut again,
-                    &mut retry_after_s,
-                    &mut aborted,
-                    &mut held,
-                    &mut tier_rc,
-                )
-            });
-            sift_pg_base::try_status!(st);
-            if !held.is_null() {
-                sift_curl_c_free_err(held);
-                return SiftStatus::ErrInvalidParam;
+            let res = sift_rs_curl_perform_once(c, r, tier_err)?;
+            if !res.held.is_null() {
+                sift_curl_c_free_err(res.held);
+                return Err(SiftError::invalid("curl callback failed"));
             }
-            if aborted {
-                sift_pg_base::try_status!(
-                    crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(err)
-                );
+            if res.aborted {
+                sift_pg_base::host_result!(
+                    crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try()
+                )?;
             }
-            let cleanup = (*r).cleanup;
-            if !again || attempt == CURL_RETRY_ATTEMPTS || cleanup {
-                rc_out.write(tier_rc);
-                return SiftStatus::Ok;
+            if !res.again || attempt == CURL_RETRY_ATTEMPTS || (*r).cleanup {
+                return Ok(res.rc);
             }
             let ms = c_long::try_from(sift_f2_tier::fc_shm::curl_backoff_ms(
                 attempt,
-                retry_after_s,
+                res.retry_after_s,
             ))
             .unwrap_or(0);
             sift_curl_c_wait_nap(ms);
@@ -333,16 +317,13 @@ pub unsafe extern "C" fn sift_curl_perform(
             let mut retry_after_s: c_long = 0;
             let mut held = ptr::null_mut();
             let rc = pg_global::result_out(SIFT_TIER_OK, |st_out| {
-                sift_rs_curl_perform_once(
-                    c,
-                    r,
-                    err,
-                    &mut again,
-                    &mut retry_after_s,
-                    &mut aborted,
-                    &mut held,
-                    st_out,
-                )
+                let res = sift_rs_curl_perform_once(c, r, err)?;
+                again = res.again;
+                aborted = res.aborted;
+                retry_after_s = res.retry_after_s;
+                held = res.held;
+                *st_out = res.rc;
+                Ok(())
             });
             if !held.is_null() {
                 sift_curl_c_rethrow(held);
@@ -352,8 +333,7 @@ pub unsafe extern "C" fn sift_curl_perform(
                     crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(eb)
                 });
             }
-            let cleanup = (*r).cleanup;
-            if !again || attempt == CURL_RETRY_ATTEMPTS || cleanup {
+            if !again || attempt == CURL_RETRY_ATTEMPTS || (*r).cleanup {
                 return rc;
             }
             let ms = c_long::try_from(sift_f2_tier::fc_shm::curl_backoff_ms(

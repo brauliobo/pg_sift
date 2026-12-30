@@ -7,7 +7,7 @@ use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPreaggSecHdr};
 use crate::f2::storage::compact::hybrid::splice::{CSiftPreaggCubeDesc, CSiftPreaggSketchSpec};
 use crate::f2::storage::preagg::types::{SiftPreaggDistRef, SiftPreaggGroupHdr};
 use crate::f2::storage::test_sql::common::{col_meta_read, part_open_desc_rs, part_read_sec_rs};
-use crate::f2::storage::test_sql::host::{check_st, err_msg};
+use crate::f2::storage::test_sql::host::err_msg;
 use crate::f2::storage::test_sql::requests;
 use crate::host::{
     SiftDerivedRecord, sift_preagg_copy_sketches, sift_preagg_distinct_unpack,
@@ -16,8 +16,8 @@ use crate::host::{
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 const F2T_PREAGG_MAX_CUBES: usize = 16;
 const F2T_PREAGG_MAX_SKETCHES: usize = 16;
@@ -162,7 +162,10 @@ where
                 );
                 first_vecs[k][g] = (cells[k].len as usize / csize) as u32;
                 if p0 < p1 {
-                    let mut uc = sift_pg_base::req!(requests::UnpackGranule; cube: ((&raw const cds[k]).cast_mut()).cast());
+                    let mut uc = requests::UnpackGranule {
+                        cube: ((&raw const cds[k]).cast_mut()).cast(),
+                        ..Default::default()
+                    };
                     uc.data = sec[cds[k].cells_off as usize + p0 as usize..]
                         .as_ptr()
                         .cast_mut()
@@ -382,7 +385,10 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
                 );
                 cdir[k][g] = (cells[k].len as usize / csize) as u32;
                 if p0 < p1 {
-                    let mut uc = sift_pg_base::req!(requests::UnpackGranule; cube: ((&raw const *cd).cast_mut()).cast());
+                    let mut uc = requests::UnpackGranule {
+                        cube: ((&raw const *cd).cast_mut()).cast(),
+                        ..Default::default()
+                    };
                     uc.data = sec[cd.cells_off as usize + p0 as usize..]
                         .as_ptr()
                         .cast_mut()
@@ -541,7 +547,10 @@ pub(super) fn preagg_wire_op(
             if inspect_only {
                 for i in 0..ledger.n {
                     let mut rec: SiftDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
-                    let mut gc = sift_pg_base::req!(requests::LedgerRecord; ledger: ((&raw const ledger).cast_mut()).cast());
+                    let mut gc = requests::LedgerRecord {
+                        ledger: ((&raw const ledger).cast_mut()).cast(),
+                        ..Default::default()
+                    };
                     gc.index = i64::from(i);
                     gc.record = (&raw mut rec).cast();
                     gc.call()?;
@@ -569,10 +578,12 @@ pub(super) fn preagg_wire_op(
             next.total_slack_bytes = 0;
             let mut guard: CSiftUncommittedGuard = sift_pg_base::zero::FromZeros::new_zeroed();
             let (mut old_ver, mut new_ver, mut rewritten) = (0u16, 0u16, 0i32);
-            let mut eb = SiftErrBuf::default();
             for i in 0..ledger.n {
                 let mut rec: SiftDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
-                let mut gc = sift_pg_base::req!(requests::LedgerRecord; ledger: ((&raw const ledger).cast_mut()).cast());
+                let mut gc = requests::LedgerRecord {
+                    ledger: ((&raw const ledger).cast_mut()).cast(),
+                    ..Default::default()
+                };
                 gc.index = i64::from(i);
                 gc.record = (&raw mut rec).cast();
                 gc.call()?;
@@ -621,15 +632,14 @@ pub(super) fn preagg_wire_op(
                         );
                     }
                     rec.link.derived_gen = npd.part_gen;
-                    check_st(
+                    crate::guard::call_host(|eb| {
                         sift_rs_uncommitted_guard_track_part(
                             &mut guard,
                             (&raw const npd).cast::<u8>(),
                             pid,
-                            &mut eb,
-                        ),
-                        &eb,
-                    )?;
+                            eb,
+                        )
+                    })?;
                     rewritten += 1;
                 }
                 next.header.total_derived_bytes += rec.part.nbytes;
@@ -643,8 +653,13 @@ pub(super) fn preagg_wire_op(
             if rewritten == 0 {
                 return Err(err_msg("derived preagg index has no SEC_PREAGG part"));
             }
-            let mut wc = sift_pg_base::req!(requests::WriteLedger; relation: (rel).cast(), before: ((&raw const next).cast_mut()).cast(), after: ((&raw const ledger).cast_mut()).cast(), guard: (&raw mut guard).cast());
-            wc.call()?;
+            requests::WriteLedger {
+                relation: (rel).cast(),
+                before: ((&raw const next).cast_mut()).cast(),
+                after: ((&raw const ledger).cast_mut()).cast(),
+                guard: (&raw mut guard).cast(),
+            }
+            .run()?;
             return Ok(Some(format!("v{old_ver}->v{new_ver}")));
         }
         if inspect_only {

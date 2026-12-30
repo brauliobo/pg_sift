@@ -2,9 +2,7 @@ use crate::f2::storage::abi::base::{
     pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete,
 };
 use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartitionEntry};
-use crate::f2::storage::compact::vac_orch::{
-    CW14MaintStepIn, sift_rs_vac_maint_step, sift_rs_vac_note_flushes,
-};
+use crate::f2::storage::compact::vac_orch::cur_from_c;
 use crate::f2::storage::part::prune::sift_f2_store_cut;
 use crate::f2::storage::root::pg_prims::VacReadGuard;
 use crate::host::{
@@ -13,15 +11,16 @@ use crate::host::{
 };
 use crate::storage::compact::runner::pg_try::{pg_try, pg_try_void, run_pg_call, run_pg_call_out};
 use crate::storage::compact::runner::rust_deps::sift_f2_store_open;
-pub use crate::storage::compact::runner::vac::maint::vac_maint_op_try;
+use crate::storage::compact::runner::vac::maint::{run_maint_step_host, run_note_flushes_host};
 use crate::storage::compact::runner::vac::maint_api::*;
 use crate::storage::compact::runner::vac::req_plan_api::sift_f2_maint_request;
 use crate::storage::compact::runner::vac::run_types::CSiftColMeta;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_f2_compact::vac::maint_exec::MaintStepCtx;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::zero::FromZeros;
 pub unsafe extern "C" fn sift_f2_maint_note_flushes(
     rel: *mut HostRel,
@@ -56,15 +55,14 @@ pub unsafe extern "C" fn sift_f2_maint_note_flushes(
         } else {
             2u32
         };
-        let mut waits = false;
-        pg_result(rel, || {
-            sift_rs_vac_note_flushes(
-                (&raw mut hctx).cast(),
+        let waits = pg_result_out(rel, false, |out| {
+            *out = run_note_flushes_host(
+                &mut hctx,
                 opt_slice(entries, n.max(0) as usize),
                 l0_thr,
                 settle_min,
-                &mut waits,
-            )
+            )?;
+            Ok(())
         });
         if waits && sift_f2_l0_crowded(rel) {
             let _ = sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, 0, ptr::null());
@@ -88,22 +86,21 @@ pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut HostRel) {
                 pg_try_void(move || {
                     let mr = sift_f2v_maint_read_all(rel);
                     let horizon = sift_standby_safe_horizon(rel, false);
-                    for i in 0..mr.n.max(0) as usize {
-                        let e = mr.entries.add(i);
+                    for e in opt_slice(mr.entries, mr.n.max(0) as usize) {
                         if sift_l0_slab_due(rel, e, horizon).state != SIFT_SLAB_ABSENT {
                             let _ = sift_f2_maint_request(
                                 rel,
                                 SIFT_MK_SLAB_FLUSH,
-                                (*e).part_id,
-                                (*e).key_lo.as_ptr(),
+                                e.part_id,
+                                e.key_lo.as_ptr(),
                             );
                         }
                         if sift_pend_del_worker_ready(rel, e, true) {
                             let _ = sift_f2_maint_request(
                                 rel,
                                 SIFT_MK_PEND_DEL_FOLD,
-                                (*e).part_id,
-                                (*e).key_lo.as_ptr(),
+                                e.part_id,
+                                e.key_lo.as_ptr(),
                             );
                         }
                         let _ = sift_f2_vac_request_compact(rel, e, false);
@@ -132,7 +129,8 @@ pub unsafe extern "C" fn sift_f2_maint_step(
     unsafe {
         run_pg_call_out(rel, SIFT_MSTEP_DONE, || {
             let store = pg_try(move || sift_f2_store_open(rel))?;
-            let index = (*(*store).host).host_kind == SIFT_F2_HOST_INDEX;
+            let store_ref = &*store;
+            let index = (*store_ref.host).host_kind == SIFT_F2_HOST_INDEX;
             let caller = sift_f2d_current_mcxt();
             let (cx, plan) = pg_try(move || {
                 let c1 = sift_mem_allocset_create(caller, c"sift compaction".as_ptr());
@@ -162,7 +160,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(
                 vac_read_active: false,
             };
             let cl = &*claim;
-            let in_ctx = CW14MaintStepIn {
+            let in_ctx = MaintStepCtx {
                 kind: cl.kind,
                 tier: cl.tier,
                 db: cl.db,
@@ -171,7 +169,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(
                 enqueued_at: cl.enqueued_at,
                 budget: sift_f2_step_budget(),
                 started_bytes: sift_maint_step_bytes(),
-                cursor: cl.cursor,
+                cursor: cur_from_c(&cl.cursor),
                 is_index: index,
                 indisvalid: if index {
                     sift_f2v_rel_indisvalid(rel)
@@ -179,9 +177,8 @@ pub unsafe extern "C" fn sift_f2_maint_step(
                     true
                 },
                 keep_dead,
-                vacuum_truncate: (*store).opts.vacuum_truncate,
+                vacuum_truncate: store_ref.opts.vacuum_truncate,
                 worker_paced: sift_worker_paced(),
-                _pad: [0; 3],
             };
             struct MaintStepGuard {
                 rel: *mut HostRel,
@@ -206,9 +203,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(
                     }
                 }
             }
-            let (mut step, mut job) = (SIFT_MSTEP_DONE, SIFT_JOB_MERGE);
-            let (mut standby_skipped, mut note_ok) = (false, false);
-            {
+            let out = {
                 let _fin = MaintStepGuard {
                     rel,
                     vac_active: &raw mut hctx.vac_read_active,
@@ -217,28 +212,21 @@ pub unsafe extern "C" fn sift_f2_maint_step(
                     plan,
                     cx,
                 };
-                sift_rs_vac_maint_step(
-                    (&raw mut hctx).cast(),
-                    &in_ctx,
-                    &mut step,
-                    &mut job,
-                    &mut standby_skipped,
-                    &mut note_ok,
-                )?;
-            }
+                run_maint_step_host(&mut hctx, &in_ctx)?
+            };
             sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
             let db = cl.db;
             let is_flush = cl.kind == SIFT_MK_SLAB_FLUSH;
             pg_try_void(move || {
-                if standby_skipped {
+                if out.standby_skipped {
                     sift_maint_note_tail_deferred(db);
-                } else if note_ok {
-                    sift_col_meta_note_ok(rel, job, start, is_flush);
+                } else if out.note_ok {
+                    sift_col_meta_note_ok(rel, out.job_kind, start, is_flush);
                 }
             })?;
             let _ = pg_alloc;
             let _ = sift_manifest_read_range;
-            Ok(step)
+            Ok(out.step)
         })
     }
 }

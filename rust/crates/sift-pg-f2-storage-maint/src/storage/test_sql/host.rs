@@ -1,9 +1,8 @@
 pub use crate::abi::consts::{LOCK_ACCESS_SHARE, LOCK_NO};
-use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::test_sql::requests;
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
-use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostCallInfo, HostRel};
 use sift_host::SiftError;
 pub const LOCK_ROW_EXCL: i64 = 3;
 pub const TEST_SHARE_UPDATE_EXCLUSIVE_LOCK: i64 = 4;
@@ -24,13 +23,6 @@ pub const REL_CLOSE_TABLE: i64 = 2;
 pub const RELKIND_INDEX_BYTE: i64 = b'i' as i64;
 pub const F2T_FORMAT2_MAJOR: i64 = 2;
 pub const F2T_FROZEN_XID: u32 = 2;
-#[inline]
-pub fn check_st(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, eb));
-    }
-    Ok(())
-}
 pub(crate) use crate::f2::manifest::common::internal_err as err_msg;
 pub fn err_param(msg: impl Into<String>) -> SiftError {
     SiftError::invalid(msg)
@@ -85,19 +77,29 @@ pub fn d_i64(v: i64) -> u64 {
     v as u64
 }
 pub fn datum_text(s: &str) -> Result<u64, SiftError> {
-    let mut c = sift_pg_base::req!(requests::TextDatum; bytes: (s.as_ptr().cast_mut()).cast(), length_or_datum: s.len() as u64);
-    c.call()?;
+    let c = requests::TextDatum {
+        bytes: (s.as_ptr().cast_mut()).cast(),
+        length_or_datum: s.len() as u64,
+    }
+    .run()?;
     Ok(c.length_or_datum)
 }
 pub fn datum_bytea(b: &[u8]) -> Result<u64, SiftError> {
-    let mut c = sift_pg_base::req!(requests::ByteaDatum; bytes: (b.as_ptr().cast_mut()).cast(), length_or_datum: b.len() as u64);
-    c.call()?;
+    let c = requests::ByteaDatum {
+        bytes: (b.as_ptr().cast_mut()).cast(),
+        length_or_datum: b.len() as u64,
+    }
+    .run()?;
     Ok(c.length_or_datum)
 }
 pub fn datum_i64_array(vals: &[i64]) -> Result<u64, SiftError> {
     let ds: Vec<u64> = vals.iter().map(|&v| d_i64(v)).collect();
-    let mut c = sift_pg_base::req!(requests::IntegerArray; values: (ds.as_ptr().cast_mut()).cast(), count: ds.len() as i64);
-    c.call()?;
+    let c = requests::IntegerArray {
+        values: (ds.as_ptr().cast_mut()).cast(),
+        count: ds.len() as i64,
+        ..Default::default()
+    }
+    .run()?;
     Ok(c.datum)
 }
 pub fn datum_record(
@@ -105,8 +107,13 @@ pub fn datum_record(
     vals: &[u64],
     nulls: &[bool],
 ) -> Result<u64, SiftError> {
-    let mut c = sift_pg_base::req!(requests::RecordDatum; fcinfo: (fcinfo).cast(), values: (vals.as_ptr().cast_mut()).cast(), nulls: (nulls.as_ptr().cast_mut()).cast());
-    c.call()?;
+    let c = requests::RecordDatum {
+        fcinfo: (fcinfo).cast(),
+        values: (vals.as_ptr().cast_mut()).cast(),
+        nulls: (nulls.as_ptr().cast_mut()).cast(),
+        ..Default::default()
+    }
+    .run()?;
     Ok(c.datum)
 }
 pub fn datum_record_i64s(fcinfo: *mut HostCallInfo, vals: &[i64]) -> Result<u64, SiftError> {
@@ -115,8 +122,11 @@ pub fn datum_record_i64s(fcinfo: *mut HostCallInfo, vals: &[i64]) -> Result<u64,
     datum_record(fcinfo, &ds, &nulls)
 }
 pub fn srf_begin(fcinfo: *mut HostCallInfo) -> Result<*mut c_void, SiftError> {
-    let mut c = sift_pg_base::req!(requests::BeginSet; fcinfo: (fcinfo).cast());
-    c.call()?;
+    let c = requests::BeginSet {
+        fcinfo: (fcinfo).cast(),
+        ..Default::default()
+    }
+    .run()?;
     Ok(c.result.cast())
 }
 pub fn srf_put(
@@ -124,28 +134,45 @@ pub fn srf_put(
     vals: &[u64],
     nulls: &[bool],
 ) -> Result<(), SiftError> {
-    let mut c = sift_pg_base::req!(requests::AppendRow; result: (rsi).cast(), values: (vals.as_ptr().cast_mut()).cast(), nulls: (nulls.as_ptr().cast_mut()).cast());
+    let mut c = requests::AppendRow {
+        result: (rsi).cast(),
+        values: (vals.as_ptr().cast_mut()).cast(),
+        nulls: (nulls.as_ptr().cast_mut()).cast(),
+    };
     c.call()
 }
 pub fn datum_itemptr(tid: u64) -> Result<u64, SiftError> {
-    let mut c = sift_pg_base::req!(requests::ItemPointer; tid: tid);
-    c.call()?;
+    let c = requests::ItemPointer { tid }.run()?;
     Ok(c.tid)
 }
 pub fn datum_payload_text(has_path: bool, is_num: bool, bytes: &[u8]) -> Result<u64, SiftError> {
-    let mut c = sift_pg_base::req!(requests::PayloadText; bytes: (bytes.as_ptr().cast_mut()).cast(), length_or_datum: bytes.len() as u64, path: has_path, numeric: is_num);
-    c.call()?;
+    let c = requests::PayloadText {
+        bytes: (bytes.as_ptr().cast_mut()).cast(),
+        length_or_datum: bytes.len() as u64,
+        path: has_path,
+        numeric: is_num,
+    }
+    .run()?;
     Ok(c.length_or_datum)
 }
 pub fn run_subxact(kind: i32, rel: *mut HostRel, mode: i32, check: bool) -> Result<u64, SiftError> {
-    let mut c = sift_pg_base::req!(requests::Subtransaction; relation: (rel).cast(), kind: i64::from(kind), mode: i64::from(mode), check: check);
-    c.call()?;
+    let c = requests::Subtransaction {
+        relation: (rel).cast(),
+        kind: i64::from(kind),
+        mode: i64::from(mode),
+        check,
+        ..Default::default()
+    }
+    .run()?;
     Ok(c.result)
 }
 pub fn arg_raw(fcinfo: *mut HostCallInfo, idx: i32) -> Result<(u64, bool, i32), SiftError> {
-    let mut c =
-        sift_pg_base::req!(requests::Argument; fcinfo: (fcinfo).cast(), index: i64::from(idx));
-    c.call()?;
+    let c = requests::Argument {
+        fcinfo: (fcinfo).cast(),
+        index: i64::from(idx),
+        ..Default::default()
+    }
+    .run()?;
     Ok((c.datum, c.is_null, c.nargs as i32))
 }
 pub fn arg_oid(fcinfo: *mut HostCallInfo, idx: i32) -> Result<u32, SiftError> {
@@ -172,9 +199,12 @@ pub fn arg_opt_bool(fcinfo: *mut HostCallInfo, idx: i32) -> Result<Option<bool>,
     Ok((!isnull).then_some(v != 0))
 }
 pub fn arg_bytes(fcinfo: *mut HostCallInfo, idx: i32) -> Result<Vec<u8>, SiftError> {
-    let mut c =
-        sift_pg_base::req!(requests::TextArgument; fcinfo: (fcinfo).cast(), index: i64::from(idx));
-    c.call()?;
+    let c = requests::TextArgument {
+        fcinfo: (fcinfo).cast(),
+        index: i64::from(idx),
+        ..Default::default()
+    }
+    .run()?;
     let n = c.length as usize;
     if n == 0 || c.data.is_null() {
         return Ok(Vec::new());
@@ -194,8 +224,13 @@ fn array_argument(
     if isnull {
         return Ok(Default::default());
     }
-    let mut c = sift_pg_base::req!(requests::ArrayArgument; fcinfo: (fcinfo).cast(), index: i64::from(idx), text_array: i64::from(text_array));
-    c.call()?;
+    let c = requests::ArrayArgument {
+        fcinfo: (fcinfo).cast(),
+        index: i64::from(idx),
+        text_array: i64::from(text_array),
+        ..Default::default()
+    }
+    .run()?;
     Ok(c)
 }
 pub fn arg_array_copy<T: Copy>(
@@ -229,8 +264,11 @@ pub fn arg_text_array(fcinfo: *mut HostCallInfo, idx: i32) -> Result<Vec<String>
     };
     let mut out = Vec::with_capacity(n);
     for &d in ds {
-        let mut sc = sift_pg_base::req!(requests::CString; datum: d);
-        sc.call()?;
+        let sc = requests::CString {
+            datum: d,
+            ..Default::default()
+        }
+        .run()?;
         if sc.text.is_null() {
             out.push(String::new());
         } else {
@@ -274,8 +312,11 @@ pub struct PgXactCtx {
     pub sub_xid: u32,
 }
 pub fn pg_xact_ctx(flags: i64) -> Result<PgXactCtx, SiftError> {
-    let mut c = sift_pg_base::req!(requests::Transaction; flags: flags);
-    c.call()?;
+    let c = requests::Transaction {
+        flags,
+        ..Default::default()
+    }
+    .run()?;
     Ok(PgXactCtx {
         cur_xid: c.xid as u32,
         top_fxid: c.top_xid,
@@ -301,7 +342,10 @@ pub struct TestRelationInfo {
     pub resolved_major: i64,
 }
 pub fn rel_info(rel: *mut HostRel, resolve_major: bool) -> Result<TestRelationInfo, SiftError> {
-    let mut c = sift_pg_base::req!(requests::RelationInfo; relation: (rel).cast());
+    let mut c = requests::RelationInfo {
+        relation: (rel).cast(),
+        ..Default::default()
+    };
     c.resolve_major = resolve_major;
     c.call()?;
     let name = if c.name.is_null() {
@@ -339,7 +383,12 @@ impl RelGuard {
         close_kind: i64,
         close_lock: i64,
     ) -> Result<Self, SiftError> {
-        let mut c = sift_pg_base::req!(requests::OpenRelation; oid: u64::from(oid), lock: lock, kind: open_kind);
+        let mut c = requests::OpenRelation {
+            oid: u64::from(oid),
+            lock,
+            kind: open_kind,
+            ..Default::default()
+        };
         c.call()?;
         let g = Self {
             rel: c.relation.cast(),
@@ -350,7 +399,11 @@ impl RelGuard {
             let info = rel_info(g.rel, true)?;
             if info.resolved_major != F2T_FORMAT2_MAJOR {
                 let name = info.name;
-                let mut cc = sift_pg_base::req!(requests::CloseRelation; relation: (g.rel).cast(), lock: lock, kind: REL_CLOSE_REL);
+                let mut cc = requests::CloseRelation {
+                    relation: (g.rel).cast(),
+                    lock,
+                    kind: REL_CLOSE_REL,
+                };
                 let _ = cc.call();
                 core::mem::forget(g);
                 return Err(err_unsupported(
@@ -414,7 +467,11 @@ impl RelGuard {
 impl Drop for RelGuard {
     fn drop(&mut self) {
         if !self.rel.is_null() {
-            let mut c = sift_pg_base::req!(requests::CloseRelation; relation: (self.rel).cast(), lock: self.close_lock, kind: self.close_kind);
+            let mut c = requests::CloseRelation {
+                relation: (self.rel).cast(),
+                lock: self.close_lock,
+                kind: self.close_kind,
+            };
             let _ = c.call();
             self.rel = ptr::null_mut();
         }
@@ -429,7 +486,13 @@ pub struct BufPin {
 }
 impl BufPin {
     pub fn read(rel: *mut HostRel, mode: i64, blk: u32, lock: i64) -> Result<Self, SiftError> {
-        let mut c = sift_pg_base::req!(requests::Buffer; relation: (rel).cast(), mode: mode, lock: lock, block: u64::from(blk));
+        let mut c = requests::Buffer {
+            relation: (rel).cast(),
+            mode,
+            lock,
+            block: u64::from(blk),
+            ..Default::default()
+        };
         c.call()?;
         Ok(Self {
             buf: c.buffer,
@@ -445,7 +508,10 @@ impl BufPin {
         seal_meta_sz: Option<u64>,
         wal_newpage: bool,
     ) -> Result<(), SiftError> {
-        let mut c = sift_pg_base::req!(requests::Buffer; mode: 3);
+        let mut c = requests::Buffer {
+            mode: 3,
+            ..Default::default()
+        };
         c.buffer = self.buf;
         c.seal = seal_page;
         c.meta = seal_meta_sz.is_some();
@@ -464,7 +530,10 @@ impl BufPin {
 impl Drop for BufPin {
     fn drop(&mut self) {
         if self.buf != 0 {
-            let mut c = sift_pg_base::req!(requests::Buffer; mode: 3);
+            let mut c = requests::Buffer {
+                mode: 3,
+                ..Default::default()
+            };
             c.buffer = self.buf;
             let _ = c.call();
             self.buf = 0;

@@ -448,7 +448,10 @@ pub(crate) fn remote_read_impl(
         }
         if r.index_levels > 0 {
             let mut at = off;
-            while at < off + len {
+            loop {
+                if at >= off + len {
+                    break;
+                }
                 let (lrc, leaf, nleaf) = v2_find_leaf(via, r, at, tier_err)?;
                 if lrc != SIFT_TIER_OK {
                     return Ok(lrc);
@@ -473,20 +476,23 @@ pub(crate) fn remote_read_impl(
                     ));
                 }
                 let mut i = first;
-                while i < first + n && at < off + len {
+                loop {
+                    if i >= first + n || at >= off + len {
+                        break;
+                    }
                     let ri = *leaf.add(i as usize);
                     if ri.off > at {
                         break;
                     }
                     let (mut last, mut end) = (i, ri.off + u64::from(ri.len));
-                    while last + 1 < first + n {
-                        let rn = *leaf.add((last + 1) as usize);
+                    for cand in (i + 1)..(first + n) {
+                        let rn = *leaf.add(cand as usize);
                         if rn.off != end
                             || end + u64::from(rn.len) - ri.off > u64::from(SIFT_TIER_MAX_RUN_BYTES)
                         {
                             break;
                         }
-                        last += 1;
+                        last = cand;
                         end += u64::from(rn.len);
                     }
                     let to = (off + len).min(end);
@@ -520,22 +526,25 @@ pub(crate) fn remote_read_impl(
             &mut first,
         );
         let (mut at, mut i) = (off, first);
-        while i < first + n && at < off + len {
+        loop {
+            if i >= first + n || at >= off + len {
+                break;
+            }
             let ri = *r.ranges.add(i as usize);
             if ri.off > at {
                 break;
             }
             let (mut last, mut end) = (i, ri.off + u64::from(ri.len));
             let verified = range_verified_resident(via, r, i);
-            while last + 1 < first + n {
-                let rn = *r.ranges.add((last + 1) as usize);
-                if range_verified_resident(via, r, last + 1) != verified
+            for cand in (i + 1)..(first + n) {
+                let rn = *r.ranges.add(cand as usize);
+                if range_verified_resident(via, r, cand) != verified
                     || rn.off != end
                     || end + u64::from(rn.len) - ri.off > u64::from(SIFT_TIER_MAX_RUN_BYTES)
                 {
                     break;
                 }
-                last += 1;
+                last = cand;
                 end += u64::from(rn.len);
             }
             let to = (off + len).min(end);

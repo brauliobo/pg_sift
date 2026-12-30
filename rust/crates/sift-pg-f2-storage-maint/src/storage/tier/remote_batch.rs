@@ -211,9 +211,7 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
             }
             return Ok(());
         }
-        let mut pos = 0usize;
-        while pos < all_reqs.len() {
-            let chunk = &all_reqs[pos..(pos + 64).min(all_reqs.len())];
+        for chunk in all_reqs.chunks(64) {
             let mut covers: Vec<(u32, u32)> = Vec::with_capacity(chunk.len());
             for q in chunk {
                 if q.len == 0 {
@@ -290,7 +288,6 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
                     return Ok(());
                 }
             }
-            pos += chunk.len();
         }
         Ok(())
     }

@@ -151,12 +151,12 @@ pub(crate) unsafe fn sift_r3_tier_obj_digest_try(
     }
 }
 #[inline]
+unsafe fn be_ops(be: *const CTierBackend) -> &'static CTierBackendOps {
+    unsafe { &*(*be).ops.cast::<CTierBackendOps>() }
+}
+#[inline]
 pub(crate) unsafe fn sift_r3_be_has_get_batch(be: *const CTierBackend) -> bool {
-    unsafe {
-        !be.is_null()
-            && !(*be).ops.is_null()
-            && (*(*be).ops.cast::<CTierBackendOps>()).get_batch.is_some()
-    }
+    unsafe { !be.is_null() && !(*be).ops.is_null() && be_ops(be).get_batch.is_some() }
 }
 pub(crate) unsafe fn sift_r3_be_head_try(
     be: *mut CTierBackend,
@@ -165,7 +165,7 @@ pub(crate) unsafe fn sift_r3_be_head_try(
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        pg_try(move || match (*(*be).ops.cast::<CTierBackendOps>()).head {
+        pg_try(move || match be_ops(be).head {
             Some(f) => f(be, key, info, tier_err),
             None => SIFT_TIER_OK,
         })
@@ -180,7 +180,7 @@ pub(crate) unsafe fn sift_r3_be_get_try(
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        pg_try(move || match (*(*be).ops.cast::<CTierBackendOps>()).get {
+        pg_try(move || match be_ops(be).get {
             Some(f) => f(be, key, off, len, dst.cast(), tier_err),
             None => SIFT_TIER_OK,
         })
@@ -193,12 +193,10 @@ pub(crate) unsafe fn sift_r3_be_get_batch_try(
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        pg_try(
-            move || match (*(*be).ops.cast::<CTierBackendOps>()).get_batch {
-                Some(f) => f(be, gets, n, tier_err),
-                None => SIFT_TIER_OK,
-            },
-        )
+        pg_try(move || match be_ops(be).get_batch {
+            Some(f) => f(be, gets, n, tier_err),
+            None => SIFT_TIER_OK,
+        })
     }
 }
 pub(crate) unsafe fn sift_r3_be_del_try(
@@ -207,7 +205,7 @@ pub(crate) unsafe fn sift_r3_be_del_try(
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        pg_try(move || match (*(*be).ops.cast::<CTierBackendOps>()).del {
+        pg_try(move || match be_ops(be).del {
             Some(f) => f(be, key, tier_err),
             None => SIFT_TIER_OK,
         })
@@ -220,7 +218,7 @@ pub(crate) unsafe fn sift_r3_be_list_try(
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        pg_try(move || match (*(*be).ops.cast::<CTierBackendOps>()).list {
+        pg_try(move || match be_ops(be).list {
             Some(f) => f(be, prefix, page, tier_err),
             None => SIFT_TIER_OK,
         })
@@ -236,7 +234,7 @@ pub(crate) unsafe fn sift_r3_be_put_empty_try(
     unsafe {
         pg_try(move || {
             let empty: CTierSrc = sift_pg_base::zero::FromZeros::new_zeroed();
-            match (*(*be).ops.cast::<CTierBackendOps>()).put {
+            match be_ops(be).put {
                 Some(f) => f(
                     be,
                     key,
@@ -264,7 +262,7 @@ pub(crate) unsafe fn sift_r3_be_upload_try(
     unsafe {
         pg_try(move || {
             let src_p = (&raw const (*obj.cast::<SiftTierObjC>()).src).cast::<CTierSrc>();
-            let ops = &*(*be).ops.cast::<CTierBackendOps>();
+            let ops = be_ops(be);
             if use_multipart {
                 ops.multipart.map_or(SIFT_TIER_OK, |f| {
                     f(be, key, src_p.cast(), crc, sha, info, tier_err)

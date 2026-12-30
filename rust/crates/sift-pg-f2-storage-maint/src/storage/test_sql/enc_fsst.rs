@@ -115,8 +115,8 @@ pub fn sql_f2_sparse(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         dst.vtype = SVEC_I64 as c_int;
         dst.data = dbuf.as_mut_ptr().cast();
         dst.valid = vbuf.as_mut_ptr();
-        let (mut vec_ok, mut from) = (true, 0usize);
-        while from < nu {
+        let mut vec_ok = true;
+        for from in (0..nu).step_by(F2T_VEC_LEN) {
             let c = F2T_VEC_LEN.min(nu - from);
             let _ = decode_vec_slice(&v, from, c, &mut dst)?;
             for r in 0..c {
@@ -124,7 +124,6 @@ pub fn sql_f2_sparse(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
                 vec_ok &=
                     valid == !isnull[from + r] && (isnull[from + r] || dbuf[r] == vals[from + r]);
             }
-            from += F2T_VEC_LEN;
         }
         let mut vlen = 0u32;
         sift_r3_chunk_validity_len(&cref, n, &mut vlen)?;
@@ -232,8 +231,7 @@ pub fn sql_f2_key(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
         let npresent = present.iter().filter(|&&b| b).count();
         let mut decode_ok = true;
         let mut states = [0i32; 3];
-        let mut from = 0usize;
-        while from < nu {
+        for from in (0..nu).step_by(2000) {
             let cnt = 2000usize.min(nu - from);
             let mut mask = [0u64; F2T_VEC_WORDS];
             let mut st_out: c_int = 0;
@@ -253,7 +251,6 @@ pub fn sql_f2_key(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
                     decode_ok &= (((mask[r >> 6] >> (r & 63)) & 1) != 0) == present[from + r];
                 }
             }
-            from += 2000;
         }
         let mut tags_ok = true;
         if !presence_only {

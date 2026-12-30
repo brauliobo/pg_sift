@@ -524,7 +524,10 @@ pub(crate) unsafe fn sift_rs_tier_cache_read(
         let last = ((end_off - 1) / cb64) as u32;
         let (mut scratch, mut run) = (Vec::new(), Vec::new());
         let (mut rc, mut i) = (SIFT_TIER_OK, first);
-        while i <= last && rc == SIFT_TIER_OK {
+        loop {
+            if i > last || rc != SIFT_TIER_OK {
+                break;
+            }
             check_interrupts()?;
             if lookup_chunk(cache, host, hi, lo, r.byte_len, i)? {
                 let ckey = (hi, lo, i);
@@ -541,11 +544,13 @@ pub(crate) unsafe fn sift_rs_tier_cache_read(
                 }
             }
             let mut end = i;
-            while end < last
-                && !lookup_chunk(cache, host, hi, lo, r.byte_len, end + 1)?
-                && u64::from(end + 1 - i + 1) * cb64 <= u64::from(SIFT_TIER_MAX_RUN_BYTES)
-            {
-                end += 1;
+            for cand in (i + 1)..=last {
+                if u64::from(cand - i + 1) * cb64 > u64::from(SIFT_TIER_MAX_RUN_BYTES)
+                    || lookup_chunk(cache, host, hi, lo, r.byte_len, cand)?
+                {
+                    break;
+                }
+                end = cand;
             }
             let run_from = u64::from(i) * cb64;
             let run_bytes = u64::from(end - i) * cb64

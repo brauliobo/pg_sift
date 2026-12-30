@@ -23,11 +23,10 @@ use crate::f2::storage::granule::vec::layout::{
 };
 use crate::f2::storage::test_sql::common::{enc_label, lcg_rnd};
 use crate::f2::storage::test_sql::host::{
-    F2T_FROZEN_XID, SqlRet, arg_bool, arg_i32, arg_string, check_st, err_param,
+    F2T_FROZEN_XID, SqlRet, arg_bool, arg_i32, arg_string, err_param,
 };
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_abi::agg::{
     SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_INTERVAL, SVEC_NUM64, SVEC_NUM128,
     SVEC_STRVIEW, SVEC_UUID,
@@ -185,10 +184,8 @@ pub(super) fn encode_and_open_one(
         pad: 0,
     };
     let mut desc = CGranuleDesc::default();
-    let mut eb = SiftErrBuf::default();
-    check_st(unsafe { sift_f2d_gran_sb_init(&mut out, &mut eb) }, &eb)?;
-    let st = unsafe { sift_rs_granule_encode(&mut out, &gin, &mut desc, &mut eb) };
-    check_st(st, &eb)?;
+    crate::guard::call_host(|eb| unsafe { sift_f2d_gran_sb_init(&mut out, eb) })?;
+    crate::guard::call_host(|eb| unsafe { sift_rs_granule_encode(&mut out, &gin, &mut desc, eb) })?;
     let raw = unsafe {
         let v =
             sift_pg_base::guard::opt_slice(out.data.cast::<u8>(), out.len.max(0) as usize).to_vec();
@@ -198,12 +195,7 @@ pub(super) fn encode_and_open_one(
         v
     };
     let mut view: CGranuleView = FromZeros::new_zeroed();
-    let st2 = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
-            sift_rs_granule_open(raw.as_ptr().cast(), desc.data_len, &desc, &mut view)
-        })
-    };
-    check_st(st2, &eb)?;
+    unsafe { sift_rs_granule_open(raw.as_ptr().cast(), desc.data_len, &desc, &mut view) }?;
     Ok((raw, desc, view))
 }
 pub(super) fn shuffled_rows(rows: usize, mut seed: u64) -> Vec<usize> {
@@ -473,8 +465,7 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
                 dst.vtype = vt;
                 dst.data = dbuf.as_mut_ptr().cast();
                 dst.valid = vbuf.as_mut_ptr();
-                let mut from = 0usize;
-                while from < nu {
+                for from in (0..nu).step_by(F2T_VEC_LEN) {
                     let cnt = F2T_VEC_LEN.min(nu - from);
                     let has_exc = decode_vec_slice(&v, from, cnt, &mut dst)?;
                     vec_ok &= has_exc == (tags && (cref_flags & SIFT_CHUNK_HAS_OVERFLOW) != 0);
@@ -504,7 +495,6 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
                     if kind == "money" {
                         vec_ok &= dst.scale == 2;
                     }
-                    from += F2T_VEC_LEN;
                 }
             }
         } else {

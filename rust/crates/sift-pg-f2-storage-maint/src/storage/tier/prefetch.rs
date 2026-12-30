@@ -608,7 +608,10 @@ pub(crate) unsafe fn sift_rs_tier_pf_read(
         let state = &mut *pf;
         state.poll(owner, 0);
         let (mut at, end) = (off, off + len);
-        while at < end {
+        loop {
+            if at >= end {
+                break;
+            }
             if let Some(b) = state
                 .ready
                 .iter()

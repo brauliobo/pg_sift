@@ -9,7 +9,7 @@ use crate::f2::storage::abi::structs::{
 use crate::f2::storage::col_delta::{
     McxtRestoreGuard, check_interrupts, sift_cd_pg_mcxt_op, sift_r3_host_alloc_exact_cx,
 };
-use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete, pg_mcxt_reset};
+use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::meta::ttl::{sift_ttl_cut_gens, sift_ttl_plan, sift_ttl_plan_free};
 use crate::f2::storage::part::base::read::sift_part_section;
 use crate::f2::storage::root::pg_prims::{mf_find_entry, mf_read_parts, mf_read_range};
@@ -116,17 +116,17 @@ impl TierManifestWalk {
     pub(crate) fn begin(rel: *mut sift_abi::HostRel) -> Result<Self, SiftError> {
         let all = unsafe { mf_read_range(rel, ptr::null(), ptr::null())? };
         let old = unsafe { sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
-        let mut cx = ptr::null_mut();
-        let mut eb = sift_abi::SiftErrBuf::default();
-        let st = unsafe {
-            sift_r3_host_alloc_exact_cx(old, c"sift tier partition".as_ptr(), &mut cx, &mut eb)
-        };
-        if st != sift_abi::SiftStatus::Ok {
-            if !all.entries.is_null() {
-                unsafe { sift_host_free(all.entries) };
+        let cx = match sift_pg_base::guard::host_out(ptr::null_mut(), |cx, eb| unsafe {
+            sift_r3_host_alloc_exact_cx(old, c"sift tier partition".as_ptr(), cx, eb)
+        }) {
+            Ok(cx) => cx,
+            Err(e) => {
+                if !all.entries.is_null() {
+                    unsafe { sift_host_free(all.entries) };
+                }
+                return Err(e);
             }
-            return Err(err_from_buf(st, &eb));
-        }
+        };
         Ok(Self {
             all,
             cx,
@@ -731,12 +731,9 @@ impl TierPartitions for TierOutRunner<'_> {
     }
     fn upload(&mut self, part: usize) -> Result<TierMove, SiftError> {
         let cur = unsafe { sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
-        let mut cx = ptr::null_mut();
-        let mut eb = sift_abi::SiftErrBuf::default();
-        let st = unsafe {
-            sift_r3_host_alloc_exact_cx(cur, c"sift tier part".as_ptr(), &mut cx, &mut eb)
-        };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |cx, eb| unsafe {
+            sift_r3_host_alloc_exact_cx(cur, c"sift tier part".as_ptr(), cx, eb)
+        })?;
         let _cg = crate::f2::storage::store::types::StoreMcxtGuard { cx, prev: None };
         let mut rref: SiftTierPartRefC = FromZeros::new_zeroed();
         let mv = {

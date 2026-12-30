@@ -11,18 +11,14 @@ pub unsafe fn sift_list_lookup_option(rel: *mut HostRel) -> *const core::ffi::c_
 }
 pub(crate) use crate::f2::consts::SIFT_MK_SLAB_FLUSH;
 use crate::f2::storage::abi::base::{
-    CRelFileLocator, pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete,
-    sift_f2d_mcxt_reset, sift_f2d_rel_locator,
+    CRelFileLocator, pg_alloc, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset,
+    sift_f2d_rel_locator,
 };
 pub(crate) use crate::f2::storage::abi::consts::{SIFT_COMPACT_FOREGROUND, SIFT_MK_COMPACT_L2};
 use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftManifestRead, CSiftPartSpec, CSiftPartitionEntry,
 };
-use crate::f2::storage::compact::core::{sift_compact_drains_l0, sift_compact_group_l0};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
-use crate::f2::storage::compact::vac_run::{
-    CW14VacGroupIn, CW14VacPartCtx, sift_rs_vac_run_compact_part, sift_rs_vac_run_step_body,
-};
 use crate::f2::storage::part::prune::sift_f2_rel_cut;
 use crate::host::{
     sift_colz_cctx_release, sift_errctx_pop, sift_errctx_push, sift_horizon_vacuum_read_end,
@@ -53,14 +49,15 @@ use crate::storage::compact::runner::plan_api::sift_compact_plan_all_cut;
 use crate::storage::compact::runner::vac::maint_api::sift_f2_compact_policy;
 use crate::storage::compact::runner::vac::par_api::CSiftMaintWindow;
 use crate::storage::compact::runner::vac::req_plan_api::{
-    sift_f2_vac_mode_runs_group, sift_f2_vac_plan_budget, sift_f2_vac_plan_partition,
-    sift_f2_vac_planned_groups,
+    sift_f2_vac_plan_budget, sift_f2_vac_plan_partition, sift_f2_vac_planned_groups,
 };
+use crate::storage::compact::runner::vac::run::{run_compact_part_host, run_step_body_host};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
-use sift_pg_base::pg::frame::pg_result;
+use sift_f2_compact::vac::orch::VacCompactPartCtx;
+use sift_pg_base::pg::frame::pg_result_out;
 pub(crate) const SIFT_COMPACT_AUTOVACUUM: c_int = 1;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_COMPACT_LIGHT;
 pub(crate) const SIFT_COMPACT_BACKGROUND: c_int = 3;
@@ -360,7 +357,6 @@ pub unsafe fn sift_f2_vac_compact_group(
         ok
     }
 }
-pub(crate) use crate::storage::compact::runner::vac::run::vac_run_op_try;
 pub(crate) use crate::storage::compact::runner::vac::run_clean::{
     sift_compact_foreground, sift_f2_vac_fold_high_cd, sift_f2_vac_shrink_tail,
 };
@@ -462,32 +458,7 @@ pub unsafe fn sift_f2_vac_compact_partition(
         let (mut _mp, mut _fb, mut l0_max) = (0u32, 0u64, 0u32);
         sift_f2v_limits_cd_fold(&mut _mp, &mut _fb, &mut l0_max);
         let dead_scale = sift_f2_compact_policy(rel).dead_scale;
-        let gs = pg_alloc(
-            ptr::null_mut(),
-            (ngroups.max(1) as usize) * size_of::<CW14VacGroupIn>(),
-            true,
-        )
-        .cast::<CW14VacGroupIn>();
-        for k in 0..ngroups.max(0) as usize {
-            let g = groups.add(k);
-            *gs.add(k) = CW14VacGroupIn {
-                output_bytes: (*g).output_bytes,
-                n: (*g).n,
-                is_join: (*g).join,
-                keep_level: (*g).keep_level,
-                runs_in_mode: sift_f2_vac_mode_runs_group(mode, parts, np, g),
-                drains_l0: sift_compact_drains_l0(
-                    parts.cast(),
-                    np,
-                    g.cast(),
-                    c_int::from((*e).l0_count),
-                    keep_dead,
-                    dead_scale,
-                ),
-                is_l0_group: sift_compact_group_l0(parts.cast(), np, g.cast(), false, 0.0),
-                _pad: [0; 3],
-            };
-        }
+        let er = &*e;
         let mut hctx = RunHostCtx::base(rel, spec, horizon, cut);
         hctx.e = e;
         hctx.cx = cx;
@@ -497,12 +468,12 @@ pub unsafe fn sift_f2_vac_compact_partition(
         hctx.keep_dead = keep_dead;
         hctx.scoped = ngroups > 0 && sift_f2s_bridge_needed(rel);
         hctx.l0_only = l0_only;
-        let pctx = CW14VacPartCtx {
+        let pctx = VacCompactPartCtx {
             budget,
             spent,
             output_budget: sift_f2_vac_output_budget(),
             horizon_u64: horizon,
-            l0_count: u32::from((*e).l0_count),
+            l0_count: u32::from(er.l0_count),
             l0_max,
             mode,
             paced_tier: if !paced.is_null() { (*paced).tier } else { 0 },
@@ -512,22 +483,20 @@ pub unsafe fn sift_f2_vac_compact_partition(
             keep_dead,
             paced: !paced.is_null(),
             is_autovac: sift_f2v_is_autovac(),
-            _pad: [0; 2],
         };
-        let mut step = SIFT_MSTEP_DONE;
-        pg_result(rel, || {
-            sift_rs_vac_run_compact_part(
-                (&raw mut hctx).cast(),
+        pg_result_out(rel, SIFT_MSTEP_DONE, |out| {
+            *out = run_compact_part_host(
+                &mut hctx,
                 &pctx,
-                gs,
-                ngroups,
-                written,
-                progress,
-                &mut step,
-            )
-        });
-        pg_free(gs);
-        step
+                parts,
+                np,
+                ngroups.max(0) as usize,
+                dead_scale,
+                &mut *written,
+                &mut *progress,
+            )?;
+            Ok(())
+        })
     }
 }
 pub unsafe extern "C" fn sift_f2_vacuum_run_step(
@@ -655,17 +624,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             fin.errctx = ec_ptr;
             fin.vac_hold = vh;
             hctx.vac_hold = vh;
-            let mut run_step = SIFT_MSTEP_DONE;
-            let (mut vd, mut vo) = (false, false);
-            sift_rs_vac_run_step_body(
-                (&raw mut hctx).cast(),
-                mode,
-                changed,
-                budget,
-                &mut run_step,
-                &mut vd,
-                &mut vo,
-            )?;
+            let (run_step, vd, vo) = run_step_body_host(&mut hctx, mode, changed, budget)?;
             fin.vac_done = vd;
             fin.vac_owed = vo;
             sift_pg_base::guard::write_opt(step_out, run_step);

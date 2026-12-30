@@ -17,7 +17,7 @@ use crate::f2::storage::test_sql::common::{
     col_meta_read, manifest_new_gen, part_l0_head_rs, part_open_desc_rs, part_open_rs,
     part_read_granule_rs, part_section_rs, part_write_rs, read_all_partitions, read_parts_vec,
 };
-use crate::f2::storage::test_sql::core::CScopeRef;
+use crate::f2::storage::test_sql::core::read_scope_refs;
 use crate::f2::storage::test_sql::host::{
     BUF_LOCK_EXCL, BufPin, LOCK_NO, LOCK_ROW_EXCL, RelGuard, SqlRet, arg_bool, arg_i32, err_msg,
 };
@@ -76,8 +76,11 @@ pub(super) fn am_is_derived(am: u16) -> bool {
     matches!(am, 4 | 5 | 6)
 }
 pub(super) fn derived_part_id(rel: *mut HostRel) -> Result<u32, SiftError> {
-    let mut c = sift_pg_base::req!(requests::DerivedPart; relation: (rel).cast());
-    c.call()?;
+    let c = requests::DerivedPart {
+        relation: (rel).cast(),
+        ..Default::default()
+    }
+    .run()?;
     Ok(c.part_id as u32)
 }
 pub(super) fn first_part(
@@ -172,8 +175,12 @@ pub(super) fn derived_ledger_read_rs(rel: *mut HostRel) -> Result<SiftDerivedLed
         return Err(err_msg("the relation is not a derived index"));
     }
     let mut ledger: SiftDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut c = sift_pg_base::req!(requests::ReadLedger; relation: (rel).cast(), meta: ((&raw const meta).cast_mut()).cast(), ledger: (&raw mut ledger).cast());
-    c.call()?;
+    requests::ReadLedger {
+        relation: (rel).cast(),
+        meta: ((&raw const meta).cast_mut()).cast(),
+        ledger: (&raw mut ledger).cast(),
+    }
+    .run()?;
     Ok(ledger)
 }
 fn first_derived_part(rel: *mut HostRel, want_delvec: bool) -> Result<*mut CSiftPart, SiftError> {
@@ -196,20 +203,9 @@ fn first_derived_part(rel: *mut HostRel, want_delvec: bool) -> Result<*mut CSift
 }
 fn first_scope_part(rel: *mut HostRel) -> Result<*mut CSiftPart, SiftError> {
     let meta = col_meta_read(rel)?;
-    let mut c = sift_pg_base::req!(requests::ReadScopes; relation: (rel).cast(), meta: ((&raw const meta).cast_mut()).cast());
-    c.call()?;
-    let n = c.count as usize;
-    if n > 0 && !c.scopes.is_null() {
-        let refs = unsafe {
-            {
-                let ptr: *const CScopeRef = c.scopes.cast();
-                sift_pg_base::guard::opt_slice(ptr, n)
-            }
-        };
-        for r in refs {
-            if (r.flags & F2T_SCOPEREF_HELD) != 0 && r.header_blk != INVALID_BLOCK_NUMBER {
-                return part_open_rs(rel, r.header_blk, r.meta_gen, 0);
-            }
+    for r in read_scope_refs(rel, &meta)? {
+        if (r.flags & F2T_SCOPEREF_HELD) != 0 && r.header_blk != INVALID_BLOCK_NUMBER {
+            return part_open_rs(rel, r.header_blk, r.meta_gen, 0);
         }
     }
     Err(err_msg("the relation has no scope summary"))

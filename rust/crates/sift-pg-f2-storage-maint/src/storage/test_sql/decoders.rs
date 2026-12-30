@@ -18,8 +18,8 @@ use crate::f2::storage::test_sql::common::{
     part_write_rs, read_all_partitions, read_parts_vec,
 };
 use crate::f2::storage::test_sql::host::{
-    BUF_LOCK_EXCL, BufPin, LOCK_NO, LOCK_ROW_EXCL, RelGuard, SqlRet, arg_i32, arg_i64, check_st,
-    err_msg, pg_xact_ctx, run_subxact,
+    BUF_LOCK_EXCL, BufPin, LOCK_NO, LOCK_ROW_EXCL, RelGuard, SqlRet, arg_i32, arg_i64, err_msg,
+    pg_xact_ctx, run_subxact,
 };
 use crate::f2::storage::test_sql::requests;
 use crate::host::{
@@ -29,9 +29,9 @@ use crate::host::{
 use core::ffi::{c_char, c_int};
 use core::mem::{offset_of, size_of};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData};
 use sift_f2_part::point_dir::{PointCol, PointHdr};
 use sift_f2_part::tid::{TidHashHdr, TidHashSlotV2};
@@ -124,7 +124,10 @@ fn commit_add_part(rel: *mut HostRel, d: &CSiftPartDesc) -> Result<(), SiftError
     Ok(())
 }
 fn check_keys_call(rel: *mut HostRel) -> Result<(), SiftError> {
-    let mut c = sift_pg_base::req!(requests::CheckKeys; relation: (rel).cast());
+    let mut c = requests::CheckKeys {
+        relation: (rel).cast(),
+        ..Default::default()
+    };
     c.call()
 }
 /* ---- Subtransaction test cases ---- */
@@ -214,15 +217,16 @@ fn row_pack_case(rel: *mut HostRel, mode: i32, check: bool) -> Result<(), SiftEr
             make_sec(SEC_ROW_PACK, &s),
         ];
         let (_, part) = write_part_desc(rel, 1, 1, 1, &secs)?;
-        let mut rc = sift_pg_base::req!(requests::ReadBlock; relation: (rel).cast(), part: (part).cast(), block: 0);
-        rc.call()?;
+        let rc = requests::ReadBlock {
+            relation: (rel).cast(),
+            part: (part).cast(),
+            block: 0,
+            ..Default::default()
+        }
+        .run()?;
         let blk = rc.data;
         let mut row_ptr = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        check_st(
-            sift_rs_row_pack_row(blk.cast(), 0, &mut row_ptr, &mut eb),
-            &eb,
-        )?;
+        crate::guard::call_host(|eb| sift_rs_row_pack_row(blk.cast(), 0, &mut row_ptr, eb))?;
         let mut cell = [0u64; 5];
         {
             let _ = sift_row_pack_cell(row_ptr, 0, cell.as_mut_ptr().cast());
@@ -239,7 +243,10 @@ fn blob_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
         _ => 16,
     };
     let mut ext = [CExtent::default(); 4];
-    let mut ac = sift_pg_base::req!(requests::AllocateStream; relation: (rel).cast());
+    let mut ac = requests::AllocateStream {
+        relation: (rel).cast(),
+        ..Default::default()
+    };
     ac.blocks = 1;
     ac.extents = ext.as_mut_ptr().cast();
     ac.capacity = 4;
@@ -263,7 +270,11 @@ fn blob_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     for ex in &ext[..next] {
         push_pod(&mut ref_bytes, ex);
     }
-    let mut bc = sift_pg_base::req!(requests::BulkWrite; relation: (rel).cast(), extents: (ext.as_ptr().cast_mut()).cast());
+    let mut bc = requests::BulkWrite {
+        relation: (rel).cast(),
+        extents: (ext.as_ptr().cast_mut()).cast(),
+        ..Default::default()
+    };
     bc.count = next as i64;
     bc.generation = hdr.generation;
     bc.data = page_bytes.as_ptr().cast_mut().cast();
@@ -309,7 +320,6 @@ fn view_of(payload: &[u8], mut cref: CChunkRef, nrows: u16) -> (Vec<u8>, CGranul
 fn chunk_case(mode: i32) -> Result<(), SiftError> {
     unsafe {
         let mut payload = Vec::new();
-        let mut eb = SiftErrBuf::default();
         let mut ck: CChunk = sift_pg_base::zero::FromZeros::new_zeroed();
         match mode {
             0 => {
@@ -357,20 +367,16 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
                 { sift_r3_chunk_open(&v, 1, &mut ck) }?;
                 let mut p: [*const c_char; 4] = [ptr::null(); 4];
                 let mut len = [0u32; 4];
-                let st = {
-                    sift_pg_base::guard::run_ffi(&mut eb, || {
-                        sift_r3_chunk_strs_own(
-                            &ck,
-                            0,
-                            2,
-                            p.as_mut_ptr(),
-                            len.as_mut_ptr(),
-                            ptr::null_mut(),
-                        )
-                    })
-                };
+                let res = sift_r3_chunk_strs_own(
+                    &ck,
+                    0,
+                    2,
+                    p.as_mut_ptr(),
+                    len.as_mut_ptr(),
+                    ptr::null_mut(),
+                );
                 sift_chunk_close(&mut ck);
-                check_st(st, &eb)
+                res
             }
             2 => {
                 payload.extend(core::iter::repeat_n(b' ', 16));
@@ -441,13 +447,7 @@ fn tid_hash_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     let (_, part) = write_part_desc(rel, 1, 1, 1, &secs)?;
     let mut hits = ptr::null_mut();
     let mut nhits: c_int = 0;
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
-            sift_rs_tid_hash_find(rel, part, 1, tid, ptr::null_mut(), &mut hits, &mut nhits)
-        })
-    };
-    check_st(st, &eb)
+    unsafe { sift_rs_tid_hash_find(rel, part, 1, tid, ptr::null_mut(), &mut hits, &mut nhits) }
 }
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -474,8 +474,10 @@ fn preagg_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
         make_sec(SEC_PREAGG, &raw),
     ];
     let (_, part) = write_part_desc(rel, 1, ngranules, 1, &secs)?;
-    let mut pc =
-        sift_pg_base::req!(requests::OpenPreagg; relation: (rel).cast(), part: (part).cast());
+    let mut pc = requests::OpenPreagg {
+        relation: (rel).cast(),
+        part: (part).cast(),
+    };
     pc.call()
 }
 pub fn dispatch_subxact(
@@ -568,11 +570,19 @@ pub fn sql_dec_own(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
             let blks = part_blocks_rs(part)?;
             blks[0]
         };
-        let mut rc = sift_pg_base::req!(requests::Release; relation: (rel.raw()).cast(), extents: ((&raw const ext).cast_mut()).cast(), count: 1, xid: 0);
-        rc.call()?;
+        requests::Release {
+            relation: (rel.raw()).cast(),
+            extents: ((&raw const ext).cast_mut()).cast(),
+            count: 1,
+            xid: 0,
+        }
+        .run()?;
     } else {
         let mut ext = CExtent::default();
-        let mut ac = sift_pg_base::req!(requests::Allocate; relation: (rel.raw()).cast());
+        let mut ac = requests::Allocate {
+            relation: (rel.raw()).cast(),
+            ..Default::default()
+        };
         ac.blocks = 1;
         ac.extent = (&raw mut ext).cast();
         ac.call()?;
@@ -586,8 +596,12 @@ pub fn sql_dec_damage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
         if mode == 0 {
             let (_, entries) = read_all_partitions(rel.raw())?;
             let mut anchor: SiftColDeltaAnchor = sift_pg_base::zero::FromZeros::new_zeroed();
-            let mut cc = sift_pg_base::req!(requests::ReadDelta; relation: (rel.raw()).cast(), entry: ((&raw const entries[0]).cast_mut()).cast(), anchor: (&raw mut anchor).cast());
-            cc.call()?;
+            requests::ReadDelta {
+                relation: (rel.raw()).cast(),
+                entry: ((&raw const entries[0]).cast_mut()).cast(),
+                anchor: (&raw mut anchor).cast(),
+            }
+            .run()?;
             let pin = BufPin::read(rel.raw(), 0, anchor.delta_head_blkno, BUF_LOCK_EXCL)?;
             *pin.data.add(64) ^= 0x55;
             pin.finish(true, false, None, false)?;
