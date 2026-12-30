@@ -234,7 +234,7 @@ unsafe fn two_preagg_try_cube(
                 &mut spec,
                 &mut star_scratch,
                 &mut spec_key,
-            )
+            )?
         };
         if ctx.pb.nn_check_cube >= 0 {
             let mut gn = sift_pg_f2_storage::host::SiftPreaggGranNulls { n: 0, pat: [0; 3] };

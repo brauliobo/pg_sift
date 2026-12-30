@@ -285,12 +285,15 @@ pub(crate) unsafe fn sift_f2e_pg_tz_date_trunc_eq(d0: i32, d1: i32, stride: i64)
     pg_try(|eb| unsafe { a.call(eb) }).is_ok() && a.flag0
 }
 
-pub(crate) unsafe fn sift_f2e_pg_time_bound_of(clause: *const sift_abi::PgNode) -> Option<CTimeBoundOut> {
+pub(crate) unsafe fn sift_f2e_pg_time_bound_of(
+    clause: *const sift_abi::PgNode,
+) -> Result<Option<CTimeBoundOut>, SiftError> {
     let mut a = leaf::preaggregate::AggTimeBoundOf::new(4, clause.cast_mut());
-    if pg_try(|eb| unsafe { a.call(eb) }).is_err() || !a.flag0 {
-        return None;
+    pg_try(|eb| unsafe { a.call(eb) })?;
+    if !a.flag0 {
+        return Ok(None);
     }
-    Some(CTimeBoundOut {
+    Ok(Some(CTimeBoundOut {
         vartype: a.oid0,
         attno: a.index0,
         exact: a.flag1,
@@ -303,7 +306,7 @@ pub(crate) unsafe fn sift_f2e_pg_time_bound_of(clause: *const sift_abi::PgNode) 
         safe_allow_inf: a.value0 != 0,
         safe_lo: a.number2,
         safe_hi: a.number3,
-    })
+    }))
 }
 
 pub(crate) unsafe fn sift_f2e_pg_partbind_quals_exc(
@@ -330,40 +333,32 @@ pub(crate) unsafe fn sift_f2e_pg_two_star_in_values(
     k: c_int,
     src: *const SiftColValue,
     nsrc: c_int,
-) -> (*const i64, u16) {
+) -> Result<(*const i64, u16), SiftError> {
     let mut a = leaf::preaggregate::StarIn::new(ctx);
-    let _ = pg_try(|eb| unsafe { a.call(eb) });
+    pg_try(|eb| unsafe { a.call(eb) })?;
     let npred = a.index0;
     let gcx: *mut HostMemCtx = a.arg4.cast();
     let vmem = a.arg5;
     if a.arg3.is_null() {
-        let Ok(arr) =
-            crate::common::call_eb(|eb| unsafe { pg_mcxt_alloc(gcx, (npred.max(1) as usize) * 32, 0, true, eb) })
-        else {
-            return (ptr::null(), 0);
-        };
-        if arr.is_null() {
-            return (ptr::null(), 0);
-        }
+        let arr =
+            crate::common::call_eb(|eb| unsafe { pg_mcxt_alloc(gcx, (npred.max(1) as usize) * 32, 0, true, eb) })?;
         let mut s = leaf::preaggregate::StarIn1063::new(ctx.cast(), arr.cast());
-        let _ = pg_try(|eb| unsafe { s.call(eb) });
+        pg_try(|eb| unsafe { s.call(eb) })?;
     }
     let mut cur = leaf::preaggregate::StarIn10632::new(3, 2, k, ctx.cast());
-    let _ = pg_try(|eb| unsafe { cur.call(eb) });
+    pg_try(|eb| unsafe { cur.call(eb) })?;
     let src_m = src.cast_mut();
     if cur.arg0 == src_m.cast() && cur.index0 == nsrc {
-        return (cur.arg1.cast(), cur.oid0 as u16);
+        return Ok((cur.arg1.cast(), cur.oid0 as u16));
     }
     let bytes = (nsrc as usize) * size_of::<i64>();
     let mut we = leaf::primitives::MemWouldExceed::new(vmem.cast(), bytes as u64);
-    let _ = pg_try(|eb| unsafe { we.call(eb) });
+    pg_try(|eb| unsafe { we.call(eb) })?;
     if we.flag0 {
-        return (ptr::null(), 0);
+        return Ok((ptr::null(), 0));
     }
     let mut al = leaf::primitives::MemAlloc::new(vmem.cast(), bytes as u64);
-    if pg_try(|eb| unsafe { al.call(eb) }).is_err() || al.arg0.is_null() {
-        return (ptr::null(), 0);
-    }
+    pg_try(|eb| unsafe { al.call(eb) })?;
     let v: *mut i64 = al.arg0.cast();
     let n_u = nsrc.max(0) as usize;
     let src_sl = unsafe { opt_slice(src, n_u) };
@@ -372,11 +367,11 @@ pub(crate) unsafe fn sift_f2e_pg_two_star_in_values(
         *d = unsafe { s.v.i };
     }
     let mut su = leaf::preaggregate::I64SortUnique::new(nsrc as u32, v.cast());
-    let _ = pg_try(|eb| unsafe { su.call(eb) });
+    pg_try(|eb| unsafe { su.call(eb) })?;
     let uniq_n = su.value0 as u16;
     let mut wr = leaf::preaggregate::StarIn10633::new(u32::from(uniq_n), k, nsrc, ctx.cast(), src_m.cast(), v.cast());
-    let _ = pg_try(|eb| unsafe { wr.call(eb) });
-    (v, uniq_n)
+    pg_try(|eb| unsafe { wr.call(eb) })?;
+    Ok((v, uniq_n))
 }
 
 pub(crate) unsafe fn sift_f2e_pg_pull_image_view(p: *mut c_void, g: c_int, out: &mut CPullImageView) {
@@ -421,20 +416,21 @@ pub(crate) unsafe fn sift_f2e_pg_pull_read_and_patch_images(
     leaf_idx: c_int,
     img: *mut CSiftStrCell,
     tag: *mut u8,
-) {
+) -> Result<(), SiftError> {
     let mut iv = leaf::preaggregate::Poison { oid0: 2, arg0: p, ..Default::default() };
-    let _ = pg_try(|eb| unsafe { iv.call(eb) });
+    pg_try(|eb| unsafe { iv.call(eb) })?;
     let (gv, gm) = (iv.arg1, iv.arg2);
     let mut rd = leaf::preaggregate::GranuleStrs::new(leaf_idx, gv, img.cast(), tag.cast());
-    if pg_try(|eb| unsafe { rd.call(eb) }).is_err() || gm.is_null() {
-        return;
+    pg_try(|eb| unsafe { rd.call(eb) })?;
+    if gm.is_null() {
+        return Ok(());
     }
     let mut it: CSiftColDeltaPatchIter = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut init = leaf::preaggregate::ColDeltaPatchesOf::new(leaf_idx + 1, (&raw mut it).cast(), gm);
-    let _ = pg_try(|eb| unsafe { init.call(eb) });
+    pg_try(|eb| unsafe { init.call(eb) })?;
     loop {
         let mut nx = leaf::preaggregate::ColDeltaPatchNext::new((&raw mut it).cast());
-        let _ = pg_try(|eb| unsafe { nx.call(eb) });
+        pg_try(|eb| unsafe { nx.call(eb) })?;
         let Some(pt) = (unsafe { nx.arg0.cast::<CSiftColDeltaPatch>().as_ref() }) else {
             break;
         };
@@ -446,14 +442,8 @@ pub(crate) unsafe fn sift_f2e_pg_pull_read_and_patch_images(
             let copied = if isnull {
                 ptr::null()
             } else {
-                let Ok(dst) =
-                    crate::common::call_eb(|eb| pg_mcxt_alloc(ptr::null_mut(), (vlen as usize).max(1), 0, false, eb))
-                else {
-                    return;
-                };
-                if dst.is_null() {
-                    return;
-                }
+                let dst =
+                    crate::common::call_eb(|eb| pg_mcxt_alloc(ptr::null_mut(), (vlen as usize).max(1), 0, false, eb))?;
                 if vlen > 0 {
                     sift_pg_base::guard::copy_opt(
                         core::ptr::with_exposed_provenance::<u8>(pt.val_bits as usize),
@@ -466,4 +456,5 @@ pub(crate) unsafe fn sift_f2e_pg_pull_read_and_patch_images(
             *img.add(ord) = CSiftStrCell { p: copied, len: vlen, isnull };
         }
     }
+    Ok(())
 }

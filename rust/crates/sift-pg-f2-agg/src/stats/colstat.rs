@@ -75,7 +75,7 @@ pub unsafe extern "C" fn sift_agg_vis_fence(
     snap: *mut sift_abi::HostSnap,
     manifest_ver: u64,
 ) {
-    let _ = unsafe { sift_f2e_pg_vis_fence(m.cast(), index, snap, manifest_ver) };
+    unsafe { crate::preagg::core::host::run_pg_res((), || sift_f2e_pg_vis_fence(m.cast(), index, snap, manifest_ver)) }
 }
 pub unsafe fn sift_agg_vis_open(m: *mut AggVisMap, v: *mut sift_abi::handles::SiftAggVet, index: *mut HostRel) {
     unsafe {
@@ -94,19 +94,19 @@ pub unsafe fn sift_agg_vis_open(m: *mut AggVisMap, v: *mut sift_abi::handles::Si
     }
 }
 pub unsafe fn sift_agg_vis_part(m: *mut AggVisMap, d: *const CSiftPartDesc) {
-    let _ = unsafe { sift_f2e_pg_vis_part(m.cast(), d.cast()) };
+    unsafe { crate::preagg::core::host::run_pg_res((), || sift_f2e_pg_vis_part(m.cast(), d.cast())) }
 }
 pub unsafe extern "C" fn sift_agg_vis_trusted(arg: *mut c_void) -> bool {
-    unsafe { sift_f2e_pg_vis_trusted(arg) }.unwrap_or(false)
+    unsafe { crate::preagg::core::host::run_pg_res(false, || sift_f2e_pg_vis_trusted(arg)) }
 }
 pub unsafe extern "C" fn sift_agg_vis_set_sparse(m: *mut AggVisMap, sparse: bool) {
     unsafe { sift_f2e_pg_vis_set_sparse(m.cast(), sparse) };
 }
 pub unsafe fn sift_agg_vis_ask_index(v: *mut c_void, index: *mut HostRel) {
-    let _ = unsafe { sift_f2e_pg_vis_ask_index(v, index) };
+    unsafe { crate::preagg::core::host::run_pg_res((), || sift_f2e_pg_vis_ask_index(v, index)) }
 }
 pub unsafe extern "C" fn sift_agg_vis_ask_index_ver(v: *mut sift_abi::handles::SiftAggVet, index: *mut HostRel) -> u64 {
-    unsafe { sift_f2e_pg_vis_ask_index_ver(v.cast(), index) }.unwrap_or(0)
+    unsafe { crate::preagg::core::host::run_pg_res(0, || sift_f2e_pg_vis_ask_index_ver(v.cast(), index)) }
 }
 pub unsafe extern "C" fn sift_agg_vis_part_settled(
     v: *const sift_abi::handles::SiftAggVet,
@@ -121,7 +121,11 @@ pub unsafe fn sift_agg_vet_f2_row(
     vm_visible: *mut bool,
     addr: u64,
 ) -> bool {
-    unsafe { sift_f2e_pg_vet_f2_row(v.cast(), guard.cast(), &mut *vm_blk, &mut *vm_visible, addr) }.unwrap_or(false)
+    unsafe {
+        crate::preagg::core::host::run_pg_res(false, || {
+            sift_f2e_pg_vet_f2_row(v.cast(), guard.cast(), &mut *vm_blk, &mut *vm_visible, addr)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_agg_vis_range_all_visible(
     m: *mut AggVisMap,
@@ -131,8 +135,11 @@ pub unsafe extern "C" fn sift_agg_vis_range_all_visible(
     tid_max: u64,
     sparse_max: u32,
 ) -> bool {
-    unsafe { sift_f2e_pg_vis_range_all_visible(m.cast(), heap, d.cast(), tid_min, tid_max, sparse_max) }
-        .unwrap_or(false)
+    unsafe {
+        crate::preagg::core::host::run_pg_res(false, || {
+            sift_f2e_pg_vis_range_all_visible(m.cast(), heap, d.cast(), tid_min, tid_max, sparse_max)
+        })
+    }
 }
 pub unsafe fn sift_agg_vis_part_all_visible(m: *mut AggVisMap, heap: *mut HostRel, d: *const CSiftPartDesc) -> bool {
     unsafe {

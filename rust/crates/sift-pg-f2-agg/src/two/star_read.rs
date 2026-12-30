@@ -15,6 +15,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COL_CMP_IN;
 use sift_f2_agg::two_preagg::comp_exec::STWO_AGG_BIN_COUNT;
+use sift_host::SiftError;
 use sift_pg_agg_plan::plan::star::push::sift_star_dim_range;
 use sift_pg_base::c::sift_host_hash_bytes_ext;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
@@ -379,11 +380,11 @@ pub(crate) unsafe fn two_preagg_star_read_spec(
     spec: *mut CSiftPreaggReadSpec,
     scratch: &mut StarReadScratch,
     key: &mut u64,
-) -> *const CSiftPreaggReadSpec {
+) -> Result<*const CSiftPreaggReadSpec, SiftError> {
     unsafe {
         *key = 0;
         if ctx.is_null() || o.is_null() || cd.is_null() || spec.is_null() {
-            return ptr::null();
+            return Ok(ptr::null());
         }
         let ctxr = &*ctx.cast::<CTwoPreaggCtx>();
         let rows_pass = (*o).rows_pass;
@@ -408,7 +409,7 @@ pub(crate) unsafe fn two_preagg_star_read_spec(
                         && p.nvals > 1
                         && p.nvals <= c_int::from(u16::MAX)
                     {
-                        let (vals, nsp) = sift_f2e_pg_two_star_in_values(ctx, k as i32, p.vals, p.nvals);
+                        let (vals, nsp) = sift_f2e_pg_two_star_in_values(ctx, k as i32, p.vals, p.nvals)?;
                         if !vals.is_null() {
                             b.nspans = nsp;
                             b.span_lo = vals;
@@ -424,6 +425,6 @@ pub(crate) unsafe fn two_preagg_star_read_spec(
         merge_shared_proj_masks(ctxr, ctxr.pb.pp, ctxr.pb.cube, cdr, rows_pass, &mut masks);
         masks.apply_to(spr);
         *key = spec_key(cdr, spr);
-        spec
+        Ok(spec)
     }
 }

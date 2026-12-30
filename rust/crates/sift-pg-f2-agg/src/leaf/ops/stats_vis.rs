@@ -102,7 +102,7 @@ pub(crate) unsafe fn sift_f2e_pg_vis_range_all_visible(
     tid_max: u64,
     sparse_max: u32,
 ) -> Result<bool, SiftError> {
-    let _ = unsafe { sift_f2e_pg_vis_part(m, d) };
+    unsafe { sift_f2e_pg_vis_part(m, d) }?;
     if tid_max == 0 || tid_max < tid_min {
         return Ok(false);
     }
@@ -116,14 +116,16 @@ pub(crate) unsafe fn sift_f2e_pg_vis_range_all_visible(
             false
         } else {
             let mut rm = leaf::primitives::RelationGetDescr::new(heap.cast());
-            if pg_try(|eb| unsafe { rm.call(eb) }).is_err() || rm.oid1 != HEAP_TABLE_AM_OID {
+            pg_try(|eb| unsafe { rm.call(eb) })?;
+            if rm.oid1 != HEAP_TABLE_AM_OID {
                 false
             } else {
                 let mut all_vis = true;
                 let mut b = lo;
                 loop {
                     let mut va = leaf::preaggregate::VisibilitymapGetStatus::new(b, m.cast(), heap.cast());
-                    if pg_try(|eb| unsafe { va.call(eb) }).is_err() || !va.flag0 {
+                    pg_try(|eb| unsafe { va.call(eb) })?;
+                    if !va.flag0 {
                         all_vis = false;
                         break;
                     }
@@ -141,9 +143,10 @@ pub(crate) unsafe fn sift_f2e_pg_vis_range_all_visible(
         }
     } else {
         let mut da = leaf::preaggregate::VmDirtyBuild::new(lo, hi, m.cast(), heap.cast());
-        pg_try(|eb| unsafe { da.call(eb) }).is_ok() && da.flag0
+        pg_try(|eb| unsafe { da.call(eb) })?;
+        da.flag0
     };
-    Ok(ok && !remapped && unsafe { sift_f2e_pg_vis_trusted(m) }.unwrap_or(false))
+    Ok(ok && !remapped && unsafe { sift_f2e_pg_vis_trusted(m) }?)
 }
 
 pub(crate) unsafe fn sift_f2e_pg_vis_free(m: *mut c_void) {

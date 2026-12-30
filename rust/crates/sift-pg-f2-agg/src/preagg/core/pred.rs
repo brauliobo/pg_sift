@@ -215,7 +215,7 @@ pub(crate) unsafe fn compile_qual_inner(
                 *nleaves += 1;
                 return Ok(true);
             }
-            return Ok(sift_agg_preagg_time_bound_qual(clause, q, nleaves));
+            return sift_agg_preagg_time_bound_qual(clause, q, nleaves);
         }
         if nv.kind == 2 {
             if !in_list_qual(&nv, qr)? {

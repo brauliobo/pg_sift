@@ -197,7 +197,7 @@ unsafe fn begin_granule(p: *mut CSiftF2Pull) -> Result<bool, SiftError> {
             for (gu, sg) in groups.iter().enumerate() {
                 let g = gu as c_int;
                 if sg.image != 0 {
-                    sift_f2_pull_image_group(p.cast(), g);
+                    sift_f2_pull_image_group(p.cast(), g)?;
                 } else {
                     let has_lay = {
                         let gr = &mut opt_slice_mut(grp_arr, ngroups)[gu];

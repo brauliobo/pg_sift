@@ -70,32 +70,32 @@ pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
     clause: *const sift_abi::PgNode,
     q: *mut CSiftPreaggQual,
     nleaves: *mut c_int,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         if clause.is_null() || q.is_null() || nleaves.is_null() {
-            return false;
+            return Ok(false);
         }
-        let Some(tb) = sift_f2e_pg_time_bound_of(clause).filter(|tb| tb.exact) else {
-            return false;
+        let Some(tb) = sift_f2e_pg_time_bound_of(clause)?.filter(|tb| tb.exact) else {
+            return Ok(false);
         };
         let nl = &mut *nleaves;
         if tb.empty {
             if *nl >= PREAGG_QUAL_MAX_LEAVES {
-                return false;
+                return Ok(false);
             }
             let lid = *nl;
             *nl += 1;
             init_bound_pred(q, lid, &tb, SIFT_COL_CMP_IN, 0, 0);
-            return true;
+            return Ok(true);
         }
         if tb.has_lo && tb.has_hi {
             if *nl + 2 > PREAGG_QUAL_MAX_LEAVES {
-                return false;
+                return Ok(false);
             }
             let kids =
                 host_alloc_in(ptr::null_mut(), 2 * size_of::<CSiftPreaggQual>(), 8, true).cast::<CSiftPreaggQual>();
             if kids.is_null() {
-                return false;
+                return Ok(false);
             }
             (*q).kind = PQ_AND;
             (*q).nkids = 2;
@@ -105,20 +105,20 @@ pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
             *nl += 2;
             init_bound_pred(kids, l0, &tb, SIFT_COL_CMP_GE, tb.lo, 1);
             init_bound_pred(kids.add(1), l1, &tb, SIFT_COL_CMP_LT, tb.hi, 1);
-            return true;
+            return Ok(true);
         }
         if tb.has_lo || tb.has_hi {
             if *nl >= PREAGG_QUAL_MAX_LEAVES {
-                return false;
+                return Ok(false);
             }
             let lid = *nl;
             *nl += 1;
             let op = if tb.has_lo { SIFT_COL_CMP_GE } else { SIFT_COL_CMP_LT };
             let val = if tb.has_lo { tb.lo } else { tb.hi };
             init_bound_pred(q, lid, &tb, op, val, 1);
-            return true;
+            return Ok(true);
         }
-        false
+        Ok(false)
     }
 }
 unsafe fn qual_pred_safe(
