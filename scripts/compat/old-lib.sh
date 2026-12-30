@@ -53,7 +53,7 @@ set -uo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 # shellcheck source=scripts/compat/old-cache.sh
 source "$REPO/scripts/compat/old-cache.sh"
-colfmt() { sed -nE "s/^(pub(\\(crate\\))? )?const SIFT_COL_FORMAT_$1: u8 = ([0-9]+);$/\\3/p" "$REPO/rust/crates/sift-pg-f1/src/abi/bm.rs" "$REPO/rust/crates/sift-pg-f1/src/maint/inspect_orch.rs" "$REPO/rust/crates/sift-pg-f1/src/store/ops.rs" | head -n 1; }
+colfmt() { sed -nE "s/^(pub(\\(crate\\))? )?const SIFT_COL_FORMAT_$1: u8 = ([0-9]+);$/\\3/p" "$REPO/rust/crates/sift-f1-store/src/bm_abi_consts.rs" "$REPO/rust/crates/sift-pg-f1/src/abi/bm.rs" "$REPO/rust/crates/sift-pg-f1/src/maint/inspect_orch.rs" "$REPO/rust/crates/sift-pg-f1/src/store/ops.rs" | head -n 1; }
 PG="$REPO/scripts/pgtest.sh"
 PG_CONFIG=${PG_CONFIG:-pg_config}
 # the tree under test builds Format 1, the only format the older libraries read
