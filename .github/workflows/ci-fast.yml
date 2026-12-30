@@ -77,7 +77,15 @@ jobs:
       - name: Lints
         run: >-
           scripts/lint.sh rust-format rust-hygiene rust-dedup rust-ffi-safety rust-abi plan-areas-files focus errors messages locks guards pg-catch raw-alloc mem-growth leak-hooks complexity
-          one-statement-per-line file-size sql-parts format-isolation test-budget test-hygiene test-settings tap-sleeps expected-oracle codec-bytes pipefail-grep
+          one-statement-per-line file-size sql-parts format-isolation test-budget test-hygiene test-settings tap-sleeps expected-oracle codec-bytes pipefail-grep rust-loc
+
+      - name: Code lines of the product
+        if: ${{ !cancelled() && github.event.before != '' }}
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          git fetch -q --depth=1 origin "$BEFORE"
+          python3 -I scripts/check/rust-loc.py --base "$BEFORE" | tail -n 1 >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check the workspace
         if: ${{ !cancelled() }}

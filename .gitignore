@@ -10,6 +10,7 @@
 !scripts/ci/weights-quick.tsv.d/
 !test/mem/owners.tsv.d/
 !scripts/ci/format1-skip.txt.d/
+!/scripts/check/rust-loc.d/
 *.log
 *.swp
 *~
