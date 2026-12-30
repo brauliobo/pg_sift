@@ -512,7 +512,7 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
             eb,
         )
     };
-    let mut slots = [[[0u8; 112]; 2]; 3];
+    let mut slots = [[[0u64; 14]; 2]; 3];
     for c in 0..3 {
         for i in 0..2 {
             let mut a = tracker_args(0);
@@ -582,7 +582,7 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
             )?;
         }
     }
-    let mut t = [0u8; 112];
+    let mut t = [0u64; 14];
     let mut ia = tracker_args(0);
     ia.p0 = t.as_mut_ptr().cast();
     ia.p1 = c"resize".as_ptr().cast_mut().cast();

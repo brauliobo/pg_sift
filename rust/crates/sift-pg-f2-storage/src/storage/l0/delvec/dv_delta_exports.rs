@@ -246,7 +246,7 @@ pub unsafe fn sift_r3_dv_dirty_granules(
         }
         let ent = page.as_ptr().add(hsz as usize).cast::<CDvGranuleEntry>();
         for i in 0..h.ndirty_granules as usize {
-            let gid = (*ent.add(i)).granule_id;
+            let gid = ent.add(i).read_unaligned().granule_id;
             if gid < ngranules {
                 *bits.add((gid >> 6) as usize) |= 1u64 << (gid & 63);
             }

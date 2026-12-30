@@ -65,15 +65,12 @@ pub unsafe fn init_strinfo() -> Result<sift_pg_core::abi::CStringInfoData, SiftE
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn palloc_array<T>(count: usize, zero: bool) -> Result<*mut T, SiftError> {
+    let bytes = count
+        .checked_mul(core::mem::size_of::<T>())
+        .ok_or_else(|| SiftError::oom("allocation size overflow", ""))?;
     // SAFETY: `sift_cpg_palloc` allocates in the active PostgreSQL memory context.
     let arr = host_out(ptr::null_mut(), |out, eb| unsafe {
-        sift_cpg_palloc(
-            sift_cpg_mcxt_current(),
-            count * core::mem::size_of::<T>(),
-            zero,
-            out,
-            eb,
-        )
+        sift_cpg_palloc(sift_cpg_mcxt_current(), bytes, zero, out, eb)
     })?;
     Ok(arr.cast::<T>())
 }

@@ -135,14 +135,15 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
             let mut cur_pos: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
                 sift_r3_derived_lower_try(previous, sp.part_gen, output, eb)
             })?;
-            let mut kept = [0u8; SIZEOF_DERIVED_REC];
+            let mut kept = [0u64; SIZEOF_DERIVED_REC / 8];
+            let kp = kept.as_mut_ptr().cast::<u8>();
             loop {
                 let ok = sift_pg_base::guard::host_out(false, |output, eb| {
                     sift_r3_derived_next_record_try(
                         previous,
                         sp.part_gen,
                         &mut cur_pos,
-                        kept.as_mut_ptr(),
+                        kp,
                         output,
                         eb,
                     )
@@ -150,14 +151,13 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
                 if !ok {
                     break;
                 }
-                let kp = kept.as_mut_ptr();
                 kp.add(OFF_REC_SRC_DV_GEN)
                     .cast::<u64>()
                     .write_unaligned(sp.dv_gen);
                 kp.add(OFF_REC_SRC_NDEAD).cast::<u32>().write_unaligned(0);
                 let fp = kp.add(OFF_REC_FLAGS).cast::<u32>();
                 fp.write(SIFT_DERIVED_UNSETTLED_DV | (fp.read() & !SIFT_DERIVED_GLOBAL_MEMBER));
-                sift_r3_derived_append_carried_try(build, kept.as_ptr())?;
+                sift_r3_derived_append_carried_try(build, kp)?;
                 if !by_granule {
                     break;
                 }

@@ -616,13 +616,21 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
                     for &(_, tid, fp) in &cands[c_from..c_to] {
                         for k in 0..cnt {
                             let (g, row_idx) = if hdr.version == SIFT_TID_HASH_VER_V3 {
-                                let sl = &*(braw.as_ptr().cast::<CSiftTidHashSlotV3>().add(k));
+                                let sl = braw
+                                    .as_ptr()
+                                    .cast::<CSiftTidHashSlotV3>()
+                                    .add(k)
+                                    .read_unaligned();
                                 if sl.fp16 != fp {
                                     continue;
                                 }
                                 (sl.granule_id, sl.row_idx)
                             } else {
-                                let sl = &*(braw.as_ptr().cast::<CSiftTidHashSlotV2>().add(k));
+                                let sl = braw
+                                    .as_ptr()
+                                    .cast::<CSiftTidHashSlotV2>()
+                                    .add(k)
+                                    .read_unaligned();
                                 if sl.fp16 != fp {
                                     continue;
                                 }

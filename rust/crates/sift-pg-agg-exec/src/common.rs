@@ -64,7 +64,10 @@ pub unsafe fn pg_alloc_in<T>(
     zero: bool,
 ) -> Result<*mut T, SiftError> {
     let mut eb = SiftErrBuf::default();
-    let bytes = count.max(1) * core::mem::size_of::<T>();
+    let bytes = count
+        .max(1)
+        .checked_mul(core::mem::size_of::<T>())
+        .ok_or_else(|| SiftError::oom("allocation size overflow", ""))?;
     let p = unsafe { sift_host_alloc(cx.cast(), ptr::null_mut(), bytes, align, zero, &mut eb) };
     if p.is_null() {
         return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));

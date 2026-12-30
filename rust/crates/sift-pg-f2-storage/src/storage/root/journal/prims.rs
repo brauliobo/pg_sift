@@ -145,7 +145,12 @@ fn jrnl_slot_valid(page: &[u8; sift_f2_wire::page::BLCKSZ], used: usize) -> bool
         SiftKeyJrnlPageHdr,
     };
     let payload = &page[sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET..];
-    let jp = unsafe { &*payload.as_ptr().cast::<SiftKeyJrnlPageHdr>() };
+    let jp = unsafe {
+        payload
+            .as_ptr()
+            .cast::<SiftKeyJrnlPageHdr>()
+            .read_unaligned()
+    };
     let ver = jp.version & SIFT_KJ_VER_MASK;
     let has = (jp.version & SIFT_KJ_SUMMARY) != 0;
     let rsz = if ver == SIFT_KJ_VERSION_V2 {

@@ -586,7 +586,12 @@ fn move_part(
         let ilen = part.inline_len as usize;
         let mut image = vec![0u8; ilen];
         sift_pg_base::guard::copy_opt(part.inline_payload.cast::<u8>(), image.as_mut_ptr(), ilen);
-        let h = &mut *image.as_mut_ptr().cast::<CPartHeaderData>();
+        if image.len() < size_of::<CPartHeaderData>() {
+            return Err(SiftError::corrupt_data(
+                "part inline payload shorter than header",
+            ));
+        }
+        let mut h = image.as_ptr().cast::<CPartHeaderData>().read_unaligned();
         strip_object_image_extents(
             &mut image,
             h.extents_off as usize,
@@ -597,6 +602,10 @@ fn move_part(
         h.ninline_extents = 0;
         h.extlist_blk = INVALID_BLOCK_NUMBER;
         h.fmt21_flags &= !SIFT_PART_F21_WIDE;
+        image
+            .as_mut_ptr()
+            .cast::<CPartHeaderData>()
+            .write_unaligned(h);
         let sec_sl = crate::guard::opt_slice(part.secdir, usize::from(part.hdr.nsec));
         let specs: Vec<SecRangeSpec> = sec_sl
             .iter()

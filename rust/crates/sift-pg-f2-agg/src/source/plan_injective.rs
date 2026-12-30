@@ -54,7 +54,7 @@ unsafe fn vstr_make_inline(p: *const c_char, len: u32) -> CSiftStrView {
         } else if len > 0 {
             sift_pg_base::guard::copy_opt(p.cast::<u8>(), raw.as_mut_ptr().add(4), len as usize);
         }
-        ptr::read(raw.as_ptr().cast::<CSiftStrView>())
+        ptr::read_unaligned(raw.as_ptr().cast::<CSiftStrView>())
     }
 }
 #[inline]

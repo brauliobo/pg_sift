@@ -101,7 +101,8 @@ static Node * leaf_b_late_jexpr_mut(Node *n, const LateJexprMutCtx *ctx) {
 	if (!n)
 		return NULL;
 	if (IsA(n, Var)) {
-		int			k = ctx->slot_raising(ctx->arg, ctx->rslot[((const Var *) n)->varattno - 1]);
+		AttrNumber	attno = ((const Var *) n)->varattno;
+		int			k = (attno > 0 && attno <= SIFT_AGG_RESID_COLS) ? ctx->slot_raising(ctx->arg, ctx->rslot[attno - 1]) : -1;
 		Expr	   *re = k >= 0 ? ctx->make_expr(ctx->arg, k) : NULL;
 		return re ? (Node *) re : copyObject(n);
 	}

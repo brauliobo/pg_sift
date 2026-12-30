@@ -376,7 +376,7 @@ pub(crate) unsafe fn sift_rs_tier_cache_forget(
     off: u64,
     len: u64,
 ) -> Result<(), SiftError> {
-    let (cache, host, r) = unsafe { (&mut *c, host_mut(&*c), ref_p) };
+    let (host, cache, r) = unsafe { (host_mut(c), &mut *c, ref_p) };
     let keys = host
         .engine
         .forget_range_keys(r.obj_hash[0], r.obj_hash[1], off, len);
@@ -391,7 +391,8 @@ pub(crate) unsafe fn sift_rs_tier_cache_stage_commit(
     stage: *mut CTierReadStage,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (cache, host, r) = (&mut *c, host_mut(&*c), ref_p);
+        let host = host_mut(c);
+        let (cache, r) = (&mut *c, ref_p);
         let Some(staged) = stage_take(stage) else {
             return Ok(());
         };
@@ -419,7 +420,8 @@ pub(crate) unsafe fn sift_rs_tier_cache_stage_abort(
     unsafe {
         let _ = stage_take(stage);
         if len > 0 {
-            let (cache, host, r) = (&mut *c, host_mut(&*c), &*ref_p);
+            let host = host_mut(c);
+            let (cache, r) = (&mut *c, &*ref_p);
             let keys = host
                 .engine
                 .forget_range_keys(r.obj_hash[0], r.obj_hash[1], off, len);
@@ -438,7 +440,7 @@ pub(crate) unsafe fn sift_rs_tier_cache_slot_gen(
     gen_out: *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (host, r) = (host_mut(c), ref_p);
+        let (host, r) = (host_mut(core::ptr::from_ref(c)), ref_p);
         let fp = host
             .engine
             .slot_gen(r.obj_hash[0], r.obj_hash[1], r.byte_len, off, len);
@@ -458,10 +460,19 @@ pub(crate) unsafe fn sift_rs_tier_cache_has_range(
             has_out.write(true);
             return Ok(());
         }
-        let (cache, host, r) = (&mut *c, host_mut(&*c), &*ref_p);
+        let host = host_mut(c);
+        let (cache, r) = (&mut *c, &*ref_p);
         let cb = u64::from(cache.chunk_bytes);
+        if cb == 0 {
+            has_out.write(false);
+            return Ok(());
+        }
+        let Some(end) = off.checked_add(len) else {
+            has_out.write(false);
+            return Ok(());
+        };
         let first = off / cb;
-        let count = (off + len - 1) / cb - first + 1;
+        let count = (end - 1) / cb - first + 1;
         let mut all = true;
         for k in 0..count {
             if !lookup_chunk(
@@ -498,7 +509,8 @@ pub(crate) unsafe fn sift_rs_tier_cache_read(
         if len == 0 {
             return Ok(());
         }
-        let (cache, host, r) = (&mut *c, host_mut(&*c), &*ref_p);
+        let host = host_mut(c);
+        let (cache, r) = (&mut *c, &*ref_p);
         let end_off = match off.checked_add(len) {
             Some(e) if e <= r.byte_len => e,
             _ => {

@@ -239,7 +239,8 @@ struct CFcShmViewOut {
 #[repr(C)]
 struct CTierQuotaHost {
     lock: u8,
-    slots: [u8; 32 * 24],
+    _pad: [u8; 7],
+    slots: [u64; 32 * 3],
 }
 static FC_TRANCHE_ID: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
 sift_pg_base::pg_backend_local! {

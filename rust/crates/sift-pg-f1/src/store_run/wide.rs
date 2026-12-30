@@ -89,16 +89,36 @@ unsafe fn add_entry(
 ) -> Result<u32, SiftError> {
     unsafe {
         if w.nd == w.dcap {
-            w.dcap *= 2;
-            let dcap = w.dcap as usize;
-            w.off = pg_realloc(w.off.cast(), (dcap + 1) * size_of::<u32>())?.cast();
-            w.key = pg_realloc(w.key.cast(), dcap * 3 * size_of::<u64>())?.cast();
+            let new_dcap = w
+                .dcap
+                .checked_mul(2)
+                .ok_or_else(|| SiftError::oom("wide store directory capacity overflow", ""))?;
+            let dcap = new_dcap as usize;
+            let off_bytes = dcap
+                .checked_add(1)
+                .and_then(|n| n.checked_mul(size_of::<u32>()))
+                .ok_or_else(|| SiftError::oom("wide store offset buffer overflow", ""))?;
+            let key_bytes = dcap
+                .checked_mul(3 * size_of::<u64>())
+                .ok_or_else(|| SiftError::oom("wide store key buffer overflow", ""))?;
+            w.off = pg_realloc(w.off.cast(), off_bytes)?.cast();
+            w.key = pg_realloc(w.key.cast(), key_bytes)?.cast();
+            w.dcap = new_dcap;
         }
-        if w.blen + len + 8 > w.bcap {
-            while w.blen + len + 8 > w.bcap {
-                w.bcap *= 2;
+        let need_bytes = w
+            .blen
+            .checked_add(len)
+            .and_then(|n| n.checked_add(8))
+            .ok_or_else(|| SiftError::oom("wide store byte buffer overflow", ""))?;
+        if need_bytes > w.bcap {
+            let mut new_bcap = w.bcap.max(1);
+            while need_bytes > new_bcap {
+                new_bcap = new_bcap
+                    .checked_mul(2)
+                    .ok_or_else(|| SiftError::oom("wide store byte capacity overflow", ""))?;
             }
-            w.bytes = pg_realloc(w.bytes.cast(), w.bcap)?.cast();
+            w.bytes = pg_realloc(w.bytes.cast(), new_bcap)?.cast();
+            w.bcap = new_bcap;
         }
         let dst = (w.bytes as *mut u8).add(w.blen);
         if len > 0 {

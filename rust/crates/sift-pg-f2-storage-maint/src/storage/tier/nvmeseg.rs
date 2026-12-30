@@ -104,7 +104,7 @@ fn enforce_seg_budget_locked(c: &mut CSiftTierCache, dir: &str, keep_seg_id: u32
             }
             c.st.evictions = c.st.evictions.wrapping_add(1);
             if !c.engine.is_null() {
-                let host = unsafe { host_mut(c) };
+                let host = unsafe { host_mut(core::ptr::from_ref(c)) };
                 host.engine.stats.evictions = host.engine.stats.evictions.wrapping_add(1);
             }
         }

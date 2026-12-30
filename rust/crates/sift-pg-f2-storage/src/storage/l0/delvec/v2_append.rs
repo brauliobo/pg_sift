@@ -353,20 +353,19 @@ fn dv_prepare_delta_impl(
         ) {
             return Ok(ptr::null_mut());
         }
-        let mut dirty = vec![0u8; cov_bytes];
+        let mut dirty_words = vec![0u64; cov_bytes.div_ceil(8)];
+        let dirty_ptr = dirty_words.as_mut_ptr().cast::<u8>();
         if is_v2 && cov_bytes > 0 {
-            sift_pg_base::guard::copy_opt(
-                base.cast::<u8>().add(hsz + csz),
-                dirty.as_mut_ptr(),
-                cov_bytes,
-            );
-            let words = dirty.as_mut_ptr().cast::<u64>();
+            sift_pg_base::guard::copy_opt(base.cast::<u8>().add(hsz + csz), dirty_ptr, cov_bytes);
             for m in &sorted {
                 if m.granule < h.ngranules {
-                    *words.add((m.granule >> 6) as usize) |= 1u64 << (m.granule & 63);
+                    let wi = (m.granule >> 6) as usize;
+                    if wi < dirty_words.len() {
+                        dirty_words[wi] |= 1u64 << (m.granule & 63);
+                    }
                 }
             }
-            cov.bitmap_crc = sift_f2d_gran_part_desc_crc(dirty.as_ptr(), cov_bytes);
+            cov.bitmap_crc = sift_f2d_gran_part_desc_crc(dirty_ptr, cov_bytes);
         }
         h.ndead_total += n as u64;
         h.stream_len += tail.len() as u32;
@@ -401,7 +400,7 @@ fn dv_prepare_delta_impl(
             );
             let data = app.cast::<u8>().add(hdr_off);
             if cov_bytes > 0 {
-                sift_pg_base::guard::copy_opt(dirty.as_ptr(), data, cov_bytes);
+                sift_pg_base::guard::copy_opt(dirty_ptr, data, cov_bytes);
             }
             if !tail.is_empty() {
                 sift_pg_base::guard::write_slice(data.add(cov_bytes), tail.as_ref());

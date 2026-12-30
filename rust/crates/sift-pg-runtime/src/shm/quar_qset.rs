@@ -25,22 +25,29 @@ unsafe fn dsa_grow(v: &CQSetView, a: *mut c_void, need: u32) -> bool {
             (QSET_INLINE * 2) as u32
         };
         let new_cap = if new_cap < need {
-            need.next_power_of_two()
+            let Some(p2) = need.checked_next_power_of_two() else {
+                return false;
+            };
+            p2
         } else {
             new_cap
         };
-        let new_hcap = new_cap * 2;
-        let new_rel_dp = sift_shm_host_dsa_alloc_nooom(
-            a.cast(),
-            (new_cap as usize) * core::mem::size_of::<RelFileLocator>(),
-        );
+        let Some(new_hcap) = new_cap.checked_mul(2) else {
+            return false;
+        };
+        let Some(rel_bytes) =
+            (new_cap as usize).checked_mul(core::mem::size_of::<RelFileLocator>())
+        else {
+            return false;
+        };
+        let Some(at_bytes) = (new_hcap as usize).checked_mul(core::mem::size_of::<u32>()) else {
+            return false;
+        };
+        let new_rel_dp = sift_shm_host_dsa_alloc_nooom(a.cast(), rel_bytes);
         if new_rel_dp == INVALID_DSA_POINTER {
             return false;
         }
-        let new_at_dp = sift_shm_host_dsa_alloc_zero_nooom(
-            a.cast(),
-            (new_hcap as usize) * core::mem::size_of::<u32>(),
-        );
+        let new_at_dp = sift_shm_host_dsa_alloc_zero_nooom(a.cast(), at_bytes);
         if new_at_dp == INVALID_DSA_POINTER {
             sift_shm_host_dsa_free(a.cast(), new_rel_dp);
             return false;

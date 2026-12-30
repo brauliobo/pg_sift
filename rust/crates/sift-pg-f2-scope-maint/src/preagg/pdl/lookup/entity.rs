@@ -136,7 +136,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
             if list.is_null() || (lp.refs.is_null() && lp.deps_v2_slots.is_null()) {
                 return Ok(false);
             }
-            let mut val_buf = [0u8; 112]; // sizeof(SiftMemTracker) == 112
+            let mut val_buf = [0u64; 14]; // sizeof(SiftMemTracker) == 112
             sift_pdl_pg_mem_init(
                 1,
                 1,
@@ -146,7 +146,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
                 1,
                 0,
             )?;
-            let root_cx = *(val_buf.as_ptr().add(8).cast::<*mut c_void>());
+            let root_cx = *(val_buf.as_ptr().cast::<u8>().add(8).cast::<*mut c_void>());
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(root_cx.cast());
             let unnest = if opts.is_null() {
                 ptr::null()

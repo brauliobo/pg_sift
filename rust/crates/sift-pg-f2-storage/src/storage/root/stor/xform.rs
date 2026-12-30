@@ -198,7 +198,8 @@ pub(crate) unsafe fn sift_f2d_l0_gc_submit_try(
         let req = &*req_ptr;
         let dels_bytes = usize::from(req.ndels) * 16;
         let total = SIFT_L0_GC_PAYLOAD_OFF + (req.rec_bytes as usize) + dels_bytes;
-        let mut buf = vec![0u8; total.max(SIFT_L0_GC_PAYLOAD_OFF)];
+        let mut buf = vec![0u64; total.max(SIFT_L0_GC_PAYLOAD_OFF).div_ceil(8)];
+        let buf_bytes = buf.as_mut_ptr().cast::<u8>();
         let hdr = &mut *buf.as_mut_ptr().cast::<CL0GcSlotHdr>();
         hdr.procno = crate::f2::storage::root::stor::stor_sift_globals().xid as i32;
         hdr.slab_bytes = req.rec_bytes;
@@ -212,7 +213,7 @@ pub(crate) unsafe fn sift_f2d_l0_gc_submit_try(
             {
                 sift_pg_base::guard::copy_opt(
                     req.rec.cast::<u8>(),
-                    buf.as_mut_ptr().add(SIFT_L0_GC_PAYLOAD_OFF),
+                    buf_bytes.add(SIFT_L0_GC_PAYLOAD_OFF),
                     req.rec_bytes as usize,
                 );
             }
@@ -221,8 +222,7 @@ pub(crate) unsafe fn sift_f2d_l0_gc_submit_try(
             {
                 sift_pg_base::guard::copy_opt(
                     req.dels.cast::<u8>(),
-                    buf.as_mut_ptr()
-                        .add(SIFT_L0_GC_PAYLOAD_OFF + req.rec_bytes as usize),
+                    buf_bytes.add(SIFT_L0_GC_PAYLOAD_OFF + req.rec_bytes as usize),
                     dels_bytes,
                 );
             }
@@ -235,7 +235,7 @@ pub(crate) unsafe fn sift_f2d_l0_gc_submit_try(
             )
         };
         let mut r = StorageAccess {
-            context: (buf.as_mut_ptr()).cast(),
+            context: buf_bytes.cast(),
             result: apply.cast_mut().cast(),
             source: ctx.cast(),
             ..StorageAccess::new(9, 0, gc)

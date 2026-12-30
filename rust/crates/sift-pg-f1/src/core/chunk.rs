@@ -76,7 +76,11 @@ pub(crate) fn unpack_lsb_at(payload: &[u8], bits: u32, idx: usize) -> u32 {
     let bitpos = (idx as u64) * u64::from(bits);
     let byte_at = (bitpos >> 3) as usize;
     let shift = (bitpos & 7) as u32;
-    let mask = (1u64 << bits) - 1;
+    let mask = if bits >= 64 {
+        u64::MAX
+    } else {
+        (1u64 << bits) - 1
+    };
     let w = if byte_at + 8 <= payload.len() {
         let b = &payload[byte_at..byte_at + 8];
         u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])

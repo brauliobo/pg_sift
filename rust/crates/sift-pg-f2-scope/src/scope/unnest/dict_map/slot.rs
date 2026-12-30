@@ -13,7 +13,10 @@ unsafe fn alloc_vbuf(
     ob: usize,
     nb: usize,
 ) -> Result<*mut c_void, sift_host::SiftError> {
-    let p = unsafe { u_pg_alloc_rs(cx, ptr::null_mut(), 0, nb + UN_VEC_PAD, UN_VEC_ALIGN, true) }?;
+    let total = nb
+        .checked_add(UN_VEC_PAD)
+        .ok_or_else(|| sift_host::SiftError::oom("vector buffer size overflow", ""))?;
+    let p = unsafe { u_pg_alloc_rs(cx, ptr::null_mut(), 0, total, UN_VEC_ALIGN, true) }?;
     if !old.is_null() {
         if ob > 0 {
             unsafe { sift_pg_base::guard::copy_opt(old.cast::<u8>(), p.cast::<u8>(), ob) };
@@ -69,7 +72,9 @@ pub(crate) unsafe fn dict_fill_slot_inner(
         dm.codes = (*es).child_data[0].cast::<u32>();
         dm.valid0 = (*es).child_valid[0];
         let dn = (*dict).n;
-        let cap = (dn + 1) as usize;
+        let cap = (dn as usize)
+            .checked_add(1)
+            .ok_or_else(|| sift_host::SiftError::oom("dictionary capacity overflow", ""))?;
         sl.has_dict = true;
         sl.dict_n = dn;
         if sl.dict_codes.is_null() {
@@ -77,7 +82,9 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                 u_pg_alloc_rs(dm.cx, ptr::null_mut(), 0, 8192 * size_of::<u32>(), 0, false)?.cast();
         }
         if cap > sl.dict_cap as usize {
-            let nc = cap.max((sl.dict_cap as usize) * 2);
+            let nc = cap.max((sl.dict_cap as usize).saturating_mul(2));
+            let nc_u32 = u32::try_from(nc)
+                .map_err(|_| sift_host::SiftError::oom("dictionary capacity exceeds u32", ""))?;
             let nw = nc.div_ceil(64) + 1;
             let ow = (sl.dict_cap as usize).div_ceil(64) + 1;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(dm.cx);
@@ -87,11 +94,14 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                 m &= m - 1;
                 let dd = &dm.dims[d];
                 if dd.dim_1key {
+                    let dim_row_bytes = nc.checked_mul(size_of::<u32>()).ok_or_else(|| {
+                        sift_host::SiftError::oom("dictionary row size overflow", "")
+                    })?;
                     sl.dim_row[d] = u_pg_alloc_rs(
                         dm.cx,
                         sl.dim_row[d].cast(),
                         (sl.dict_cap as usize) * size_of::<u32>(),
-                        nc * size_of::<u32>(),
+                        dim_row_bytes,
                         0,
                         true,
                     )?
@@ -107,11 +117,14 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                     .cast();
                 }
                 if !dd.dim_kexpr.is_null() {
+                    let kexpr_bytes = nc.checked_mul(dd.dim_kwidth).ok_or_else(|| {
+                        sift_host::SiftError::oom("kexpr buffer size overflow", "")
+                    })?;
                     sl.kexpr[d].data = alloc_vbuf(
                         dm.cx,
                         sl.kexpr[d].data.cast(),
                         (sl.dict_cap as usize) * dd.dim_kwidth,
-                        nc * dd.dim_kwidth,
+                        kexpr_bytes,
                     )?
                     .cast();
                     sl.kexpr[d].valid = u_pg_alloc_rs(
@@ -127,11 +140,14 @@ pub(crate) unsafe fn dict_fill_slot_inner(
             }
             for k in 0..nderive {
                 if dm.drv[k].active {
+                    let drv_bytes = nc.checked_mul(dm.drv[k].width).ok_or_else(|| {
+                        sift_host::SiftError::oom("derived buffer size overflow", "")
+                    })?;
                     sl.drv_data[k] = alloc_vbuf(
                         dm.cx,
                         sl.drv_data[k],
                         (sl.dict_cap as usize) * dm.drv[k].width,
-                        nc * dm.drv[k].width,
+                        drv_bytes,
                     )?;
                     sl.drv_valid[k] = u_pg_alloc_rs(
                         dm.cx,
@@ -144,7 +160,7 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                     .cast();
                 }
             }
-            sl.dict_cap = nc as u32;
+            sl.dict_cap = nc_u32;
             drop(_mcxt);
         }
         let ne = nelems as usize;

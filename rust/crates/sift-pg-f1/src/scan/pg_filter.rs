@@ -28,7 +28,7 @@ use crate::shred::{
 };
 use crate::table::col::dict::SiftColValueC;
 use crate::table::col::gorder::StringInfoDataC;
-use crate::table::col::runs::{SiftCRunC, sift_crun_entries};
+use crate::table::col::runs::sift_crun_entries;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -218,7 +218,7 @@ pub(crate) unsafe fn filter_run_window_try(
                     cur.seg,
                     col,
                     cur.u,
-                    cur.run.r_raw.as_mut_ptr().cast(),
+                    (&raw mut cur.run.r).cast(),
                     &mut cur.run.at,
                     output,
                 )
@@ -228,7 +228,7 @@ pub(crate) unsafe fn filter_run_window_try(
         if !cur.run.found {
             return Ok(());
         }
-        let rr = &*cur.run.r_raw.as_ptr().cast::<SiftCRunC>();
+        let rr = &cur.run.r;
         if rr.n != cr.n {
             return Ok(());
         }

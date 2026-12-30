@@ -732,17 +732,10 @@ pub unsafe fn pg_alloc_slice<T>(
     count: usize,
     zero: bool,
 ) -> Result<*mut T, sift_host::SiftError> {
-    unsafe {
-        pg_alloc_rs(
-            cx,
-            core::ptr::null_mut(),
-            0,
-            count * size_of::<T>(),
-            0,
-            zero,
-        )
-    }
-    .map(|p| p.cast())
+    let bytes = count
+        .checked_mul(size_of::<T>())
+        .ok_or_else(|| sift_host::SiftError::oom("allocation size overflow", ""))?;
+    unsafe { pg_alloc_rs(cx, core::ptr::null_mut(), 0, bytes, 0, zero) }.map(|p| p.cast())
 }
 #[inline]
 pub unsafe fn pg_rel_meta_query(

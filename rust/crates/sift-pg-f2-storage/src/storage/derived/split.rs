@@ -510,9 +510,9 @@ fn split_lineage_part(
                     }
                     span = s + 1;
                 }
-                let mut kept = [0u8; SIZEOF_DERIVED_REC];
-                sift_pg_base::guard::copy_opt(rec, kept.as_mut_ptr(), SIZEOF_DERIVED_REC);
-                let kp = kept.as_mut_ptr();
+                let mut kept = [0u64; SIZEOF_DERIVED_REC / 8];
+                let kp = kept.as_mut_ptr().cast::<u8>();
+                sift_pg_base::guard::copy_opt(rec, kp, SIZEOF_DERIVED_REC);
                 kp.add(OFF_REC_SRC_GEN)
                     .cast::<u64>()
                     .write_unaligned(desc.part_gen);
@@ -531,9 +531,9 @@ fn split_lineage_part(
                     for k in g..(g + span) {
                         rows += u64::from((*dir.add(k as usize)).nrows);
                     }
-                    let part_p = kept.as_mut_ptr().add(OFF_REC_PART).cast::<SiftPartDesc>();
+                    let part_p = kp.add(OFF_REC_PART).cast::<SiftPartDesc>();
                     (*part_p).nrows = rows;
-                    carried = sift_r3_derived_range_slice(kept.as_mut_ptr(), g, span, false);
+                    carried = sift_r3_derived_range_slice(kp, g, span, false);
                 } else {
                     carried = true;
                 }
@@ -550,7 +550,7 @@ fn split_lineage_part(
                         )?;
                         dirty_start = u32::MAX;
                     }
-                    push_carried(out, kept.as_ptr())?;
+                    push_carried(out, kp)?;
                     any_carried = true;
                 }
             }
@@ -630,20 +630,16 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
                     out_ref.ncarried = saved_carried;
                     return Ok(false);
                 }
-                let mut kept = [0u8; SIZEOF_DERIVED_REC];
-                sift_pg_base::guard::copy_opt(rec_ptr, kept.as_mut_ptr(), SIZEOF_DERIVED_REC);
+                let mut kept = [0u64; SIZEOF_DERIVED_REC / 8];
+                let kp = kept.as_mut_ptr().cast::<u8>();
+                sift_pg_base::guard::copy_opt(rec_ptr, kp, SIZEOF_DERIVED_REC);
                 if end > start
-                    && !sift_r3_derived_range_slice(
-                        kept.as_mut_ptr(),
-                        prefix_cov,
-                        start - prefix_cov,
-                        true,
-                    )
+                    && !sift_r3_derived_range_slice(kp, prefix_cov, start - prefix_cov, true)
                 {
                     out_ref.ncarried = saved_carried;
                     return Ok(false);
                 }
-                push_carried(out_ref, kept.as_ptr())?;
+                push_carried(out_ref, kp)?;
                 prefix_cov = end.min(start);
                 if end <= start {
                     sift_r3_derived_range_iter_next_try(it.as_mut_ptr(), &mut has_next)?;
@@ -722,8 +718,9 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
             if batched && !any_dirty {
                 let carry_unsettled =
                     unsettled && (r_dv_gen == 0 || (rflags & SIFT_DERIVED_UNSETTLED_DV) != 0);
-                let mut kept = [0u8; SIZEOF_DERIVED_REC];
-                sift_pg_base::guard::copy_opt(rec_ptr, kept.as_mut_ptr(), SIZEOF_DERIVED_REC);
+                let mut kept = [0u64; SIZEOF_DERIVED_REC / 8];
+                let kp = kept.as_mut_ptr().cast::<u8>();
+                sift_pg_base::guard::copy_opt(rec_ptr, kp, SIZEOF_DERIVED_REC);
                 let nf = (rflags & !SIFT_DERIVED_UNSETTLED_DV)
                     | if carry_unsettled {
                         SIFT_DERIVED_UNSETTLED_DV
@@ -731,14 +728,11 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
                         0
                     }
                     | SIFT_DERIVED_BATCH_DV;
-                kept.as_mut_ptr()
-                    .add(OFF_REC_FLAGS)
-                    .cast::<u32>()
-                    .write_unaligned(nf);
+                kp.add(OFF_REC_FLAGS).cast::<u32>().write_unaligned(nf);
                 if seg_start == pr.logical_start
-                    || sift_r3_derived_range_slice(kept.as_mut_ptr(), seg_start, seg_len, true)
+                    || sift_r3_derived_range_slice(kp, seg_start, seg_len, true)
                 {
-                    push_carried(out_ref, kept.as_ptr())?;
+                    push_carried(out_ref, kp)?;
                 } else {
                     let prior_idx = out_ref.npriors;
                     push_prior(out_ref, rec_ptr)?;
@@ -781,15 +775,11 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
                                 rows += u64::from((*dir.add(r as usize)).nrows);
                                 run_end = r + 1;
                             }
-                            let mut kept = [0u8; SIZEOF_DERIVED_REC];
+                            let mut kept = [0u64; SIZEOF_DERIVED_REC / 8];
+                            let kp = kept.as_mut_ptr().cast::<u8>();
                             {
-                                sift_pg_base::guard::copy_opt(
-                                    rec_ptr,
-                                    kept.as_mut_ptr(),
-                                    SIZEOF_DERIVED_REC,
-                                );
-                                let part_p =
-                                    kept.as_mut_ptr().add(OFF_REC_PART).cast::<SiftPartDesc>();
+                                sift_pg_base::guard::copy_opt(rec_ptr, kp, SIZEOF_DERIVED_REC);
+                                let part_p = kp.add(OFF_REC_PART).cast::<SiftPartDesc>();
                                 (*part_p).nrows = rows;
                                 let nf = (rflags & !SIFT_DERIVED_UNSETTLED_DV)
                                     | if carry_unsettled {
@@ -798,18 +788,10 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
                                         0
                                     }
                                     | SIFT_DERIVED_BATCH_DV;
-                                kept.as_mut_ptr()
-                                    .add(OFF_REC_FLAGS)
-                                    .cast::<u32>()
-                                    .write_unaligned(nf);
-                                let _ = sift_r3_derived_range_slice(
-                                    kept.as_mut_ptr(),
-                                    g,
-                                    run_end - g,
-                                    false,
-                                );
+                                kp.add(OFF_REC_FLAGS).cast::<u32>().write_unaligned(nf);
+                                let _ = sift_r3_derived_range_slice(kp, g, run_end - g, false);
                             }
-                            push_carried(out_ref, kept.as_ptr())?;
+                            push_carried(out_ref, kp)?;
                         } else {
                             run_end = g
                                 + (g..end)

@@ -219,7 +219,8 @@ static Node * leaf_c_late_je_mut(Node *n, const ULateCtx *lj) {
 	if (!n)
 		return NULL;
 	if (IsA(n, Var)) {
-		int			sl = lj->u->pipe->rslot[((const Var *) n)->varattno - 1];
+		AttrNumber	attno = ((const Var *) n)->varattno;
+		int			sl = (attno > 0 && attno <= SIFT_AGG_RESID_COLS) ? lj->u->pipe->rslot[attno - 1] : -1;
 		const UnCol *c = (sl >= 0 && sl < lj->u->ncols) ? &lj->u->cols[sl] : NULL;
 		const char *pay = NULL;
 		uint32		len = 0;
@@ -239,8 +240,12 @@ static void leaf_c_raise_jexpr(const void *arg, SiftAggPipe *p, SiftAggPipeBatch
 	const ULateCtx *lj = arg;
 	foreach_ptr(Expr, je, p->spec->ext->jexpr) {
 		bool		has = false;
-		foreach_node(Var, v, pull_var_clause((Node *) je, PVC_RECURSE_PLACEHOLDERS))
-			has |= (p->rslot[v->varattno - 1] >= 0 && p->rslot[v->varattno - 1] < lj->u->ncols && lj->u->cols[p->rslot[v->varattno - 1]].member && lj->u->cols[p->rslot[v->varattno - 1]].length && lj->read[p->rslot[v->varattno - 1]]);
+		foreach_node(Var, v, pull_var_clause((Node *) je, PVC_RECURSE_PLACEHOLDERS)) {
+			if (v->varattno > 0 && v->varattno <= SIFT_AGG_RESID_COLS) {
+				int sl = p->rslot[v->varattno - 1];
+				has |= (sl >= 0 && sl < lj->u->ncols && lj->u->cols[sl].member && lj->u->cols[sl].length && lj->read[sl]);
+			}
+		}
 		if (has) {
 			MemoryContext old = MemoryContextSwitchTo(lj->u->rmt.root_cx);
 			Expr	   *rw = (Expr *) leaf_c_late_je_mut((Node *) je, lj);

@@ -62,7 +62,7 @@ unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
             return pd_xlog_damage(&format!("sift pend_del append record of {len} bytes"));
         }
         let recs_ptr = data.cast::<CXlPdAppend>();
-        let first_is_new = (*recs_ptr).is_new;
+        let first_is_new = recs_ptr.read_unaligned().is_new;
         let npages = if first_is_new > 1 { first_is_new } else { 1 } as usize;
         if npages > MAX_GENERIC_XLOG_PAGES {
             return pd_xlog_damage(&format!("sift pend_del append batch of {npages} pages"));
@@ -73,14 +73,16 @@ unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
                 "sift pend_del append batch short ({len} < {hdr_bytes})"
             ));
         }
-        let recs = sift_pg_base::guard::opt_slice(recs_ptr, npages);
+        let mut recs = Vec::with_capacity(npages);
         let mut total_held: usize = 0;
-        for rec in recs {
+        for i in 0..npages {
+            let rec = recs_ptr.add(i).read_unaligned();
             let held = rec.held as usize;
             if held > SIFT_PEND_DEL_CAP {
                 return pd_xlog_damage(&format!("sift pend_del append held {held} exceeds cap"));
             }
             total_held += held;
+            recs.push(rec);
         }
         let legacy = total_held > 0 && len != hdr_bytes;
         let expect_len = if legacy {
@@ -93,16 +95,29 @@ unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
                 "sift pend_del append record length {len} mismatches held {total_held}"
             ));
         }
-        let mut enc = data.add(hdr_bytes).cast::<CPendDelRec>();
+        let mut enc_buf: Vec<CPendDelRec> = Vec::new();
+        let mut enc_off: usize = 0;
+        if legacy && total_held > 0 {
+            enc_buf.reserve_exact(total_held);
+            let raw_enc = data.add(hdr_bytes).cast::<CPendDelRec>();
+            for k in 0..total_held {
+                enc_buf.push(raw_enc.add(k).read_unaligned());
+            }
+        }
         for (i, rec) in recs.iter().enumerate() {
+            let page_ptr = if enc_buf.is_empty() {
+                ptr::null_mut()
+            } else {
+                enc_buf.as_mut_ptr().add(enc_off).cast()
+            };
             let mut br = WriteDeletes {
                 oid: i as u32,
                 snapshot: core::ptr::from_ref(rec).cast_mut().cast(),
-                page: enc.cast(),
+                page: page_ptr,
                 ..WriteDeletes::new(8, i32::from(legacy), r_ptr)
             };
             br.pending_result()?;
-            enc = enc.add(rec.held as usize);
+            enc_off += rec.held as usize;
         }
         Ok(())
     }

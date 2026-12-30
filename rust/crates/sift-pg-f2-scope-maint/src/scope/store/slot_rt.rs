@@ -121,34 +121,33 @@ pub(crate) unsafe fn sift_f2s_slot_of_gen(
     part_gen: u64,
 ) -> *mut CScopeSlot {
     unsafe {
-        let (p, gm, gm_n) = (
-            &*p_ptr,
-            &mut *parts_field::<CGenMap>(p_ptr, OFF_PARTS_GEN_MAP),
-            &mut *parts_field::<i32>(p_ptr, OFF_PARTS_GEN_MAP_N),
-        );
-        if *gm_n != p.n {
+        let (n, s) = ((*p_ptr).n, (*p_ptr).s);
+        let gm_ptr = parts_field::<CGenMap>(p_ptr, OFF_PARTS_GEN_MAP);
+        let gm_n_ptr = parts_field::<i32>(p_ptr, OFF_PARTS_GEN_MAP_N);
+        if *gm_n_ptr != n {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p_ptr));
-            if gm.gen_arr.is_null() || ((p.n as u32) * 2) > gm.mask + 1 {
-                sift_f2s_gen_map_init(gm, (p.n.max(1) as u32) * 2);
-                *gm_n = 0;
+            if (*gm_ptr).gen_arr.is_null() || ((n as u32) * 2) > (*gm_ptr).mask + 1 {
+                sift_f2s_gen_map_init(gm_ptr, (n.max(1) as u32) * 2);
+                *gm_n_ptr = 0;
             }
-            for i in (*gm_n)..p.n {
-                let si = p.s.add(i as usize);
+            let start = *gm_n_ptr;
+            for i in start..n {
+                let si = s.add(i as usize);
                 let (sg, mut have) = ((*si).part_gen, 0u32);
                 if sg != 0
-                    && (!(sift_f2s_gen_map_find(gm, sg, &mut have))
-                        || (!(sift_f2s_slot_dirty(p_ptr, p.s.add(have as usize).cast()))
+                    && (!(sift_f2s_gen_map_find(gm_ptr, sg, &mut have))
+                        || (!(sift_f2s_slot_dirty(p_ptr, s.add(have as usize).cast()))
                             && sift_f2s_slot_dirty(p_ptr, si.cast())))
                 {
-                    sift_f2s_gen_map_put(gm, sg, i as u32);
+                    sift_f2s_gen_map_put(gm_ptr, sg, i as u32);
                 }
             }
-            *gm_n = p.n;
+            *gm_n_ptr = n;
             drop(_mcxt);
         }
         let mut at = 0u32;
-        if part_gen != 0 && sift_f2s_gen_map_find(gm, part_gen, &mut at) {
-            p.s.add(at as usize)
+        if part_gen != 0 && sift_f2s_gen_map_find(gm_ptr, part_gen, &mut at) {
+            s.add(at as usize)
         } else {
             ptr::null_mut()
         }

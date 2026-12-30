@@ -81,6 +81,9 @@ struct CSiftGpuQuery {
 use crate::gpu::wire::CSiftVkJob;
 #[inline]
 fn query_slot(q: &CSiftGpuQuery, attno: i32) -> i32 {
+    if attno <= 0 || attno > q.sch.natts || q.sch.att_first.is_null() {
+        return -1;
+    }
     let leaf = unsafe { *q.sch.att_first.add(attno as usize) };
     for c in 0..q.ncols {
         if q.leaf[c as usize] == leaf {

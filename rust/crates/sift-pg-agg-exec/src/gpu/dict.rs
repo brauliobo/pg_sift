@@ -84,6 +84,9 @@ fn gpu_slot_is_text(q: &CSiftGpuQueryFull, slot: c_int) -> bool {
 }
 #[inline]
 fn gpu_query_slot(q: &CSiftGpuQueryFull, attno: c_int) -> c_int {
+    if attno <= 0 || q.sch.att_first.is_null() {
+        return -1;
+    }
     let leaf = unsafe { *q.sch.att_first.add(attno as usize) };
     for c in 0..(q.ncols as usize) {
         if q.leaf[c] == leaf {

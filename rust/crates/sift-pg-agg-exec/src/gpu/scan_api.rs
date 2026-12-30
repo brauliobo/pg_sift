@@ -103,6 +103,9 @@ pub unsafe fn pg_alloc_cx(
 }
 #[inline]
 fn query_slot(q: &CSiftGpuQueryFull, attno: c_int) -> c_int {
+    if attno <= 0 || q.sch.att_first.is_null() {
+        return -1;
+    }
     let leaf = unsafe { *q.sch.att_first.add(attno as usize) };
     for c in 0..q.ncols {
         if q.leaf[c as usize] == leaf {

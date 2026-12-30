@@ -345,7 +345,8 @@ pub(crate) unsafe fn pr_rows_try(
     sel: *mut u64,
     o: &mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    let (p, gb, st) = unsafe { (&*p_raw, &mut *gb_raw, &*(*gb_raw).store) };
+    let st = unsafe { &*(*gb_raw).store };
+    let (p, gb) = unsafe { (&*p_raw, &mut *gb_raw) };
     let map = unsafe { (*gb.pin).col_map.cast::<CSiftF2ColMapPrefix>() };
     let nrows = usize::from(gb.nrows);
     for k in 0..p.npreds.max(0) as usize {

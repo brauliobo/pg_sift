@@ -634,7 +634,7 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
                     (1u32 << ck.ndistinct) - 1
                 };
                 let mut fsum = 0u32;
-                for m in 0..(ck.nmeasures as usize) {
+                for m in 0..(ck.nmeasures as usize).min(32) {
                     if ck.meas_kind[m] >= SIFT_PMEAS_F4 {
                         fsum |= 1u32 << (m as u32);
                     }

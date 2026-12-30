@@ -269,11 +269,13 @@ du_write_pd_batch(Relation rel, DuPdWrite *volatile w, const SiftMetaNew *meta, 
 
 void
 sift_pd_xlog_desc(StringInfo buf, XLogReaderState *r) {
-	const SiftXlPdAppend *rec = (const SiftXlPdAppend *) XLogRecGetData(r);
 	if (XLogRecGetDataLen(r) < sizeof(SiftXlPdAppend))
 		appendStringInfo(buf, "short record of %u bytes", XLogRecGetDataLen(r));
-	else
-		appendStringInfo(buf, "part %u new %u take %u held %u flags 0x%04X", rec->part_id, rec->is_new, rec->take, rec->held, rec->add_flags);
+	else {
+		SiftXlPdAppend rec;
+		memcpy(&rec, XLogRecGetData(r), sizeof(rec));
+		appendStringInfo(buf, "part %u new %u take %u held %u flags 0x%04X", rec.part_id, rec.is_new, rec.take, rec.held, rec.add_flags);
+	}
 }
 
 static void

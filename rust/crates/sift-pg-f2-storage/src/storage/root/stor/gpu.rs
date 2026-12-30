@@ -72,7 +72,7 @@ struct HeapVm {
     heap: *mut HostRel,
     vmbuf: c_int,
     mvcc: bool,
-    guard: [u8; 104],
+    guard: [u64; 13],
 }
 #[repr(C)]
 struct PlanWalk {

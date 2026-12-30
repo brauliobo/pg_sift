@@ -388,10 +388,13 @@ fn parse_part_impl(
     remote: bool,
 ) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
     unsafe {
+        if (used as usize) < core::mem::size_of::<CPartHeaderData>() {
+            return Err(corrupt_err(format!(
+                "Block {header_blk}: the header of the part has the wrong magic."
+            )));
+        }
         let h = &*payload.cast::<CPartHeaderData>();
-        if (used as usize) < core::mem::size_of::<CPartHeaderData>()
-            || h.magic != SIFT_PARTHDR_MAGIC
-        {
+        if h.magic != SIFT_PARTHDR_MAGIC {
             return Err(corrupt_err(format!(
                 "Block {header_blk}: the header of the part has the wrong magic."
             )));
@@ -423,14 +426,14 @@ fn parse_part_impl(
             )));
         }
         let hdr_sz = core::mem::size_of::<CPartHeaderData>() as u32;
-        let sec_sz = core::mem::size_of::<CSecDirEntry>() as u32;
-        let ext_sz = core::mem::size_of::<CExtent>() as u32;
+        let sec_sz = core::mem::size_of::<CSecDirEntry>() as u64;
+        let ext_sz = core::mem::size_of::<CExtent>() as u64;
         if h.part_gen != part_gen
             || h.part_id != part_id
             || h.secdir_off != hdr_sz
-            || h.extents_off != h.secdir_off + (h.nsec as u32) * sec_sz
+            || u64::from(h.extents_off) != u64::from(h.secdir_off) + u64::from(h.nsec) * sec_sz
             || h.ninline_extents > h.total_extents
-            || h.extents_off + h.ninline_extents * ext_sz > used
+            || u64::from(h.extents_off) + u64::from(h.ninline_extents) * ext_sz > u64::from(used)
             || !range_within(
                 h.inline_meta_off as u64,
                 h.inline_meta_len as u64,

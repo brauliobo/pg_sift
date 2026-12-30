@@ -70,7 +70,11 @@ unsafe fn append_vec_to_posbytes(
     vcap: usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        let res = posbytes_grow(&mut *out, (*out).len + vlen);
+        let Some(need) = (*out).len.checked_add(vlen) else {
+            sift_rs_vec_u8_free(vec, vlen, vcap);
+            return Err(SiftError::oom("posbytes overflow"));
+        };
+        let res = posbytes_grow(&mut *out, need);
         if res.is_ok() {
             if vlen > 0 {
                 sift_pg_base::guard::copy_opt(vec, (*out).data.add((*out).len), vlen);

@@ -464,12 +464,11 @@ unsafe fn lookup_raw_remap_inner(
             if has_eidx {
                 let mut fks = Vec::with_capacity(raw_ncells as usize);
                 for ci in 0..(raw_ncells as usize) {
-                    let in_cell = {
-                        &*raw_bytes
-                            .as_ptr()
-                            .add(ci * rsize)
-                            .cast::<SiftPreaggGroupHdr>()
-                    };
+                    let in_cell = raw_bytes
+                        .as_ptr()
+                        .add(ci * rsize)
+                        .cast::<SiftPreaggGroupHdr>()
+                        .read_unaligned();
                     let fk_null = (in_cell.dim_null_mask & (1u16 << m.fk_dim)) != 0;
                     let bypass = m.bypass_dim >= 0
                         && (in_cell.dim_null_mask & (1u16 << m.bypass_dim)) == 0
@@ -485,7 +484,10 @@ unsafe fn lookup_raw_remap_inner(
             let mut nc = 0u32;
             for ci in 0..(raw_ncells as usize) {
                 let in_slice = &raw_bytes[ci * rsize..(ci + 1) * rsize];
-                let in_cell = &*in_slice.as_ptr().cast::<SiftPreaggGroupHdr>();
+                let in_cell = in_slice
+                    .as_ptr()
+                    .cast::<SiftPreaggGroupHdr>()
+                    .read_unaligned();
                 let fk = in_cell.keys[m.fk_dim as usize];
                 let fk_null = (in_cell.dim_null_mask & (1u16 << m.fk_dim)) != 0;
                 let bypass = m.bypass_dim >= 0
@@ -661,11 +663,7 @@ unsafe fn lookup_raw_remap_inner(
                     };
                     if (out_cd.flags & SIFT_PCUBE_PER_FACT) != 0
                         || !{
-                            sift_preagg_cell_merge(
-                                &out_cd,
-                                dst.cast(),
-                                core::ptr::from_ref(in_cell).cast(),
-                            )
+                            sift_preagg_cell_merge(&out_cd, dst.cast(), in_slice.as_ptr().cast())
                         }
                     {
                         ok = false;
@@ -674,9 +672,11 @@ unsafe fn lookup_raw_remap_inner(
                 } else {
                     let pos = (nc as usize) * csize;
                     cells[pos..(pos + csize)].copy_from_slice(&in_slice[..csize]);
-                    let dst = &mut *cells.as_mut_ptr().add(pos).cast::<SiftPreaggGroupHdr>();
+                    let dst_ptr = cells.as_mut_ptr().add(pos).cast::<SiftPreaggGroupHdr>();
+                    let mut dst = dst_ptr.read_unaligned();
                     dst.dim_null_mask = gkey.null_mask;
                     dst.keys = gkey.keys;
+                    dst_ptr.write_unaligned(dst);
                     ht.insert(gkey, nc);
                     nc += 1;
                 }

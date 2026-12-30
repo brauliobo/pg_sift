@@ -619,11 +619,12 @@ pub fn pgexpr_eval_one(
     row: u16,
 ) -> Result<(), SiftError> {
     unsafe {
+        let result_cx = ((*x).result_cx) as usize as u64;
         let (res, isnull) = crate::hooks::eval_one_row_pub(
             &mut *x,
             inp,
             row,
-            ((*x).result_cx) as usize as u64,
+            result_cx,
             false,
         )?;
         (*x).vals[usize::from(row)] = res as usize;

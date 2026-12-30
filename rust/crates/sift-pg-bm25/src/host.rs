@@ -147,8 +147,11 @@ fn finish_typed_alloc<T>(
     count: usize,
     alloc: impl FnOnce(usize, *mut *mut c_void) -> SiftStatus,
 ) -> Result<*mut T, SiftStatus> {
+    let Some(bytes) = count.checked_mul(core::mem::size_of::<T>()) else {
+        return Err(SiftStatus::ErrOom);
+    };
     let mut raw = core::ptr::null_mut();
-    let st = alloc(count * core::mem::size_of::<T>(), &raw mut raw);
+    let st = alloc(bytes, &raw mut raw);
     if st == SiftStatus::Ok {
         Ok(raw.cast::<T>())
     } else {
@@ -188,8 +191,16 @@ pub(crate) unsafe fn host_grow_typed<T>(
     huge: bool,
     err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let ncap = (*cap * 2).max(min_cap);
-    let bytes = (ncap as usize) * core::mem::size_of::<T>();
+    let Some(ncap) = (*cap)
+        .checked_mul(2)
+        .map(|v| v.max(min_cap))
+        .filter(|&v| v > 0)
+    else {
+        return Err(SiftStatus::ErrOom);
+    };
+    let Some(bytes) = (ncap as usize).checked_mul(core::mem::size_of::<T>()) else {
+        return Err(SiftStatus::ErrOom);
+    };
     let mut nb = core::ptr::null_mut();
     status_ok(unsafe {
         if ptr.is_null() {

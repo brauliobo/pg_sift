@@ -234,8 +234,11 @@ pub(super) unsafe fn alloc_arr<T>(
     count: usize,
     zero: bool,
 ) -> Result<*mut T, SiftError> {
+    let bytes = count
+        .checked_mul(core::mem::size_of::<T>())
+        .ok_or_else(|| SiftError::oom("allocation size overflow", ""))?;
     let p = host_out(ptr::null_mut(), |o, eb| unsafe {
-        sift_cpg_palloc(cx, count * core::mem::size_of::<T>(), zero, o, eb)
+        sift_cpg_palloc(cx, bytes, zero, o, eb)
     })?;
     Ok(p.cast())
 }

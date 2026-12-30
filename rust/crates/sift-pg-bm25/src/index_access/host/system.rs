@@ -318,7 +318,7 @@ pub(crate) unsafe fn varlena_slice(t: *const u8) -> (*const u8, usize) {
         if (b0 & 1) != 0 {
             (t.add(1), usize::from(b0 >> 1).saturating_sub(1))
         } else {
-            let sz = (t.cast::<u32>().read() >> 2) as usize;
+            let sz = (t.cast::<u32>().read_unaligned() >> 2) as usize;
             (t.add(4), sz.saturating_sub(4))
         }
     }
@@ -360,7 +360,7 @@ pub(crate) unsafe fn bm25a_cstring_to_text_try(
             let t: *mut u8 = if !s.is_null() {
                 cstring_to_text_with_len(s.cast(), len).cast()
             } else {
-                let total = 4 + (len as usize);
+                let total = 4usize.saturating_add(len.max(0) as usize);
                 let p = crate::pg::server::MemoryContextAlloc(crate::pg::mcxt_current(), total);
                 p.cast::<u32>().write((total as u32) << 2);
                 p

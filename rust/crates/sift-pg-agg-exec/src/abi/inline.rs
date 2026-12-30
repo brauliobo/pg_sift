@@ -462,7 +462,7 @@ pub unsafe fn sift_agg_elem_ord_slot(el: *const c_void) -> c_int {
 pub unsafe fn sift_agg_spec_part_oid(sp: *const CSiftAggSpec, k: c_int) -> u32 {
     unsafe {
         let s = &*sp;
-        if s.nparts > 0 {
+        if s.nparts > 0 && k >= 0 && k < s.nparts && !s.part_index.is_null() {
             *s.part_index.add(k as usize)
         } else {
             s.relid
@@ -473,7 +473,7 @@ pub unsafe fn sift_agg_spec_part_oid(sp: *const CSiftAggSpec, k: c_int) -> u32 {
 pub unsafe fn sift_agg_spec_part_is_table(sp: *const CSiftAggSpec, k: c_int) -> bool {
     unsafe {
         let s = &*sp;
-        if s.nparts > 0 {
+        if s.nparts > 0 && k >= 0 && k < s.nparts && !s.part_is_table.is_null() {
             *s.part_is_table.add(k as usize)
         } else {
             s.is_table
@@ -483,7 +483,13 @@ pub unsafe fn sift_agg_spec_part_is_table(sp: *const CSiftAggSpec, k: c_int) -> 
 #[inline]
 pub unsafe fn sift_agg_spec_source_attno(s: &CSiftAggSpec, source: c_int, attno: i16) -> i16 {
     unsafe {
-        if s.nparts > 0 && attno > 0 && i32::from(attno) <= s.part_ncols {
+        if s.nparts > 0
+            && source >= 0
+            && source < s.nparts
+            && attno > 0
+            && i32::from(attno) <= s.part_ncols
+            && !s.part_attno.is_null()
+        {
             *s.part_attno
                 .add((source as usize) * (s.part_ncols as usize) + (attno as usize) - 1)
         } else {

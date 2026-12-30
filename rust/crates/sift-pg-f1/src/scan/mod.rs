@@ -203,9 +203,14 @@ pub struct ColUnitRunC {
     pub col: c_int,
     pub known: bool,
     pub found: bool,
-    pub r_raw: [u8; 20],
+    pub r: crate::table::col::runs::SiftCRunC,
     pub at: u64,
 }
+const _: () = {
+    assert!(core::mem::size_of::<ColUnitRunC>() == 40);
+    assert!(core::mem::offset_of!(ColUnitRunC, r) == 8);
+    assert!(core::mem::offset_of!(ColUnitRunC, at) == 32);
+};
 /// C-ABI mirror of `ColUnit` (776 bytes on default sb-shift).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

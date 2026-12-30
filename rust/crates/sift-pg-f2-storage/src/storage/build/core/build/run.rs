@@ -55,9 +55,10 @@ pub(super) fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
         if (**b_rb(b)).n == 0 {
             return Ok(());
         }
-        let mut cut = [0u8; 40];
-        sift_r3_st_rel_cut(b.f(), cut.as_mut_ptr());
-        let epoch_kind = *cut.as_ptr().add(20).cast::<c_int>();
+        let mut cut = [0u64; 5];
+        let cut_ptr = cut.as_mut_ptr().cast::<u8>();
+        sift_r3_st_rel_cut(b.f(), cut_ptr);
+        let epoch_kind = *cut_ptr.add(20).cast::<c_int>();
         let spec = f2rel_spec(b.f());
         sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_WRITE);
         sift_r3_bld_gate_write_try()?;
@@ -67,13 +68,13 @@ pub(super) fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
                 sift_r3_bld_rowbuf_sort_try(*b_rb(b), spec)?;
             }
             let cuts_split =
-                epoch_kind != SIFT_EPOCH_NONE && sift_r3_st_epoch_cut_splits(cut.as_ptr(), spec);
+                epoch_kind != SIFT_EPOCH_NONE && sift_r3_st_epoch_cut_splits(cut_ptr, spec);
             let mut es: CEpochSink = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut single_ep = 0i64;
             let mut did_split = false;
             if cuts_split {
                 sift_r3_bld_epoch_split_try(
-                    cut.as_ptr(),
+                    cut_ptr,
                     spec,
                     *b_rb(b),
                     &mut es,
@@ -85,14 +86,14 @@ pub(super) fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
             if did_split {
                 for item in sift_pg_base::guard::opt_slice(es.items, es.nbuckets.max(0) as usize) {
                     if !item.rb.is_null() && (*item.rb).n > 0 {
-                        let ep_flag = sift_r3_st_epoch_part_flag(cut.as_ptr(), item.epoch_id);
+                        let ep_flag = sift_r3_st_epoch_part_flag(cut_ptr, item.epoch_id);
                         write_part_rb(b, item.rb, SIFT_PART_FLAG_BUILT | ep_flag)?;
                         sift_r3_bs_rowbuf_free(item.rb);
                     }
                 }
             } else {
                 let ep_flag = if cuts_split {
-                    sift_r3_st_epoch_part_flag(cut.as_ptr(), single_ep)
+                    sift_r3_st_epoch_part_flag(cut_ptr, single_ep)
                 } else {
                     0
                 };

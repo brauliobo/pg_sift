@@ -624,28 +624,36 @@ SiftStatus sift_table_pg_enqueue_change(LogicalDecodingContext *logicaldecodingc
 		XLogRecordBuffer *buf = xlogrecordbuffer;
 		XLogReaderState *r = buf->record;
 		TransactionId xid = XLogRecGetXid(r);
-		const SiftTblChange *hdr = (const SiftTblChange *)XLogRecGetData(r);
-		const char *rows = (const char *)(hdr + 1);
+		uint32 datalen = XLogRecGetDataLen(r);
+		const char *raw = XLogRecGetData(r);
+		SiftTblChange hdr;
+		if (datalen < sizeof(SiftTblChange))
+			elog(ERROR, "sift_table WAL change record too short: %u bytes", datalen);
+		memcpy(&hdr, raw, sizeof(hdr));
+		if ((uint64) hdr.newlen + (uint64) hdr.oldlen > (uint64) (datalen - sizeof(SiftTblChange)))
+			elog(ERROR, "sift_table WAL change payload exceeds record length: %u + %u > %zu",
+				 hdr.newlen, hdr.oldlen, (size_t) (datalen - sizeof(SiftTblChange)));
+		const char *rows = raw + sizeof(SiftTblChange);
 		ReorderBufferProcessXid(ctx->reorder, xid, buf->origptr);
 		if (SnapBuildCurrentState(ctx->snapshot_builder) >= SNAPBUILD_FULL_SNAPSHOT &&
 		    SnapBuildProcessChange(ctx->snapshot_builder, xid, buf->origptr) && !ctx->fast_forward &&
-		    hdr->rlocator.dbOid == ctx->slot->data.database &&
+		    hdr.rlocator.dbOid == ctx->slot->data.database &&
 		    !filter_by_origin_cb_wrapper(ctx, XLogRecGetOrigin(r))) {
 			ReorderBufferChange *ch = ReorderBufferAllocChange(ctx->reorder);
 			ch->action = in_number == 0   ? REORDER_BUFFER_CHANGE_INSERT
 			             : in_number == 1 ? REORDER_BUFFER_CHANGE_UPDATE
 			                              : REORDER_BUFFER_CHANGE_DELETE;
 			ch->origin_id = XLogRecGetOrigin(r);
-			ch->data.tp.rlocator = hdr->rlocator;
+			ch->data.tp.rlocator = hdr.rlocator;
 			ch->data.tp.clear_toast_afterwards = true;
 			for (int w = 0; w < 2; w++) {
-				uint32 l = w == 0 ? hdr->newlen : hdr->oldlen;
+				uint32 l = w == 0 ? hdr.newlen : hdr.oldlen;
 				if (l > 0) {
 					HeapTuple t = ReorderBufferAllocTupleBuf(ctx->reorder, l);
 					t->t_len = l;
 					t->t_tableOid = InvalidOid;
 					ItemPointerSetInvalid(&t->t_self);
-					memcpy(t->t_data, w == 0 ? rows : rows + hdr->newlen, l);
+					memcpy(t->t_data, w == 0 ? rows : rows + hdr.newlen, l);
 					*(w == 0 ? &ch->data.tp.newtuple : &ch->data.tp.oldtuple) = t;
 				}
 			}

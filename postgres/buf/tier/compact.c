@@ -470,8 +470,9 @@ SiftStatus sift_tier_pg_op_try(int op, SiftTierPgOp *a, SiftErrBuf *err)
 				a->n1 = sift_meta_resolve_major(a->rel);
 		} else if (op == 24) {
 			AttrNumber attno = get_attnum(RelationGetRelid(a->rel), a->s0);
+			TupleDesc desc = RelationGetDescr(a->rel);
 			a->n0 = attno;
-			a->b0 = attno != InvalidAttrNumber && TupleDescAttr(RelationGetDescr(a->rel), attno - 1)->attnotnull;
+			a->b0 = attno > 0 && attno <= desc->natts && TupleDescAttr(desc, attno - 1)->attnotnull;
 			a->s1 = quote_identifier(a->s0);
 		} else if (op == 25) {
 			Buffer buf = sift_col_meta_lock(a->rel, SIFT_BUF_LOCK_EXCLUSIVE);

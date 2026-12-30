@@ -244,20 +244,20 @@ pub unsafe extern "C" fn sift_rs_two_shared_probe_cb(
     }
 }
 unsafe fn begin_and_pull_next(
-    u: &mut CTwoUnRun,
+    u: *mut CTwoUnRun,
     snap: *mut HostSnap,
     ps: *const sift_abi::handles::PlanState,
 ) -> Result<Option<*const CSiftF2ExtBatch>, SiftError> {
     unsafe {
-        if u.pull.is_null() {
+        if (*u).pull.is_null() {
             let mut pull_p = ptr::null_mut();
             sift_pg_base::pg::error::pg_try(|eb| {
-                sift_r3_rs_pull_begin(u.host.cast(), snap, ps.cast(), &mut pull_p, eb)
+                sift_r3_rs_pull_begin((*u).host.cast(), snap, ps.cast(), &mut pull_p, eb)
             })?;
-            u.pull = pull_p;
+            (*u).pull = pull_p;
         }
         let mut bp = ptr::null();
-        sift_pg_base::pg::error::pg_try(|eb| sift_r3_rs_pull_next(u.pull, &mut bp, eb))?;
+        sift_pg_base::pg::error::pg_try(|eb| sift_r3_rs_pull_next((*u).pull, &mut bp, eb))?;
         Ok((!bp.is_null()).then_some(bp))
     }
 }
@@ -266,11 +266,14 @@ unsafe fn alloc_zeroed<T>(
     cx: *mut sift_abi::HostMemCtx,
     count: usize,
 ) -> Result<*mut T, SiftError> {
+    let bytes = count
+        .checked_mul(size_of::<T>())
+        .ok_or_else(|| SiftError::oom("allocation size overflow", ""))?;
     unsafe {
-        Ok(call_eb(|eb| {
-            sift_f2pg_two_mcxt_alloc(cx, count * size_of::<T>(), align_of::<T>(), true, eb)
-        })?
-        .cast::<T>())
+        Ok(
+            call_eb(|eb| sift_f2pg_two_mcxt_alloc(cx, bytes, align_of::<T>(), true, eb))?
+                .cast::<T>(),
+        )
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -613,9 +616,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                 );
                 sift_f2pg_two_rstat_inc(15, 1);
                 let mut run_ok = true;
-                while let Some(bp) =
-                    begin_and_pull_next(&mut *lead, snap, (&raw const lead_ps).cast())?
-                {
+                while let Some(bp) = begin_and_pull_next(lead, snap, (&raw const lead_ps).cast())? {
                     let b = &*bp;
                     if sh.lead_idx != pull_idx && !sh.cov.is_null() {
                         sh.deferred_stream = true;
@@ -749,7 +750,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                             (*u).ps.gran_arg = sh.served[i];
                             (*u).ps.skip_slabs = *slab_shared.add(i);
                             while let Some(bp) =
-                                begin_and_pull_next(&mut *u, snap, (&raw const (*u).ps).cast())?
+                                begin_and_pull_next(u, snap, (&raw const (*u).ps).cast())?
                             {
                                 let a = &mut *arms.add(i);
                                 if !a.used_fallback && !(*u).star.is_null() {

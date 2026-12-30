@@ -439,8 +439,10 @@ pub unsafe fn sift_r3_lazy_granule_load_framed(
                                     run_start = f;
                                 }
                             } else if run_start < nframes {
-                                let (lo, hi) =
-                                    (*foff.add(run_start as usize), *foff.add(f as usize));
+                                let (lo, hi) = (
+                                    foff.add(run_start as usize).read_unaligned(),
+                                    foff.add(f as usize).read_unaligned(),
+                                );
                                 if lo <= hi && hi <= r.len - table {
                                     let abs_lo = r.off + table + lo;
                                     let abs_hi = r.off + table + hi;

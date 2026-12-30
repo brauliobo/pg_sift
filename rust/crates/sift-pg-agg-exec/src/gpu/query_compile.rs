@@ -47,6 +47,9 @@ pub struct GpuQueryBox {
 }
 impl GpuQueryBox {
     pub unsafe fn slot_of_attno(&mut self, attno: c_int) -> c_int {
+        if attno <= 0 || self.q.sch.att_first.is_null() {
+            return -1;
+        }
         let leaf = unsafe { *self.q.sch.att_first.add(attno as usize) };
         unsafe {
             sift_rs_gpu_slot_of_leaf(
@@ -123,8 +126,10 @@ impl GpuQueryBox {
                 )
             })?;
             operator_id as u32
-        } else {
+        } else if attno > 0 && !self.q.sch.att_opfamily.is_null() {
             unsafe { *self.q.sch.att_opfamily.add(attno as usize) }
+        } else {
+            0
         };
         let (mut strategy_value, mut comparison) = (0, 0);
         crate::guard::call_host(|eb| unsafe {

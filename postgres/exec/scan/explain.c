@@ -530,10 +530,14 @@ static Node * ca_mut_m(Node *n, ExprRewrite *c) {
 		Var *v = copyObject((Var *)n);
 		if (c->mode == 0 && v->varlevelsup == 0 && v->varno == c->relid)
 			v->varno = v->varnosyn = 1;
-		else if (c->mode == 1)
-			v->varno = v->varnosyn = 1,
+		else if (c->mode == 1) {
+			Relation src = (Relation) c->source;
+			v->varno = v->varnosyn = 1;
 			v->varattnosyn = v->varattno =
-				c->source ? ((Relation)c->source)->rd_index->indkey.values[v->varattno - 1] : v->varattno;
+				(src && v->varattno > 0 && v->varattno <= src->rd_index->indnatts)
+					? src->rd_index->indkey.values[v->varattno - 1]
+					: v->varattno;
+		}
 		return (Node *)v;
 	}
 	if ((c->mode == 1 && IsA(n, Param)) || (c->mode == 2 && IsA(n, Param) && ((const Param *)n)->paramkind == PARAM_EXEC)) {

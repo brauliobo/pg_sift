@@ -114,7 +114,10 @@ pub unsafe fn palloc_in_res<T>(
 }
 #[inline]
 pub unsafe fn palloc_cur_res<T>(n: usize, zero: bool) -> Result<*mut T, sift_host::SiftError> {
-    unsafe { palloc_in_res::<T>(sift_cpg_mcxt_current(), n * core::mem::size_of::<T>(), zero) }
+    let bytes = n
+        .checked_mul(core::mem::size_of::<T>())
+        .ok_or_else(|| sift_host::SiftError::oom("allocation size overflow", ""))?;
+    unsafe { palloc_in_res::<T>(sift_cpg_mcxt_current(), bytes, zero) }
 }
 #[inline]
 pub unsafe fn cstr_to_text_z(s: *const c_char) -> Result<usize, sift_host::SiftError> {

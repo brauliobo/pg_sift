@@ -59,6 +59,10 @@ pub(super) unsafe fn key_expr_new(
             .enumerate()
         {
             let attno = node_fields(0, v)?[1] as i64;
+            invariant_check(
+                attno >= 1 && (attno as usize) <= x.rcol.len(),
+                "join key attribute number out of bounds",
+            )?;
             let col_idx = (attno - 1) as usize;
             let c = &x.rcol[col_idx];
             (*ke).col[j] = col_idx as i32;
@@ -154,6 +158,10 @@ pub(super) unsafe fn resid_cond_dim(
         let mut n = 0i32;
         for v in list_iter_ptr::<u8>(vars.cast()) {
             let attno = node_fields(0, v)?[1] as i64;
+            invariant_check(
+                attno >= 1 && (attno as usize) <= x.rcol.len(),
+                "residual condition attribute number out of bounds",
+            )?;
             let c = &x.rcol[(attno - 1) as usize];
             let d = if c.src == SAGG_SRC_ELEM {
                 x.ndims
