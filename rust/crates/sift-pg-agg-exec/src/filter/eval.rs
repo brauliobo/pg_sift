@@ -278,7 +278,7 @@ fn in_set_has(s: &CSiftInSet, value: &CSiftPredValue) -> bool {
             return false;
         }
         vals[..n]
-            .binary_search_by(|cand| value_cmp(kind, value, cand).cmp(&0))
+            .binary_search_by(|cand| value_cmp(kind, cand, value).cmp(&0))
             .is_ok()
     }
 }
